@@ -75,6 +75,7 @@
     lastManualClick: false,
     lastAutoOpen: false,
     lastContext: null,
+    lastNextPageAt: 0,
   };
 
   // =========================
@@ -740,6 +741,46 @@
     return Array.from(map.values());
   }
 
+  const NEXT_PAGE_COOLDOWN_MS = 4000;
+
+  function findNextPageButton() {
+    const candidates = Array.from(document.querySelectorAll("button, a"));
+
+    return candidates.find(btn => {
+      const text = (btn.innerText || "").trim().toLowerCase();
+      const aria = (btn.getAttribute("aria-label") || "").trim().toLowerCase();
+      if (btn.disabled || btn.getAttribute("aria-disabled") === "true") return false;
+
+      if (aria.includes("próximo") || aria.includes("próxima") || aria.includes("next")) return true;
+      if (["próximo", "próxima", "next", "next page"].includes(text)) return true;
+      return false;
+    }) || null;
+  }
+
+  async function maybeGoToNextPage(reason = "") {
+    if (!CFG.autoNextPage) return false;
+
+    const now = Date.now();
+    if (now - STATE.lastNextPageAt < NEXT_PAGE_COOLDOWN_MS) return false;
+
+    const btn = findNextPageButton();
+    if (!btn) {
+      log(`Auto-próxima página ligada, mas não achei botão (${reason || "motivo desconhecido"}).`);
+      return false;
+    }
+
+    STATE.lastNextPageAt = now;
+    STATE.processedIds.clear();
+    STATE.busy = false;
+    STATE.lastManualClick = false;
+    STATE.lastAutoOpen = false;
+
+    btn.click();
+    toast("Indo para a próxima página…", "info", 2600);
+    await sleep(CFG.betweenActionsMs + 400);
+    return true;
+  }
+
   // =========================
   // Start/Stop
   // =========================
@@ -807,12 +848,14 @@
     const cards = findReplyableCards();
     if (!cards.length) {
       log("Nenhuma avaliação com 'Responder' encontrada nesta página.");
+      await maybeGoToNextPage("nenhuma avaliação para responder");
       return;
     }
 
     const next = cards.find(c => !STATE.processedIds.has(c.orderId));
     if (!next) {
       log("Página atual já processada (sessão).");
+      await maybeGoToNextPage("página já processada");
       return;
     }
 
