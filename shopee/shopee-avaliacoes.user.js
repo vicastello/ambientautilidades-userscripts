@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Shopee Avaliações IA (OpenAI) — Start/Stop + Pausa Ruins + Manual 3 Opções/Melhorar
 // @namespace    https://ambientautilidades.com.br/
-// @version      3.1.0
+// @version      3.1.1
 // @description  Auto-responde avaliações da Shopee com IA (OpenAI Responses API). Start/Stop, delay antes de enviar, pausa em comentários ruins, e botões no modal para gerar 3 opções/melhorar resposta (manual).
 // @match        https://seller.shopee.com.br/portal/settings/shop/rating*
 // @run-at       document-idle
@@ -383,7 +383,7 @@
             <small><span id="shopee-ia-delay">${Math.round(CFG.sendDelayMs/1000)}s</span></small>
           </div>
         </div>
-        <div class="shopee-ia-status" id="shopee-ia-status">Pronto. Clique em Start quando quiser.</div>
+        <div class="shopee-ia-status" id="shopee-ia-status">Pronto. Clique em Start para auto-responder (usa Auto-enviar se ligado). Para manual, abra "Responder" e use os botões do modal.</div>
       </div>
     `;
     document.body.appendChild(panel);
@@ -435,6 +435,7 @@
                 <option value="true" ${CFG.autoSend?"selected":""}>Sim</option>
                 <option value="false" ${!CFG.autoSend?"selected":""}>Não (só preencher)</option>
               </select>
+              <div class="sh-ia-help">Deixe em "Sim" se quer que o script clique em <b>Enviar</b> sozinho.</div>
             </div>
 
             <div class="sh-ia-field">
@@ -806,6 +807,7 @@
     if (stopBtn) stopBtn.disabled = false;
 
     toast("Loop iniciado ✅", "ok");
+    toast(CFG.autoSend ? "Auto-enviar ligado: vou clicar em Enviar sozinho depois do delay." : "Auto-enviar desligado: só vou preencher o campo.", "info", 5200);
     log("Rodando… procurando avaliações 'Responder'.");
 
     while (STATE.running && !STATE.stopping) {
@@ -937,8 +939,14 @@
         await sleep(CFG.sendDelayMs);
         if (STATE.stopping) return;
 
-        const sendBtn = Array.from(modal.querySelectorAll("button")).find(b => (b.innerText || "").trim() === "Enviar");
-        if (!sendBtn) throw new Error("Não achei o botão Enviar no modal.");
+        const sendBtn = await waitFor(() => {
+          const btn = findSendButton(modal);
+          if (!btn) return null;
+          if (btn.disabled || btn.getAttribute("aria-disabled") === "true") return null;
+          return btn;
+        }, { timeout: 12000, interval: 200 });
+
+        if (!sendBtn) throw new Error("Não achei o botão Enviar habilitado.");
         sendBtn.click();
 
         await waitFor(() => !findShopeeReplyModal(), { timeout: 12000, interval: 250 });
@@ -974,6 +982,16 @@
       if (title && (title.innerText || "").trim() === "Responder") return c;
     }
     return null;
+  }
+
+  function findSendButton(modal) {
+    if (!modal) return null;
+    const candidates = Array.from(modal.querySelectorAll("button"));
+    return candidates.find((b) => {
+      const text = (b.innerText || b.textContent || "").trim().toLowerCase();
+      if (!text) return false;
+      return text === "enviar" || text.startsWith("enviar ") || text === "responder" || text.startsWith("responder ");
+    }) || null;
   }
 
   function injectManualTools(modal) {
