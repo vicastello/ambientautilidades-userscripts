@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Shopee Avaliações IA (OpenAI) — Start/Stop + Pausa Ruins + Manual 3 Opções/Melhorar
 // @namespace    https://ambientautilidades.com.br/
-// @version      3.1.2
+// @version      3.1.3
 // @description  Auto-responde avaliações da Shopee com IA (OpenAI Responses API). Start/Stop, delay antes de enviar, pausa em comentários ruins, e botões no modal para gerar 3 opções/melhorar resposta (manual).
 // @match        https://seller.shopee.com.br/portal/settings/shop/rating*
 // @run-at       document-idle
@@ -1490,9 +1490,19 @@ ${current}
   function setTextareaValue(textarea, value) {
     const v = String(value || "").trim();
     if (!v) return;
+    const proto = Object.getPrototypeOf(textarea);
+    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+
     textarea.focus();
-    textarea.value = v;
-    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    if (setter) {
+      setter.call(textarea, v);
+    } else {
+      textarea.value = v;
+    }
+
+    textarea.dispatchEvent(
+      new InputEvent("input", { bubbles: true, cancelable: true, data: v, inputType: "insertText" })
+    );
     textarea.dispatchEvent(new Event("change", { bubbles: true }));
     textarea.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "Enter" }));
     textarea.dispatchEvent(new Event("blur", { bubbles: true }));
