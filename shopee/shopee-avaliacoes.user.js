@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Shopee Avaliações IA (OpenAI) — Start/Stop + Pausa Ruins + Manual 3 Opções/Melhorar
 // @namespace    https://ambientautilidades.com.br/
-// @version      3.1.0
+// @version      3.1.2
 // @description  Auto-responde avaliações da Shopee com IA (OpenAI Responses API). Start/Stop, delay antes de enviar, pausa em comentários ruins, e botões no modal para gerar 3 opções/melhorar resposta (manual).
 // @match        https://seller.shopee.com.br/portal/settings/shop/rating*
 // @run-at       document-idle
@@ -383,7 +383,7 @@
             <small><span id="shopee-ia-delay">${Math.round(CFG.sendDelayMs/1000)}s</span></small>
           </div>
         </div>
-        <div class="shopee-ia-status" id="shopee-ia-status">Pronto. Clique em Start quando quiser.</div>
+        <div class="shopee-ia-status" id="shopee-ia-status">Pronto. Clique em Start para auto-responder (usa Auto-enviar se ligado). Para manual, abra "Responder" e use os botões do modal.</div>
       </div>
     `;
     document.body.appendChild(panel);
@@ -435,6 +435,7 @@
                 <option value="true" ${CFG.autoSend?"selected":""}>Sim</option>
                 <option value="false" ${!CFG.autoSend?"selected":""}>Não (só preencher)</option>
               </select>
+              <div class="sh-ia-help">Deixe em "Sim" se quer que o script clique em <b>Enviar</b> sozinho.</div>
             </div>
 
             <div class="sh-ia-field">
@@ -806,6 +807,7 @@
     if (stopBtn) stopBtn.disabled = false;
 
     toast("Loop iniciado ✅", "ok");
+    toast(CFG.autoSend ? "Auto-enviar ligado: vou clicar em Enviar sozinho depois do delay." : "Auto-enviar desligado: só vou preencher o campo.", "info", 5200);
     log("Rodando… procurando avaliações 'Responder'.");
 
     while (STATE.running && !STATE.stopping) {
@@ -937,8 +939,14 @@
         await sleep(CFG.sendDelayMs);
         if (STATE.stopping) return;
 
-        const sendBtn = Array.from(modal.querySelectorAll("button")).find(b => (b.innerText || "").trim() === "Enviar");
-        if (!sendBtn) throw new Error("Não achei o botão Enviar no modal.");
+        const sendBtn = await waitFor(() => {
+          const btn = findSendButton(modal);
+          if (!btn) return null;
+          if (btn.disabled || btn.getAttribute("aria-disabled") === "true") return null;
+          return btn;
+        }, { timeout: 12000, interval: 200 });
+
+        if (!sendBtn) throw new Error("Não achei o botão Enviar habilitado.");
         sendBtn.click();
 
         await waitFor(() => !findShopeeReplyModal(), { timeout: 12000, interval: 250 });
@@ -974,6 +982,32 @@
       if (title && (title.innerText || "").trim() === "Responder") return c;
     }
     return null;
+  }
+
+  function findSendButton(modal) {
+    if (!modal) return null;
+    const candidates = Array.from(modal.querySelectorAll("button"));
+    const match = candidates.find((b) => {
+      const text = (b.innerText || b.textContent || "").trim().toLowerCase();
+      const aria = (b.getAttribute("aria-label") || "").toLowerCase();
+      if (b.disabled || b.getAttribute("aria-disabled") === "true") return false;
+      if (text.includes("enviar") || text.includes("responder")) return true;
+      if (aria.includes("enviar") || aria.includes("responder")) return true;
+      const testId = (b.getAttribute("data-testid") || "").toLowerCase();
+      if (testId.includes("submit") || testId.includes("reply") || testId.includes("send")) return true;
+      return false;
+    });
+    if (match) return match;
+
+    // fallback: botão primário visível
+    return candidates.find((b) => {
+      if (b.disabled || b.getAttribute("aria-disabled") === "true") return false;
+      const rect = b.getBoundingClientRect();
+      if (rect.width < 10 || rect.height < 10) return false;
+      const styles = window.getComputedStyle(b);
+      if (styles.display === "none" || styles.visibility === "hidden" || styles.opacity === "0") return false;
+      return styles.backgroundColor.includes("238, 77, 45") || styles.backgroundColor.includes("ee4d2d");
+    }) || null;
   }
 
   function injectManualTools(modal) {
@@ -1089,6 +1123,8 @@
     textarea.value = v;
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
     textarea.dispatchEvent(new Event("change", { bubbles: true }));
+    textarea.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "Enter" }));
+    textarea.dispatchEvent(new Event("blur", { bubbles: true }));
   }
 
   // =========================
@@ -1212,7 +1248,9 @@ Você é ${CFG.persona} do e-commerce "${CFG.brand}".
 Regras obrigatórias:
 - NUNCA mencione nome de usuário, nome da pessoa, nem @.
 - Não invente informações (prazo, garantia, troca, detalhes do pedido). Se precisar, seja genérica.
-- Tom: simpático, acolhedor, curto (1 a 3 frases), português do Brasil.
+- Referencie o produto e/ou variação de forma natural quando informado (ex: "seu jogo de panelas").
+- Tom: simpático, acolhedor, com 2 a 3 frases curtas em português do Brasil, entregando mais calor humano.
+- Estrutura sugerida: 1) agradecimento e referência ao produto, 2) gesto de apoio/ajuda, 3) convite rápido ao chat se fizer sentido.
 - Sem markdown, sem listas longas.
 - Máximo 450 caracteres.
 `.trim();
@@ -1235,6 +1273,8 @@ Comentário: ${(ctx.comment || "").trim()}
   function buildGeneratePrompt(ctx) {
     const stars = ctx.stars || 0;
     const comment = (ctx.comment || "").trim();
+    const product = (ctx.productTitle || "").trim();
+    const variation = (ctx.variation || "").trim();
 
     const caseDesc =
       stars === 5 ? "Avaliação 5 estrelas. Resposta deve ser de agradecimento e disponibilidade." :
@@ -1246,6 +1286,9 @@ Comentário: ${(ctx.comment || "").trim()}
       ? "PROIBIDO pedir desculpas (não use 'sinto muito', 'desculpe', 'não foi satisfatória')."
       : "Peça desculpas SOMENTE se o comentário indicar problema real (senão, evite).";
 
+    const productLine = product ? `Produto: ${product}` : "Produto: [não informado]";
+    const variationLine = variation ? `Variação: ${variation}` : "Variação: [não informada]";
+
     return `
 Crie UMA resposta curta para avaliação na Shopee.
 
@@ -1255,8 +1298,14 @@ ${noApologyRule}
 Se o comentário for curto e positivo (ex: "lg", "legal", "top"), trate como elogio.
 Se não houver comentário, trate como avaliação positiva.
 
+Inclua referência breve ao produto/variação se existirem.
+Use 2 a 3 frases curtas que soem humanas (não robóticas), convidando para chat se precisar.
+Evite respostas minimalistas demais (traga um pouco mais de cuidado e calor).
+
 Estrelas: ${stars}
 Comentário: ${comment || "[sem comentário]"}
+${productLine}
+${variationLine}
 `.trim();
   }
 
@@ -1279,6 +1328,8 @@ ${badText}
     return `
 Gere 3 opções diferentes de resposta curtas para avaliação da Shopee.
 Regras: sem nome do cliente, sem inventar detalhes, tom de atendente simpática, e sem pedir desculpas se ${ctx.stars}⭐ e sem reclamação.
+Use 2 a 3 frases por opção, mencionando o produto/variação quando existir, com pequenas variações de voz.
+Mantenha calor humano e convide para o chat se houver dúvida ou problema.
 
 Formato EXATO:
 1) ...
@@ -1287,6 +1338,8 @@ Formato EXATO:
 
 Estrelas: ${ctx.stars}
 Comentário: ${(ctx.comment || "").trim() || "[sem comentário]"}
+Produto: ${(ctx.productTitle || "").trim() || "[não informado]"}
+Variação: ${(ctx.variation || "").trim() || "[não informada]"}
 `.trim();
   }
 
@@ -1452,6 +1505,8 @@ ${current}
     textarea.value = v;
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
     textarea.dispatchEvent(new Event("change", { bubbles: true }));
+    textarea.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "Enter" }));
+    textarea.dispatchEvent(new Event("blur", { bubbles: true }));
   }
 
   // =========================
