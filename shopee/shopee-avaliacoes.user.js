@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Shopee Avaliações IA (OpenAI) — Start/Stop + Pausa Ruins + Manual 3 Opções/Melhorar
 // @namespace    https://ambientautilidades.com.br/
-// @version      3.0.0
+// @version      3.1.0
 // @description  Auto-responde avaliações da Shopee com IA (OpenAI Responses API). Start/Stop, delay antes de enviar, pausa em comentários ruins, e botões no modal para gerar 3 opções/melhorar resposta (manual).
 // @match        https://seller.shopee.com.br/portal/settings/shop/rating*
 // @run-at       document-idle
@@ -11,9 +11,6 @@
 (() => {
   "use strict";
 
-  // =========================
-  // Guard de URL (extra)
-  // =========================
   if (!location.href.startsWith("https://seller.shopee.com.br/portal/settings/shop/rating")) return;
 
   // =========================
@@ -25,30 +22,28 @@
     apiBase: "https://api.openai.com/v1",
     model: "gpt-5-mini",
 
-    reasoningEffort: "low", // "low" | "medium" | "high" (se o modelo aceitar)
-    maxOutputTokensClassify: 180,
+    reasoningEffort: "low",
+    maxOutputTokensClassify: 200,
     maxOutputTokensGenerate: 260,
     maxOutputTokensImprove: 260,
-    maxOutputTokens3Options: 340,
+    maxOutputTokens3Options: 360,
 
     autoSend: true,
-    sendDelayMs: 6000,        // tempo pra você ler antes de clicar em Enviar
-    betweenActionsMs: 1200,   // respiro entre cliques
-    scanIntervalMs: 1500,     // loop
-    autoNextPage: false,      // segurança: por padrão não passa página sozinho
+    sendDelayMs: 6000,
+    betweenActionsMs: 1200,
+    scanIntervalMs: 1500,
+    autoNextPage: false,
 
     pauseOnBad: true,
-    // Regras de stars:
+
     autoReply5: true,
     autoReply4NoComment: true,
     autoReply3NoComment: true,
-    // 4⭐ e 3⭐ com comentário: passa pelo classificador. Se "bad" => pausa.
-    classifyStars: [4,3,2,1], // estrelas que exigem classificação quando há comentário
 
-    // Respostas não podem mencionar nomes
+    classifyStars: [4, 3, 2, 1],
+
     neverMentionUserName: true,
 
-    // Tom
     persona: "atendente mulher, simpática, objetiva e profissional",
     brand: "Ambienta Utilidades"
   };
@@ -70,32 +65,26 @@
   let CFG = loadCfg();
 
   // =========================
-  // Estado do loop
+  // Estado
   // =========================
   const STATE = {
     running: false,
     stopping: false,
     busy: false,
-    processedIds: new Set(), // orderId já tratado nesta sessão
+    processedIds: new Set(),
     lastManualClick: false,
     lastAutoOpen: false,
-    lastContext: null, // contexto do card que abriu o modal
+    lastContext: null,
   };
 
   // =========================
   // Logger + Toasts
   // =========================
-  function nowStr() {
-    const d = new Date();
-    const hh = String(d.getHours()).padStart(2, "0");
-    const mm = String(d.getMinutes()).padStart(2, "0");
-    const ss = String(d.getSeconds()).padStart(2, "0");
-    return `${hh}:${mm}:${ss}`;
-  }
   function log(msg) {
     console.log(`[Shopee IA] ${msg}`);
     uiSetStatus(msg);
   }
+
   function toast(msg, type = "info", ms = 4200) {
     const wrap = document.getElementById("shopee-ia-toasts");
     if (!wrap) return alert(msg);
@@ -158,10 +147,7 @@
       border-bottom: 1px solid rgba(255,255,255,0.10);
       background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.00));
     }
-    .shopee-ia-title{
-      display:flex; flex-direction:column; gap:2px;
-      min-width: 0;
-    }
+    .shopee-ia-title{ display:flex; flex-direction:column; gap:2px; min-width:0; }
     .shopee-ia-title strong{
       font-size: 13px; letter-spacing: .2px;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -172,7 +158,6 @@
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .shopee-ia-actions{ display:flex; gap:8px; flex-shrink:0; }
-
     .shopee-ia-btn{
       appearance:none;
       border: 1px solid rgba(255,255,255,0.18);
@@ -214,8 +199,6 @@
       display:flex;
       align-items:center;
     }
-
-    /* Toasts */
     #shopee-ia-toasts{
       position: fixed;
       z-index: 999999;
@@ -246,7 +229,6 @@
     .shopee-ia-toast--warn{ border-color: rgba(241,196,15,0.35); }
     .shopee-ia-toast--bad{ border-color: rgba(231,76,60,0.35); }
 
-    /* Settings modal */
     #shopee-ia-settings-mask{
       position: fixed;
       z-index: 999999;
@@ -277,17 +259,9 @@
       justify-content: space-between;
       border-bottom: 1px solid rgba(255,255,255,0.10);
     }
-    .sh-ia-settings-header h2{
-      margin:0;
-      font-size: 14px;
-      letter-spacing:.2px;
-    }
+    .sh-ia-settings-header h2{ margin:0; font-size: 14px; letter-spacing:.2px; }
     .sh-ia-settings-content{ padding: 14px 16px 16px; }
-    .sh-ia-grid{
-      display:grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-    }
+    .sh-ia-grid{ display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .sh-ia-field{
       background: rgba(0,0,0,0.22);
       border: 1px solid rgba(255,255,255,0.12);
@@ -328,7 +302,6 @@
     .sh-ia-actions-left{ display:flex; gap:10px; flex-wrap: wrap; }
     .sh-ia-actions-right{ display:flex; gap:10px; }
 
-    /* Modal inject (Shopee modal) */
     .shopee-ia-modalbar{
       margin-top: 10px;
       padding: 10px 10px;
@@ -379,7 +352,7 @@
   document.head.appendChild(style);
 
   // =========================
-  // UI Panel + Settings Modal
+  // UI
   // =========================
   function mountUI() {
     if (document.getElementById("shopee-ia-panel")) return;
@@ -409,7 +382,7 @@
             <small><span id="shopee-ia-delay">${Math.round(CFG.sendDelayMs/1000)}s</span></small>
           </div>
         </div>
-        <div class="shopee-ia-status" id="shopee-ia-status">Pronto. Clique em <b style="color:var(--sh-ia-text)">&nbsp;Start&nbsp;</b> quando quiser.</div>
+        <div class="shopee-ia-status" id="shopee-ia-status">Pronto. Clique em Start quando quiser.</div>
       </div>
     `;
     document.body.appendChild(panel);
@@ -432,13 +405,13 @@
             <div class="sh-ia-field">
               <label>OpenAI API Key</label>
               <input id="cfg-api-key" type="password" placeholder="sk-..." value="${escapeHtml(CFG.openaiApiKey)}"/>
-              <div class="sh-ia-help">Fica salva só no seu navegador (localStorage). Se preferir, cole e clique em “Salvar”.</div>
+              <div class="sh-ia-help">Salva só no seu navegador (localStorage).</div>
             </div>
 
             <div class="sh-ia-field">
               <label>API Base (Responses)</label>
               <input id="cfg-api-base" type="text" value="${escapeHtml(CFG.apiBase)}"/>
-              <div class="sh-ia-help">Use <b>https://api.openai.com/v1</b>. A rota usada é <b>/responses</b>.</div>
+              <div class="sh-ia-help">Use <b>https://api.openai.com/v1</b> (rota <b>/responses</b>).</div>
             </div>
 
             <div class="sh-ia-field">
@@ -446,7 +419,6 @@
               <select id="cfg-model">
                 ${["gpt-5-mini"].map(m => `<option value="${m}" ${CFG.model===m?"selected":""}>${m}</option>`).join("")}
               </select>
-              <div class="sh-ia-help">Padrão: <b>gpt-5-mini</b>.</div>
             </div>
 
             <div class="sh-ia-field">
@@ -454,61 +426,50 @@
               <select id="cfg-effort">
                 ${["low","medium","high"].map(e => `<option value="${e}" ${CFG.reasoningEffort===e?"selected":""}>${e}</option>`).join("")}
               </select>
-              <div class="sh-ia-help">Para respostas rápidas e curtas, <b>low</b> costuma ser melhor.</div>
             </div>
 
             <div class="sh-ia-field">
-              <label>Auto-enviar (clicar “Enviar” sozinho)</label>
+              <label>Auto-enviar</label>
               <select id="cfg-auto-send">
                 <option value="true" ${CFG.autoSend?"selected":""}>Sim</option>
                 <option value="false" ${!CFG.autoSend?"selected":""}>Não (só preencher)</option>
               </select>
-              <div class="sh-ia-help">Mesmo em auto, o script espera o delay abaixo antes de enviar.</div>
             </div>
 
             <div class="sh-ia-field">
               <label>Delay antes de Enviar (ms)</label>
               <input id="cfg-send-delay" type="number" min="0" step="250" value="${CFG.sendDelayMs}"/>
-              <div class="sh-ia-help">Ex.: 6000 = 6 segundos para você ler.</div>
             </div>
 
             <div class="sh-ia-field">
               <label>Pausar ao detectar comentário ruim</label>
               <select id="cfg-pause-bad">
-                <option value="true" ${CFG.pauseOnBad?"selected":""}>Sim (recomendado)</option>
+                <option value="true" ${CFG.pauseOnBad?"selected":""}>Sim</option>
                 <option value="false" ${!CFG.pauseOnBad?"selected":""}>Não</option>
               </select>
-              <div class="sh-ia-help">Se a IA marcar como ruim, o loop para e você decide manualmente.</div>
             </div>
 
             <div class="sh-ia-field">
-              <label>Auto ir para próxima página</label>
+              <label>Auto próxima página</label>
               <select id="cfg-next-page">
                 <option value="true" ${CFG.autoNextPage?"selected":""}>Sim</option>
-                <option value="false" ${!CFG.autoNextPage?"selected":""}>Não (padrão)</option>
+                <option value="false" ${!CFG.autoNextPage?"selected":""}>Não</option>
               </select>
-              <div class="sh-ia-help">Por segurança, vem desligado.</div>
             </div>
 
             <div class="sh-ia-field">
               <label>Intervalo entre ações (ms)</label>
               <input id="cfg-between" type="number" min="200" step="100" value="${CFG.betweenActionsMs}"/>
-              <div class="sh-ia-help">Evita cliques rápidos demais.</div>
             </div>
 
             <div class="sh-ia-field">
               <label>Intervalo do loop (ms)</label>
               <input id="cfg-scan" type="number" min="500" step="100" value="${CFG.scanIntervalMs}"/>
-              <div class="sh-ia-help">Quanto ele espera para procurar o próximo “Responder”.</div>
             </div>
-
           </div>
 
           <div class="sh-ia-help" style="margin-top:12px;">
-            <b>Regras aplicadas:</b>
-            3⭐ sem comentário → responde automático • 4⭐/3⭐ com comentário → IA classifica bom/ruim • 1⭐/2⭐ com comentário ruim → pausa (não responde).
-            <br/>
-            <b>Importante:</b> as respostas <u>não usam</u> nome de usuário nem inventam informações do pedido.
+            <b>Regras:</b> 3⭐ sem comentário → auto • 4/3 com comentário → IA classifica bom/ruim • 1/2 com comentário → pausa • 4/5 nunca pedem desculpas (forçado).
           </div>
         </div>
 
@@ -526,23 +487,22 @@
     `;
     document.body.appendChild(mask);
 
-    // Wire panel
     document.getElementById("shopee-ia-start").addEventListener("click", startLoop);
     document.getElementById("shopee-ia-stop").addEventListener("click", stopLoop);
     document.getElementById("shopee-ia-settings-btn").addEventListener("click", openSettings);
 
-    // Wire settings
     document.getElementById("shopee-ia-settings-close").addEventListener("click", closeSettings);
     mask.addEventListener("click", (e) => { if (e.target === mask) closeSettings(); });
 
-    document.getElementById("shopee-ia-save").addEventListener("click", () => { applySettings(false); });
-    document.getElementById("shopee-ia-save-close").addEventListener("click", () => { applySettings(true); });
+    document.getElementById("shopee-ia-save").addEventListener("click", () => applySettings(false));
+    document.getElementById("shopee-ia-save-close").addEventListener("click", () => applySettings(true));
     document.getElementById("shopee-ia-reset").addEventListener("click", () => {
       if (STATE.running) { toast("Pare o loop antes de resetar.", "warn"); return; }
       CFG = { ...DEFAULT_CFG };
       saveCfg(CFG);
-      toast("Config resetada. Recarregue a página para ver tudo atualizado.", "ok");
+      toast("Config resetada. Recarregue a página.", "ok");
     });
+
     document.getElementById("shopee-ia-test-api").addEventListener("click", async () => {
       try {
         applySettings(false);
@@ -553,35 +513,27 @@
           user: "Responda somente com: OK",
           maxTokens: 64
         });
-        if ((txt || "").trim().toUpperCase().includes("OK")) {
-          toast("API OK ✅", "ok");
-        } else {
-          toast("API respondeu diferente do esperado (veja console).", "warn");
-          console.log("[Shopee IA] Test API retorno:", txt);
-        }
+        if ((txt || "").trim().toUpperCase().includes("OK")) toast("API OK ✅", "ok");
+        else { toast("API respondeu diferente (veja console).", "warn"); console.log("[Shopee IA] Test API:", txt); }
       } catch (err) {
         toast(String(err?.message || err), "bad", 6500);
       }
     });
 
-    // Intercepta clique manual em "Responder"
+    // Captura clique manual em "Responder"
     document.addEventListener("click", (e) => {
       const btn = e.target?.closest?.("button");
       if (!btn) return;
       if ((btn.innerText || "").trim() === "Responder") {
-        // Se é manual (usuário clicou), marcamos
         STATE.lastManualClick = true;
         STATE.lastAutoOpen = false;
 
-        // tenta capturar contexto do card
         const card = btn.closest("div");
         const ctx = card ? extractCardContext(card) : null;
         STATE.lastContext = ctx;
-        // injeta quando modal aparecer (observer fará)
       }
     }, true);
 
-    // Observer para modal Shopee
     observeShopeeModal();
   }
 
@@ -593,13 +545,11 @@
 
   function openSettings() {
     const mask = document.getElementById("shopee-ia-settings-mask");
-    if (!mask) return;
-    mask.style.display = "flex";
+    if (mask) mask.style.display = "flex";
   }
   function closeSettings() {
     const mask = document.getElementById("shopee-ia-settings-mask");
-    if (!mask) return;
-    mask.style.display = "none";
+    if (mask) mask.style.display = "none";
   }
 
   function applySettings(closeAfter) {
@@ -629,9 +579,10 @@
 
     saveCfg(CFG);
 
-    document.getElementById("shopee-ia-delay").textContent = `${Math.round(CFG.sendDelayMs/1000)}s`;
-    toast("Config salva.", "ok");
+    const d = document.getElementById("shopee-ia-delay");
+    if (d) d.textContent = `${Math.round(CFG.sendDelayMs/1000)}s`;
 
+    toast("Config salva.", "ok");
     if (closeAfter) closeSettings();
   }
 
@@ -651,7 +602,7 @@
   }
 
   // =========================
-  // Helpers: wait/sleep
+  // Helpers
   // =========================
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
@@ -667,23 +618,26 @@
   }
 
   // =========================
-  // Extract do card (SEM seletores com classes tipo text-[#666])
+  // Extract do card (⭐ + comentário “lg” etc)
   // =========================
   function extractCardContext(anyElInsideCard) {
     try {
-      // Encontrar o orderId: no HTML vem como <div id="2512..." class="underline px-1">...</div>
       const orderIdEl = anyElInsideCard.querySelector?.("div.underline[id]") || anyElInsideCard.closest?.("div")?.querySelector?.("div.underline[id]");
       const orderId = orderIdEl?.getAttribute("id") || "";
 
-      // Card raiz aproximado: sobe até encontrar algo que contenha esse orderIdEl
-      const cardRoot = orderIdEl ? orderIdEl.closest("div") : anyElInsideCard;
+      let cardRoot = orderIdEl ? orderIdEl.closest("div") : anyElInsideCard;
+      if (!cardRoot) cardRoot = anyElInsideCard;
 
-      // Produto: título costuma estar em um <div class="min-w-0 font-medium break-all">...</div>
+      // subir até conter um .eds-react-rate (para pegar o bloco certo)
+      for (let i = 0; i < 8; i++) {
+        if (!cardRoot?.parentElement) break;
+        if (cardRoot.querySelector?.(".eds-react-rate")) break;
+        cardRoot = cardRoot.parentElement;
+      }
+
       const productTitleEl = cardRoot?.querySelector?.("div.font-medium.break-all");
       const productTitle = (productTitleEl?.innerText || "").trim();
 
-      // Variação: <div class="text-[#888] ...">Variação: ...</div> (não dá pra usar text-[#888] no selector)
-      // então pegamos o próximo div com "Variação:"
       let variation = "";
       const divs = Array.from(cardRoot?.querySelectorAll?.("div") || []);
       for (const d of divs) {
@@ -691,30 +645,29 @@
         if (t.startsWith("Variação:")) { variation = t.replace(/^Variação:\s*/,"").trim(); break; }
       }
 
-      // Stars: contar fronts com width > 0
-      const starFronts = Array.from(cardRoot?.querySelectorAll?.(".eds-react-rate-star__front") || []);
+      // ⭐⭐⭐⭐⭐: soma as larguras no rate mais próximo do comentário/produto
+      const rate = cardRoot?.querySelector?.(".eds-react-rate");
       let stars = 0;
-      for (const s of starFronts) {
-        const w = (s.getAttribute("style") || "").match(/width:\s*([0-9.]+)%/i);
-        const pct = w ? Number(w[1]) : 0;
-        if (pct > 0) stars++;
+      if (rate) {
+        const starNodes = Array.from(rate.querySelectorAll(".eds-react-rate-star"));
+        let sumPct = 0;
+        for (const star of starNodes) {
+          const front = star.querySelector(".eds-react-rate-star__front");
+          const st = front?.getAttribute("style") || "";
+          const m = st.match(/width:\s*([0-9.]+)%/i);
+          const pct = m ? Number(m[1]) : 0;
+          sumPct += (Number.isFinite(pct) ? pct : 0);
+        }
+        // ex: 5 estrelas => 500%
+        const raw = sumPct / 100;
+        // arredonda para inteiro mais próximo e limita 0..5
+        stars = Math.max(0, Math.min(5, Math.round(raw)));
       }
-      stars = Math.min(Math.max(stars, 0), 5);
 
-      // Comentário: procurar bloco com texto visível (sem aria-hidden)
+      // Comentário: tenta visible; se vazio, usa textContent e limpa "... Mais"
       let comment = "";
-      const commentCandidates = Array.from(cardRoot?.querySelectorAll?.("div.break-all.whitespace-pre-wrap") || []);
-      for (const el of commentCandidates) {
-        const txt = cleanVisibleText(el);
-        if (!txt) continue;
-        // Filtra ruídos
-        if (txt === "lg") continue;
-        if (txt.toLowerCase() === "mais") continue;
-        // Se for um trecho grande com "Resposta do Vendedor", isso é outro bloco
-        if (txt.includes("Resposta do Vendedor")) continue;
-        comment = txt;
-        break;
-      }
+      const commentEl = cardRoot?.querySelector?.("div.break-all.whitespace-pre-wrap");
+      if (commentEl) comment = extractCommentText(commentEl);
 
       return { orderId, stars, productTitle, variation, comment };
     } catch {
@@ -722,12 +675,32 @@
     }
   }
 
+  function extractCommentText(el) {
+    // 1) tenta texto “visível” (sem aria-hidden)
+    const visible = cleanVisibleText(el);
+    if (visible) return visible;
+
+    // 2) fallback: textContent (às vezes o “lg” está só em span aria-hidden)
+    let raw = (el.textContent || "").trim();
+    if (!raw) return "";
+
+    // remove marcadores comuns do truncamento
+    raw = raw.replace(/\.\.\.\s*/g, " ");
+    raw = raw.replace(/\bMais\b/gi, " ");
+    raw = raw.replace(/\s+/g, " ").trim();
+
+    // se sobrar muito curto, ainda vale (ex: "lg")
+    return raw.slice(0, 240).trim();
+  }
+
   function cleanVisibleText(el) {
     try {
       const clone = el.cloneNode(true);
-      // remove aria-hidden
       clone.querySelectorAll?.('[aria-hidden="true"]').forEach(n => n.remove());
       const txt = (clone.innerText || "").replace(/\s+\n/g,"\n").trim();
+      // filtra ruídos muito comuns
+      if (!txt) return "";
+      if (txt.toLowerCase() === "mais") return "";
       return txt;
     } catch {
       return (el?.innerText || "").trim();
@@ -735,10 +708,9 @@
   }
 
   // =========================
-  // Encontrar cards "Para Responder"
+  // Encontrar cards "Responder"
   // =========================
   function findReplyableCards() {
-    // Pega todos orderIdEls e sobe para o card maior
     const orderIdEls = Array.from(document.querySelectorAll("div.underline[id]"));
     const cards = [];
 
@@ -746,28 +718,23 @@
       const orderId = oid.getAttribute("id") || "";
       if (!orderId) continue;
 
-      // Card raiz: sobe até encontrar um container que tenha o botão "Responder"
       let root = oid.closest("div");
       if (!root) continue;
 
-      // subir um pouco para garantir pegar bloco todo
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 7; i++) {
         if (!root?.parentElement) break;
         const hasResponder = Array.from(root.querySelectorAll("button")).some(b => (b.innerText || "").trim() === "Responder");
         if (hasResponder) break;
         root = root.parentElement;
       }
 
-      // Botão responder habilitado?
       const responderBtn = Array.from(root.querySelectorAll("button"))
         .find(b => (b.innerText || "").trim() === "Responder" && !b.disabled);
 
       if (!responderBtn) continue;
-
       cards.push({ orderId, root, responderBtn });
     }
 
-    // remove duplicados por orderId
     const map = new Map();
     for (const c of cards) if (!map.has(c.orderId)) map.set(c.orderId, c);
     return Array.from(map.values());
@@ -804,7 +771,6 @@
       try {
         await tick();
       } catch (err) {
-        // qualquer erro aborta o loop (pra não fazer besteira)
         STATE.running = false;
         STATE.stopping = true;
         toast(`Loop abortado por erro: ${String(err?.message || err)}`, "bad", 8000);
@@ -814,7 +780,6 @@
       await sleep(CFG.scanIntervalMs);
     }
 
-    // cleanup
     STATE.running = false;
     STATE.stopping = false;
     STATE.busy = false;
@@ -833,7 +798,7 @@
   }
 
   // =========================
-  // Tick: processa 1 card por vez
+  // Tick (1 por vez)
   // =========================
   async function tick() {
     if (!STATE.running || STATE.stopping) return;
@@ -842,21 +807,12 @@
     const cards = findReplyableCards();
     if (!cards.length) {
       log("Nenhuma avaliação com 'Responder' encontrada nesta página.");
-      if (CFG.autoNextPage) {
-        const moved = await goNextPage();
-        if (moved) log("Indo para próxima página…");
-      }
       return;
     }
 
-    // escolhe a primeira não processada
     const next = cards.find(c => !STATE.processedIds.has(c.orderId));
     if (!next) {
       log("Página atual já processada (sessão).");
-      if (CFG.autoNextPage) {
-        const moved = await goNextPage();
-        if (moved) log("Indo para próxima página…");
-      }
       return;
     }
 
@@ -868,72 +824,55 @@
         return;
       }
 
-      // Decide regra
       const hasComment = !!(ctx.comment || "").trim();
       const stars = ctx.stars || 0;
 
-      // 1⭐/2⭐: se tem comentário, classifica e normalmente pausa.
-      // 3⭐: sem comentário => auto. com comentário => classifica.
-      // 4⭐: sem comentário => auto. com comentário => classifica.
-      // 5⭐: auto (sem classificar).
-      let mustClassify = hasComment && CFG.classifyStars.includes(stars);
-
-      // Se for 5 estrelas, pode pular classificação
-      if (stars === 5) mustClassify = false;
-
-      // se não tem comentário:
-      if (!hasComment) {
-        if (stars === 3 && !CFG.autoReply3NoComment) {
-          STATE.processedIds.add(ctx.orderId);
-          return;
-        }
-        if (stars === 4 && !CFG.autoReply4NoComment) {
-          STATE.processedIds.add(ctx.orderId);
-          return;
-        }
-        if (stars === 5 && !CFG.autoReply5) {
-          STATE.processedIds.add(ctx.orderId);
-          return;
-        }
+      // segurança adicional: se stars vier 0, não inventa: pausa.
+      if (stars === 0) {
+        toast("Não consegui ler as estrelas com confiança (0). Pausando por segurança.", "warn", 8000);
+        stopLoop();
+        return;
       }
 
-      // Classificação (se necessário)
+      // Regras sem comentário
+      if (!hasComment) {
+        if (stars === 3 && !CFG.autoReply3NoComment) { STATE.processedIds.add(ctx.orderId); return; }
+        if (stars === 4 && !CFG.autoReply4NoComment) { STATE.processedIds.add(ctx.orderId); return; }
+        if (stars === 5 && !CFG.autoReply5) { STATE.processedIds.add(ctx.orderId); return; }
+      }
+
+      // Classificação só quando há comentário e estrelas estão no grupo
+      let mustClassify = hasComment && CFG.classifyStars.includes(stars);
+      if (stars === 5) mustClassify = false;
+
       if (mustClassify) {
         const verdict = await classifyComment(ctx);
         if (verdict.label === "bad") {
-          const msg = `Comentário possivelmente RUIM detectado (${stars}⭐). Loop pausado.`;
-          toast(msg, "bad", 8000);
-          log(msg);
-          if (CFG.pauseOnBad) {
-            stopLoop();
-            // não marca como processado — fica para você decidir depois
-            return;
-          }
+          toast(`Comentário possivelmente RUIM detectado (${stars}⭐). Loop pausado.`, "bad", 8000);
+          if (CFG.pauseOnBad) { stopLoop(); return; }
         }
       }
 
-      // Se 1⭐/2⭐ e tem comentário, mesmo que classificador falhe, melhor pausar
+      // 1⭐/2⭐ com comentário: sempre pausa
       if (stars <= 2 && hasComment) {
-        const msg = `Avaliação ${stars}⭐ com comentário — por segurança, não respondo automaticamente.`;
-        toast(msg, "warn", 7000);
-        log(msg);
+        toast(`Avaliação ${stars}⭐ com comentário — por segurança, não respondo automaticamente.`, "warn", 8000);
         stopLoop();
         return;
       }
 
-      // Gerar resposta
-      const answer = await generateReply(ctx);
+      // Gerar + validar por estrela
+      let answer = await generateReply(ctx);
+      answer = await enforceStarTone(ctx, answer); // <- FIX principal
 
-      // Valida antes de inserir
-      const safeAnswer = sanitizeAnswer(answer);
+      const safeAnswer = sanitizeAnswerWithContext(ctx, answer);
       if (!safeAnswer) {
-        toast("IA retornou uma resposta inválida/arriscada (não inseri nada). Veja console.", "bad", 8000);
-        console.log("[Shopee IA] Resposta bruta:", answer);
+        toast("IA retornou resposta inválida/arriscada (não inseri). Veja console.", "bad", 8000);
+        console.log("[Shopee IA] Resposta bruta:", answer, "CTX:", ctx);
         stopLoop();
         return;
       }
 
-      // Abre modal (AUTO)
+      // Abrir modal (AUTO)
       STATE.lastManualClick = false;
       STATE.lastAutoOpen = true;
       STATE.lastContext = ctx;
@@ -941,7 +880,6 @@
       next.responderBtn.click();
       await sleep(CFG.betweenActionsMs);
 
-      // espera textarea no modal
       const modal = await waitFor(() => findShopeeReplyModal(), { timeout: 12000 });
       if (!modal) throw new Error("Não achei o modal de Responder a tempo.");
 
@@ -953,7 +891,6 @@
       toast(`Resposta gerada (${stars}⭐). ${CFG.autoSend ? "Vou enviar após delay…" : "Preenchido (sem enviar)."} `, "ok", 3500);
 
       if (CFG.autoSend) {
-        // tempo para você ler
         await sleep(CFG.sendDelayMs);
         if (STATE.stopping) return;
 
@@ -961,41 +898,33 @@
         if (!sendBtn) throw new Error("Não achei o botão Enviar no modal.");
         sendBtn.click();
 
-        // espera modal fechar
         await waitFor(() => !findShopeeReplyModal(), { timeout: 12000, interval: 250 });
         await sleep(CFG.betweenActionsMs);
         toast("Enviado ✅", "ok", 2500);
       }
 
       STATE.processedIds.add(ctx.orderId);
-      log(`OK: ${ctx.orderId} (${stars}⭐)`);
+      log(`OK: ${ctx.orderId} (${stars}⭐) — comentário: "${(ctx.comment || "").slice(0,40)}"`);
     } finally {
       STATE.busy = false;
     }
   }
 
   // =========================
-  // Modal Shopee: detectar e injetar botões no modo MANUAL
+  // Modal Shopee: inject manual tools
   // =========================
   function observeShopeeModal() {
     const mo = new MutationObserver(() => {
       const modal = findShopeeReplyModal();
       if (!modal) return;
-
-      // Evita reinjetar
       if (modal.querySelector(".shopee-ia-modalbar")) return;
-
-      // Só injeta no fluxo MANUAL (usuário clicou "Responder")
       if (!STATE.lastManualClick) return;
-
       injectManualTools(modal);
     });
-
     mo.observe(document.body, { childList: true, subtree: true });
   }
 
   function findShopeeReplyModal() {
-    // estrutura: .eds-react-modal__container / .eds-react-modal__box e título "Responder"
     const containers = Array.from(document.querySelectorAll(".eds-react-modal__container"));
     for (const c of containers) {
       const title = c.querySelector(".eds-react-modal__title");
@@ -1051,15 +980,17 @@
         }
 
         optionsWrap.innerHTML = "";
-        for (const o of opts) {
+        optionsWrap.style.display = "flex";
+        optionsWrap.appendChild(hint);
+
+        for (const o0 of opts.slice(0, 3)) {
+          const o = sanitizeAnswerWithContext(ctx, o0) || o0;
           const optEl = document.createElement("div");
           optEl.className = "shopee-ia-option";
           optEl.textContent = o;
           optEl.addEventListener("click", () => setTextareaValue(textarea, o));
           optionsWrap.appendChild(optEl);
         }
-        optionsWrap.style.display = "flex";
-        optionsWrap.prepend(hint);
 
         toast("Pronto: selecione uma opção 👇", "ok", 3000);
       } catch (err) {
@@ -1075,9 +1006,9 @@
         const current = (textarea.value || "").trim();
         if (!current) { toast("Digite algo no campo antes de melhorar.", "warn"); return; }
 
+        const ctx = STATE.lastContext || { stars: 5, comment: "", productTitle: "", variation: "" };
         toast("Melhorando sua resposta…", "info", 2500);
 
-        const ctx = STATE.lastContext || { stars: 5, comment: "", productTitle: "", variation: "" };
         const txt = await openaiGenerateText({
           purpose: "manual_improve",
           system: baseSystemPrompt(),
@@ -1085,13 +1016,16 @@
           maxTokens: CFG.maxOutputTokensImprove
         });
 
-        const improved = sanitizeAnswer(txt);
-        if (!improved) {
+        const improved = await enforceStarTone(ctx, txt);
+        const finalTxt = sanitizeAnswerWithContext(ctx, improved);
+
+        if (!finalTxt) {
           toast("A melhoria veio inválida/arriscada (não inseri). Veja console.", "bad", 8000);
           console.log("[Shopee IA] improve bruto:", txt);
           return;
         }
-        setTextareaValue(textarea, improved);
+
+        setTextareaValue(textarea, finalTxt);
         toast("Melhoria aplicada ✅", "ok", 2500);
       } catch (err) {
         toast(String(err?.message || err), "bad", 8000);
@@ -1101,39 +1035,21 @@
     bar.appendChild(btn3);
     bar.appendChild(btnImprove);
 
-    // inserir logo acima do textarea (ou após)
     textarea.parentElement?.appendChild(bar);
     textarea.parentElement?.appendChild(optionsWrap);
   }
 
   function setTextareaValue(textarea, value) {
-    // segurança: nunca inserir texto com "Erro", "OpenAI", stack traces etc
     const v = String(value || "").trim();
     if (!v) return;
-
     textarea.focus();
     textarea.value = v;
-
-    // dispara eventos para React
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
     textarea.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
   // =========================
-  // Navegação próxima página (opcional)
-  // =========================
-  async function goNextPage() {
-    const nextBtn = document.querySelector(".eds-react-pagination-pager__button-next:not(.disabled)");
-    if (!nextBtn) return false;
-
-    nextBtn.click();
-    await sleep(2000);
-    STATE.processedIds.clear();
-    return true;
-  }
-
-  // =========================
-  // OpenAI — SOMENTE Responses API
+  // OpenAI — Responses API only
   // =========================
   async function openaiGenerateText({ purpose, system, user, maxTokens }) {
     const apiKey = CFG.openaiApiKey;
@@ -1145,7 +1061,6 @@
       { role: "user", content: user }
     ];
 
-    // tentativas: 1) normal 2) fallback (mais tokens + prompt mais curto)
     const attempts = [
       { max_output_tokens: Math.max(64, Number(maxTokens || 200)), shrink: false },
       { max_output_tokens: Math.max(160, Math.floor(Number(maxTokens || 200) * 1.8)), shrink: true }
@@ -1160,12 +1075,9 @@
         model: CFG.model,
         input,
         max_output_tokens: a.max_output_tokens,
-        // não enviar temperature
-        // reasoning é opcional; se der 400, tentamos sem
         reasoning: { effort: CFG.reasoningEffort }
       };
 
-      // se shrink, reduz user prompt (evitar status=incomplete sem output)
       if (a.shrink) {
         body.input = [
           { role: "developer", content: system },
@@ -1173,11 +1085,9 @@
         ];
       }
 
-      // 1) tenta com reasoning
       let raw = await doOpenAIFetch(url, apiKey, body, purpose);
       lastRaw = raw;
 
-      // se der erro de parâmetro (reasoning não suportado), tenta sem reasoning
       if (raw.status === 400 && raw.json?.error?.message?.toLowerCase?.().includes("reasoning")) {
         const body2 = { ...body };
         delete body2.reasoning;
@@ -1187,7 +1097,6 @@
 
       if (raw.status < 200 || raw.status >= 300) {
         const msg = raw.json?.error?.message || `HTTP ${raw.status}`;
-        // tenta próxima tentativa
         if (i === attempts.length - 1) {
           console.log("[Shopee IA] OpenAI raw (fail):", raw);
           throw new Error(`OpenAI: ${msg}`);
@@ -1197,18 +1106,11 @@
 
       const resp = raw.json;
       const text = extractResponsesText(resp);
-
       if (text && text.trim()) return text.trim();
 
-      // status incomplete sem texto => tenta novamente
       const st = resp?.status;
-      if (st === "incomplete") {
-        console.warn("[Shopee IA] OpenAI status=incomplete. Retentando…", resp);
-      } else {
-        console.warn("[Shopee IA] OpenAI 2xx sem texto. Retentando…", resp);
-      }
+      console.warn("[Shopee IA] OpenAI 2xx sem texto (status=" + st + "). Retentando…", resp);
 
-      // se última tentativa, falha
       if (i === attempts.length - 1) {
         console.log("[Shopee IA] OpenAI raw (no text):", lastRaw);
         throw new Error(`OpenAI: resposta vazia/inesperada (2xx, sem texto). Veja console (OpenAI raw).`);
@@ -1233,14 +1135,12 @@
     try { json = await res.json(); } catch { json = null; }
 
     const raw = { url, status: res.status, json };
-    // log de debug controlado
     if (purpose === "test") console.log("[Shopee IA] OpenAI raw (test)", raw);
     return raw;
   }
 
   function extractResponsesText(resp) {
     if (!resp) return "";
-    // alguns SDKs expõem resp.output_text; o JSON puro pode não ter
     if (typeof resp.output_text === "string" && resp.output_text.trim()) return resp.output_text;
 
     const out = Array.isArray(resp.output) ? resp.output : [];
@@ -1248,14 +1148,10 @@
 
     for (const item of out) {
       if (!item) continue;
-
-      // item.type = "message" costuma conter o texto
       if (item.type === "message" && Array.isArray(item.content)) {
         for (const c of item.content) {
           if (!c) continue;
-          // normalmente: {type:"output_text", text:"..."}
           if (c.type === "output_text" && typeof c.text === "string") chunks.push(c.text);
-          // fallback: alguns formatos podem vir como {type:"text", text:"..."}
           if (c.type === "text" && typeof c.text === "string") chunks.push(c.text);
         }
       }
@@ -1269,106 +1165,96 @@
   function baseSystemPrompt() {
     return `
 Você é ${CFG.persona} do e-commerce "${CFG.brand}".
+
 Regras obrigatórias:
-- Responda SEM mencionar nome de usuário, nome da pessoa, nem @.
+- NUNCA mencione nome de usuário, nome da pessoa, nem @.
 - Não invente informações (prazo, garantia, troca, detalhes do pedido). Se precisar, seja genérica.
 - Tom: simpático, acolhedor, curto (1 a 3 frases), português do Brasil.
-- Sem markdown, sem listas longas, sem prometer algo que não sabemos.
-- Evite termos técnicos; pareça uma atendente humana.
-- Máximo 450 caracteres (a Shopee limita 500).
+- Sem markdown, sem listas longas.
+- Máximo 450 caracteres.
 `.trim();
   }
 
   function buildClassifierPrompt(ctx) {
-    const stars = ctx.stars || 0;
-    const comment = (ctx.comment || "").trim();
-    const product = (ctx.productTitle || "").trim();
-    const variation = (ctx.variation || "").trim();
-
     return `
-Classifique o comentário do cliente como GOOD ou BAD (ruim) para decidir se é seguro responder automaticamente.
-BAD inclui: reclamação, problema, atraso, defeito, ironia/sarcasmo, xingamento, ameaça, nota baixa com insatisfação, pedido de reembolso/troca.
-GOOD inclui: elogio, neutro, "ok", comentário simples.
+Classifique o comentário do cliente como GOOD ou BAD para decidir se é seguro responder automaticamente.
+BAD inclui: reclamação, defeito, atraso, ironia, xingamento, ameaça, pedido de reembolso/troca, insatisfação.
+GOOD inclui: elogio, neutro, curto ("ok", "bom", "legal", "top"), sem queixa.
 
-Retorne APENAS JSON no formato:
+Retorne APENAS JSON:
 {"label":"good"|"bad","why_short":"..."}
 
-Contexto:
-Estrelas: ${stars}
-Produto: ${product}${variation ? ` (Variação: ${variation})` : ""}
-Comentário: ${comment}
+Estrelas: ${ctx.stars}
+Comentário: ${(ctx.comment || "").trim()}
 `.trim();
   }
 
   function buildGeneratePrompt(ctx) {
     const stars = ctx.stars || 0;
     const comment = (ctx.comment || "").trim();
-    const product = (ctx.productTitle || "").trim();
-    const variation = (ctx.variation || "").trim();
 
-    // respostas base por cenário
-    let guidance = "";
-    if (!comment && stars === 3) {
-      guidance = "Cliente deu 3 estrelas sem comentário. Responda agradecendo e perguntando com delicadeza o que podemos melhorar.";
-    } else if (!comment && stars === 4) {
-      guidance = "Cliente deu 4 estrelas sem comentário. Responda agradecendo e se colocando à disposição.";
-    } else if (!comment && stars === 5) {
-      guidance = "Cliente deu 5 estrelas sem comentário. Responda agradecendo e se colocando à disposição.";
-    } else if (comment && stars === 3) {
-      guidance = "Cliente deu 3 estrelas com comentário (já passou pela classificação). Responda com empatia e convite para chamar no chat se precisar.";
-    } else if (comment && stars === 4) {
-      guidance = "Cliente deu 4 estrelas com comentário (já passou pela classificação). Responda agradecendo e reforçando suporte.";
-    } else if (comment && stars === 5) {
-      guidance = "Cliente deu 5 estrelas com comentário. Responda agradecendo com simpatia.";
-    } else {
-      guidance = "Responda com simpatia e objetividade.";
-    }
+    const caseDesc =
+      stars === 5 ? "Avaliação 5 estrelas. Resposta deve ser de agradecimento e disponibilidade." :
+      stars === 4 ? "Avaliação 4 estrelas. Resposta deve agradecer e se colocar à disposição." :
+      stars === 3 ? "Avaliação 3 estrelas. Resposta deve agradecer e, se não houver queixa, perguntar com delicadeza o que melhorar." :
+      "Avaliação geral.";
+
+    const noApologyRule = (stars >= 4 || (!comment && stars === 3))
+      ? "PROIBIDO pedir desculpas (não use 'sinto muito', 'desculpe', 'não foi satisfatória')."
+      : "Peça desculpas SOMENTE se o comentário indicar problema real (senão, evite).";
 
     return `
 Crie UMA resposta curta para avaliação na Shopee.
-${guidance}
 
-Contexto:
+${caseDesc}
+${noApologyRule}
+
+Se o comentário for curto e positivo (ex: "lg", "legal", "top"), trate como elogio.
+Se não houver comentário, trate como avaliação positiva.
+
 Estrelas: ${stars}
-Produto: ${product}${variation ? ` (Variação: ${variation})` : ""}
-Comentário do cliente (se houver): ${comment || "[sem comentário]"}
-`.trim();
-  }
-
-  function build3OptionsPrompt(ctx) {
-    const stars = ctx.stars || 0;
-    const comment = (ctx.comment || "").trim();
-    const product = (ctx.productTitle || "").trim();
-    const variation = (ctx.variation || "").trim();
-
-    return `
-Gere 3 opções diferentes de resposta (curtas) para avaliação da Shopee.
-Regras: sem nome do cliente, sem inventar detalhes, tom de atendente simpática.
-Retorne exatamente neste formato:
-
-1) ...
-2) ...
-3) ...
-
-Contexto:
-Estrelas: ${stars}
-Produto: ${product}${variation ? ` (Variação: ${variation})` : ""}
 Comentário: ${comment || "[sem comentário]"}
 `.trim();
   }
 
-  function buildImprovePrompt(ctx, current) {
-    const stars = ctx.stars || 0;
-    const comment = (ctx.comment || "").trim();
+  function buildRewritePositivePrompt(ctx, badText) {
+    return `
+Reescreva a resposta abaixo para ficar adequada ao caso.
 
+Regras:
+- É uma avaliação de ${ctx.stars} estrelas e NÃO há reclamação.
+- Portanto: agradeça e se coloque à disposição.
+- PROIBIDO pedir desculpas e PROIBIDO sugerir que a experiência foi ruim.
+- 1 a 3 frases, até 450 caracteres, PT-BR.
+
+Texto a reescrever:
+${badText}
+`.trim();
+  }
+
+  function build3OptionsPrompt(ctx) {
+    return `
+Gere 3 opções diferentes de resposta curtas para avaliação da Shopee.
+Regras: sem nome do cliente, sem inventar detalhes, tom de atendente simpática, e sem pedir desculpas se ${ctx.stars}⭐ e sem reclamação.
+
+Formato EXATO:
+1) ...
+2) ...
+3) ...
+
+Estrelas: ${ctx.stars}
+Comentário: ${(ctx.comment || "").trim() || "[sem comentário]"}
+`.trim();
+  }
+
+  function buildImprovePrompt(ctx, current) {
     return `
 Melhore o texto abaixo para soar mais simpático e profissional (atendente mulher), sem aumentar muito.
-Regras: não mencionar nome do cliente, não inventar detalhes, máximo 450 caracteres, português do Brasil.
-Mantenha a intenção original.
+Regras: não mencionar nome do cliente, não inventar detalhes, máximo 450 caracteres.
+Se ${ctx.stars}⭐ e não há reclamação, não peça desculpas.
 
-Contexto:
-Estrelas: ${stars}
-Comentário do cliente (se houver): ${comment || "[sem comentário]"}
+Estrelas: ${ctx.stars}
+Comentário: ${(ctx.comment || "").trim() || "[sem comentário]"}
 
 Texto atual:
 ${current}
@@ -1389,10 +1275,8 @@ ${current}
     const obj = safeJsonParse(txt);
     if (obj && (obj.label === "good" || obj.label === "bad")) return obj;
 
-    // fallback heurístico
     const low = (txt || "").toLowerCase();
-    const label = low.includes("bad") ? "bad" : "good";
-    return { label, why_short: "fallback" };
+    return { label: low.includes("bad") ? "bad" : "good", why_short: "fallback" };
   }
 
   async function generateReply(ctx) {
@@ -1407,69 +1291,124 @@ ${current}
   function safeJsonParse(txt) {
     try {
       const s = String(txt || "").trim();
-      // tenta pegar primeiro bloco {...}
       const m = s.match(/\{[\s\S]*\}/);
       if (!m) return null;
       return JSON.parse(m[0]);
-    } catch {
-      return null;
-    }
+    } catch { return null; }
   }
 
   function parse3Options(txt) {
     const s = String(txt || "").trim();
     const lines = s.split("\n").map(l => l.trim()).filter(Boolean);
-
-    // tenta por "1)","2)","3)"
     const opts = [];
     for (const l of lines) {
       const m = l.match(/^(?:1|2|3)\)\s*(.+)$/);
       if (m && m[1]) opts.push(m[1].trim());
     }
     if (opts.length >= 3) return opts.slice(0,3);
-
-    // fallback: separa por linhas grandes
-    const fallback = lines.filter(l => l.length > 10).slice(0,3);
-    return fallback;
+    return lines.filter(l => l.length > 10).slice(0,3);
   }
 
   // =========================
-  // Sanitização / Segurança
+  // Enforce por estrelas (FIX)
   // =========================
-  function sanitizeAnswer(txt) {
+  const APOLOGY_RE = /\b(sinto muito|desculp|não (tenha sido|foi) satisfat|lamento|peço desculp)\b/i;
+  const BAD_ASSUMPTION_RE = /\b(experi[eê]ncia .*ruim|não tenha gostado|não ficou satisfeit)\b/i;
+
+  function safeTemplate(ctx) {
+    const stars = ctx.stars || 5;
+    const hasComment = !!(ctx.comment || "").trim();
+
+    if (stars === 5) {
+      return "Muito obrigada pela avaliação! 😊 Fico feliz que tenha gostado. Se precisar de algo, é só me chamar no chat da Shopee.";
+    }
+    if (stars === 4 && !hasComment) {
+      return "Obrigada pela avaliação! 😊 Se tiver alguma sugestão pra gente melhorar ainda mais, me conta. Estou à disposição no chat da Shopee.";
+    }
+    if (stars === 4) {
+      return "Obrigada pelo feedback! 😊 Fico feliz que tenha gostado. Qualquer coisa, estou à disposição no chat da Shopee.";
+    }
+    if (stars === 3 && !hasComment) {
+      return "Obrigada pela avaliação! 😊 Se puder me dizer o que podemos melhorar, vou adorar entender e ajudar. É só me chamar no chat da Shopee.";
+    }
+    return "Obrigada pelo feedback! 😊 Se quiser me contar um pouco mais, estou à disposição no chat da Shopee.";
+  }
+
+  async function enforceStarTone(ctx, answer) {
+    const stars = ctx.stars || 0;
+    const comment = (ctx.comment || "").trim();
+
+    // Caso “lg / legal / top” em 4⭐/5⭐: nunca pode ter desculpa
+    const noComplaint = !comment || isLikelyPositiveShort(comment);
+
+    const mustBePositive = (stars >= 4) || (stars === 3 && noComplaint);
+
+    if (!mustBePositive) return answer;
+
+    // se vier pedindo desculpas/assumindo ruim → reescreve
+    const a = String(answer || "").trim();
+    if (APOLOGY_RE.test(a) || BAD_ASSUMPTION_RE.test(a)) {
+      try {
+        const rewritten = await openaiGenerateText({
+          purpose: "rewrite_positive",
+          system: baseSystemPrompt(),
+          user: buildRewritePositivePrompt(ctx, a),
+          maxTokens: 200
+        });
+        const r = String(rewritten || "").trim();
+        // se ainda estiver errado, template
+        if (APOLOGY_RE.test(r) || BAD_ASSUMPTION_RE.test(r)) return safeTemplate(ctx);
+        return r;
+      } catch {
+        return safeTemplate(ctx);
+      }
+    }
+
+    return answer;
+  }
+
+  function isLikelyPositiveShort(c) {
+    const t = c.toLowerCase().trim();
+    if (t.length <= 4 && /^[a-z0-9]+$/.test(t)) return true; // "lg", "top"
+    return ["legal", "top", "ótimo", "otimo", "bom", "amei", "show", "perfeito", "ok"].some(w => t === w || t.includes(w));
+  }
+
+  // =========================
+  // Sanitização com contexto
+  // =========================
+  function sanitizeAnswerWithContext(ctx, txt) {
     if (!txt) return "";
     let s = String(txt).trim();
-
-    // remove aspas externas
     s = s.replace(/^["“”]+/, "").replace(/["“”]+$/, "").trim();
 
-    // bloqueia sinais de erro/stack
-    const badSignals = [
-      "OpenAI:", "Unsupported parameter", "stack", "Traceback",
-      "status=incomplete", "HTTP 4", "HTTP 5", "TypeError", "ReferenceError"
-    ];
-    for (const b of badSignals) {
-      if (s.includes(b)) return "";
-    }
+    const badSignals = ["OpenAI:", "Unsupported parameter", "Traceback", "TypeError", "ReferenceError", "HTTP "];
+    for (const b of badSignals) if (s.includes(b)) return "";
 
-    // Não mencionar nome do usuário (heurístico): evita @ e evita começar com "Olá, <nome>"
     if (CFG.neverMentionUserName) {
-      if (s.includes("@")) s = s.replace(/@\S+/g, ""); // remove @algo
-      // remove "Olá, Fulano" / "Oi, Fulano"
+      if (s.includes("@")) s = s.replace(/@\S+/g, "");
       s = s.replace(/^(olá|oi)\s*,?\s*[A-ZÁÀÂÃÉÈÊÍÌÎÓÒÔÕÚÙÛÇ][^\n,!.]{1,20}[,!\.]\s*/i, (m)=> {
-        // vira só "Olá!" ou "Oi!"
         return m.toLowerCase().startsWith("oi") ? "Oi! " : "Olá! ";
-      });
-      s = s.trim();
+      }).trim();
     }
 
-    // Limite de tamanho (Shopee 500)
+    // se for 4/5 e vier com desculpa, mata (pra nunca inserir isso no campo)
+    if ((ctx.stars || 0) >= 4 && (APOLOGY_RE.test(s) || BAD_ASSUMPTION_RE.test(s))) return "";
+
     if (s.length > 480) s = s.slice(0, 480).trim();
-
-    // Evita vazio
     if (s.length < 6) return "";
-
     return s;
+  }
+
+  // =========================
+  // Open modal helpers
+  // =========================
+  function setTextareaValue(textarea, value) {
+    const v = String(value || "").trim();
+    if (!v) return;
+    textarea.focus();
+    textarea.value = v;
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    textarea.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
   // =========================
