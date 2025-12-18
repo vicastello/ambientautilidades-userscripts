@@ -1116,17 +1116,6 @@
     textarea.parentElement?.appendChild(optionsWrap);
   }
 
-  function setTextareaValue(textarea, value) {
-    const v = String(value || "").trim();
-    if (!v) return;
-    textarea.focus();
-    textarea.value = v;
-    textarea.dispatchEvent(new Event("input", { bubbles: true }));
-    textarea.dispatchEvent(new Event("change", { bubbles: true }));
-    textarea.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "Enter" }));
-    textarea.dispatchEvent(new Event("blur", { bubbles: true }));
-  }
-
   // =========================
   // OpenAI — Responses API only
   // =========================
