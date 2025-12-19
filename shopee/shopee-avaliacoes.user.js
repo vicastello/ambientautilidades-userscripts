@@ -712,29 +712,26 @@
   // Encontrar cards "Responder"
   // =========================
   function findReplyableCards() {
-    const orderIdEls = Array.from(document.querySelectorAll("div.underline[id]"));
-    const cards = [];
+    const responders = Array.from(document.querySelectorAll("button"))
+      .filter((b) => (b.innerText || "").trim() === "Responder" && !b.disabled);
 
-    for (const oid of orderIdEls) {
-      const orderId = oid.getAttribute("id") || "";
-      if (!orderId) continue;
+    const cards = responders.map((btn, idx) => {
+      let root = btn.closest(".border-solid.border-[1px].border-[#e8e8e8].rounded");
+      if (!root) root = btn.closest(".eds-react-rate")?.parentElement;
+      if (!root) root = btn.closest("div");
 
-      let root = oid.closest("div");
-      if (!root) continue;
-
-      for (let i = 0; i < 7; i++) {
-        if (!root?.parentElement) break;
-        const hasResponder = Array.from(root.querySelectorAll("button")).some(b => (b.innerText || "").trim() === "Responder");
-        if (hasResponder) break;
+      for (let i = 0; i < 8 && root; i++) {
+        const hasRate = root.querySelector?.(".eds-react-rate");
+        const hasId = root.querySelector?.("div.underline[id]");
+        if (hasRate || hasId) break;
         root = root.parentElement;
       }
 
-      const responderBtn = Array.from(root.querySelectorAll("button"))
-        .find(b => (b.innerText || "").trim() === "Responder" && !b.disabled);
+      const orderIdEl = root?.querySelector?.("div.underline[id]") || root?.querySelector?.('[id^="25"]');
+      const orderId = orderIdEl?.getAttribute("id") || `tmp-${idx}-${Date.now()}`;
 
-      if (!responderBtn) continue;
-      cards.push({ orderId, root, responderBtn });
-    }
+      return { orderId, root: root || btn.closest("div") || document.body, responderBtn: btn };
+    });
 
     const map = new Map();
     for (const c of cards) if (!map.has(c.orderId)) map.set(c.orderId, c);
