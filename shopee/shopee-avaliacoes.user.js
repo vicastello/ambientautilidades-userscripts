@@ -708,6 +708,16 @@
     }
   }
 
+  function closestWithAllClasses(el, classes, maxDepth = 10) {
+    let cur = el;
+    for (let i = 0; i <= maxDepth && cur; i++) {
+      const cls = cur.classList;
+      if (cls && classes.every(c => cls.contains(c))) return cur;
+      cur = cur?.parentElement;
+    }
+    return null;
+  }
+
   // =========================
   // Encontrar cards "Responder"
   // =========================
@@ -716,7 +726,7 @@
       .filter((b) => (b.innerText || "").trim() === "Responder" && !b.disabled);
 
     const cards = responders.map((btn, idx) => {
-      let root = btn.closest(".border-solid.border-[1px].border-[#e8e8e8].rounded");
+      let root = closestWithAllClasses(btn, ["border-solid", "border-[1px]", "border-[#e8e8e8]", "rounded"], 12);
       if (!root) root = btn.closest(".eds-react-rate")?.parentElement;
       if (!root) root = btn.closest("div");
 
