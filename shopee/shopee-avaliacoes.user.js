@@ -944,7 +944,10 @@
         await sleep(CFG.sendDelayMs);
         if (STATE.stopping) return;
 
-        const sendBtn = Array.from(modal.querySelectorAll("button")).find(b => (b.innerText || "").trim() === "Enviar");
+        const sendBtn = Array.from(modal.querySelectorAll("button"))
+          .find(b => (b.type === "submit" || b.className.includes("eds-react-button--primary"))
+            && ((b.innerText || b.textContent || "").toLowerCase().includes("enviar"))
+          );
         if (!sendBtn) throw new Error("Não achei o botão Enviar no modal.");
         sendBtn.click();
 
