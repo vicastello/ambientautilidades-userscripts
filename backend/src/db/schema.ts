@@ -215,6 +215,65 @@ export const emailLog = pgTable(
 );
 
 // ---------------------------------------------------------------------------
+// oauth_clients — apps registrados no IDP Volt (extension, app.voltbr.com, etc)
+// ---------------------------------------------------------------------------
+export const oauthClients = pgTable(
+  'oauth_clients',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** ID público do client (ex: 'volt-extension', 'app-voltbr-com'). */
+    clientId: text('client_id').notNull(),
+    name: text('name').notNull(),
+    /** PKCE-only clients (extension/SPA) não têm secret. Confidential clients têm. */
+    clientSecretHash: text('client_secret_hash'),
+    /** Lista de redirect URIs permitidos (exact match, exceto se contém wildcard). */
+    redirectUris: jsonb('redirect_uris').notNull().default(sql`'[]'::jsonb`),
+    /** Scopes permitidos pra esse client. */
+    allowedScopes: jsonb('allowed_scopes').notNull().default(sql`'["openid","profile","email"]'::jsonb`),
+    /** Trusted = pula a tela de consentimento (pra apps de 1ª parte da Volt). */
+    trusted: boolean('trusted').notNull().default(false),
+    active: boolean('active').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    clientIdUnique: uniqueIndex('oauth_clients_client_id_unique').on(t.clientId),
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// oauth_codes — authorization codes one-time (PKCE S256)
+// ---------------------------------------------------------------------------
+export const oauthCodes = pgTable(
+  'oauth_codes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** Hash do code (SHA-256 hex). Code real só viaja no redirect, nunca persistido. */
+    codeHash: text('code_hash').notNull(),
+    clientId: text('client_id').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    redirectUri: text('redirect_uri').notNull(),
+    scope: text('scope').notNull(),
+    /** PKCE: hash do code_verifier que o client enviará no /token. S256 base64url. */
+    codeChallenge: text('code_challenge').notNull(),
+    codeChallengeMethod: text('code_challenge_method').notNull().default('S256'),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+    /** Marca quando trocado — single-use, segunda tentativa = revoga sessão (reuse detection). */
+    usedAt: timestamp('used_at', { withTimezone: true, mode: 'date' }),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    codeHashUnique: uniqueIndex('oauth_codes_code_hash_unique').on(t.codeHash),
+    expiresIdx: index('oauth_codes_expires_idx').on(t.expiresAt),
+  }),
+);
+
+// ---------------------------------------------------------------------------
 // Inferred row / insert types
 // ---------------------------------------------------------------------------
 export type User = typeof users.$inferSelect;
@@ -228,3 +287,7 @@ export type PaymentEvent = typeof paymentEvents.$inferSelect;
 export type RefreshToken = typeof refreshTokens.$inferSelect;
 export type PasswordReset = typeof passwordResets.$inferSelect;
 export type EmailLogRow = typeof emailLog.$inferSelect;
+export type OauthClient = typeof oauthClients.$inferSelect;
+export type NewOauthClient = typeof oauthClients.$inferInsert;
+export type OauthCode = typeof oauthCodes.$inferSelect;
+export type NewOauthCode = typeof oauthCodes.$inferInsert;

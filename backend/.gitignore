@@ -7,3 +7,4 @@ drizzle/.tmp/
 *.log
 .DS_Store
 coverage/
+.vercel

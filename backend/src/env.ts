@@ -42,6 +42,10 @@ const envSchema = z.object({
 
   SENTRY_DSN: z.string().optional().default(''),
   SEED_ON_BOOT: z.coerce.boolean().default(false),
+
+  /** Token compartilhado entre app.voltbr.com e api.voltbr.com pra rota /oauth/migrate
+   *  importar usuários da DB principal. Sem isso, /oauth/migrate fica desabilitado. */
+  VOLT_SERVICE_TOKEN: z.string().optional().default(''),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -28,6 +28,7 @@ import { bannerRouter } from './routes/banner.js';
 import { plansRouter } from './routes/plans.js';
 import { legalRouter } from './routes/legal.js';
 import { billingRouter } from './routes/billing.js';
+import { oauthRouter } from './routes/oauth.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
 import { globalLimiter } from './middleware/rateLimit.js';
 
@@ -138,6 +139,7 @@ export function createApp(): Express {
   app.use(globalLimiter);
 
   app.use('/auth', authRouter);
+  app.use('/oauth', oauthRouter);
   app.use('/me', meRouter);
   app.use('/chat', chatRouter);
   app.use('/conversations', conversationsRouter);

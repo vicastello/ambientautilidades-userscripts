@@ -93,9 +93,9 @@ export function Login({ onSuccess, onSwitchToSignup }: LoginProps) {
       }
     >
       <div className="mb-5">
-        <h1 className="text-volt-xl font-semibold">Entrar</h1>
-        <p className="mt-1 text-[13px] text-volt-text-dim">
-          Acesse sua conta Volt pra gerar respostas no Shopee Seller.
+        <h1 className="text-[22px] font-bold tracking-tight text-volt-text">Entrar</h1>
+        <p className="mt-1.5 text-[13px] leading-relaxed text-volt-text-dim">
+          Use o e-mail e senha da sua conta <span className="font-medium text-volt-text">Volt</span>.
         </p>
       </div>
 
