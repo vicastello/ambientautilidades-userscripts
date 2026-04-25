@@ -1,0 +1,103 @@
+# Render Blueprint — Volt backend
+# Apply via: Render Dashboard -> New -> Blueprint -> point at this file.
+# Reference: https://render.com/docs/blueprint-spec
+
+databases:
+  - name: volt-db
+    databaseName: volt
+    plan: starter
+    region: oregon
+    postgresMajorVersion: "16"
+    ipAllowList: []
+
+services:
+  - type: web
+    name: volt-api
+    plan: starter
+    region: oregon
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    rootDir: backend
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "8787"
+      - key: LOG_LEVEL
+        value: info
+
+      # Database — injected automatically from the volt-db database.
+      - key: DATABASE_URL
+        fromDatabase:
+          name: volt-db
+          property: connectionString
+
+      # Migrations run on boot via `npm run start`. Set true ONLY for
+      # emergency rollbacks where the schema needs to stay frozen.
+      - key: SKIP_MIGRATE
+        value: "false"
+
+      # JWT — generate locally with `openssl rand -base64 32` per secret.
+      - key: JWT_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
+        sync: false
+      - key: JWT_ACCESS_TTL
+        value: 15m
+      - key: JWT_REFRESH_TTL_DAYS
+        value: "90"
+
+      # BYOK encryption key — `openssl rand -hex 32` (64 hex chars).
+      - key: BYOK_ENCRYPTION_KEY
+        sync: false
+
+      # Volt-managed provider keys.
+      - key: VOLT_OPENAI_KEY
+        sync: false
+      - key: VOLT_ANTHROPIC_KEY
+        sync: false
+
+      - key: SIGNUP_FREE_CREDITS
+        value: "50"
+
+      # Stripe.
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: STRIPE_PRICE_STARTER
+        sync: false
+      - key: STRIPE_PRICE_PRO
+        sync: false
+      - key: STRIPE_PRICE_SCALE
+        sync: false
+      - key: STRIPE_LOOKUP_KEY_STARTER
+        value: volt_starter_monthly
+      - key: STRIPE_LOOKUP_KEY_PRO
+        value: volt_pro_monthly
+      - key: STRIPE_LOOKUP_KEY_SCALE
+        value: volt_scale_monthly
+
+      # Resend.
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM
+        sync: false
+
+      # App URLs / CORS.
+      - key: APP_URL
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+
+      # Optional observability.
+      - key: SENTRY_DSN
+        sync: false
+
+      # Don't seed in prod by default.
+      - key: SEED_ON_BOOT
+        value: "false"

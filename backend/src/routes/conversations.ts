@@ -1,0 +1,88 @@
+import { Router, type Response } from 'express';
+import { z } from 'zod';
+import { and, asc, desc, eq } from 'drizzle-orm';
+import { db } from '../db/client.js';
+import { messages } from '../db/schema.js';
+import { requireAuth, type AuthedRequest } from '../middleware/auth.js';
+import { validateBody } from '../middleware/validate.js';
+
+const router = Router();
+
+router.get('/:buyerId', requireAuth, async (req: AuthedRequest, res: Response) => {
+  const buyerId = req.params.buyerId;
+  const rawLimit = Number.parseInt(String(req.query.limit ?? '100'), 10);
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 500) : 100;
+
+  // Most-recent N (DESC), then reverse to oldest-first for the client.
+  const rows = await db
+    .select()
+    .from(messages)
+    .where(and(eq(messages.userId, req.user!.id), eq(messages.buyerId, buyerId)))
+    .orderBy(desc(messages.createdAt))
+    .limit(limit);
+
+  const ordered = rows.reverse();
+  const out = ordered.map((row) => ({
+    id: row.id,
+    role: row.role,
+    content: row.content,
+    model: row.model,
+    createdAt: row.createdAt.toISOString(),
+    wasEdited: row.wasEdited,
+    finalText: row.finalText,
+    feedbackAction: row.feedbackAction,
+  }));
+
+  res.json({ buyerId, messages: out });
+});
+
+const feedbackSchema = z.object({
+  messageId: z.string().min(1, 'messageId obrigatório.'),
+  action: z.enum(['accepted', 'edited', 'rejected']),
+  finalText: z.string().optional().nullable(),
+});
+
+router.post(
+  '/:buyerId/feedback',
+  requireAuth,
+  validateBody(feedbackSchema),
+  async (req: AuthedRequest, res: Response) => {
+    const body = req.body as z.infer<typeof feedbackSchema>;
+    const buyerId = req.params.buyerId;
+
+    const [row] = await db
+      .select()
+      .from(messages)
+      .where(
+        and(
+          eq(messages.id, body.messageId),
+          eq(messages.userId, req.user!.id),
+          eq(messages.buyerId, buyerId),
+        ),
+      )
+      .limit(1);
+
+    if (!row) {
+      res.status(404).json({
+        error: 'message_not_found',
+        detail: 'Mensagem não encontrada para este comprador.',
+      });
+      return;
+    }
+
+    const wasEdited = body.action === 'edited';
+    const finalText = body.action === 'edited' ? body.finalText ?? null : null;
+
+    await db
+      .update(messages)
+      .set({ feedbackAction: body.action, wasEdited, finalText })
+      .where(eq(messages.id, row.id));
+
+    res.json({ ok: true });
+  },
+);
+
+// Silence unused-import warning.
+void asc;
+
+export { router as conversationsRouter };
