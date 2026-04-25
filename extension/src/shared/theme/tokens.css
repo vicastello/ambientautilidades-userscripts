@@ -1,0 +1,84 @@
+/* =============================================================================
+ * Volt — Design Tokens
+ * PLACEHOLDER — substituir por identidade oficial da Volt quando recebida.
+ * Ver: docs/BRANDING.md. Trocar aqui = troca global em 1 arquivo.
+ * ============================================================================= */
+
+:root {
+  /* Primary — Electric Indigo */
+  --volt-primary-50: #eef2ff;
+  --volt-primary-100: #e0e7ff;
+  --volt-primary-200: #c7d2fe;
+  --volt-primary-300: #a5b4fc;
+  --volt-primary-400: #818cf8;
+  --volt-primary-500: #6366f1; /* base */
+  --volt-primary-600: #4f46e5; /* CTA default */
+  --volt-primary-700: #4338ca;
+  --volt-primary-800: #3730a3;
+  --volt-primary-900: #312e81;
+
+  /* Accent — Volt Spark (amarelo raio) */
+  --volt-spark-400: #fbbf24;
+  --volt-spark-500: #f59e0b;
+  --volt-spark-600: #d97706;
+
+  /* Neutrals — Slate */
+  --volt-neutral-0: #ffffff;
+  --volt-neutral-50: #f8fafc;
+  --volt-neutral-100: #f1f5f9;
+  --volt-neutral-200: #e2e8f0;
+  --volt-neutral-300: #cbd5e1;
+  --volt-neutral-400: #94a3b8;
+  --volt-neutral-500: #64748b;
+  --volt-neutral-600: #475569;
+  --volt-neutral-700: #334155;
+  --volt-neutral-800: #1e293b;
+  --volt-neutral-900: #0f172a;
+  --volt-neutral-1000: #020617;
+
+  /* Semantic */
+  --volt-success: #10b981;
+  --volt-warning: #f59e0b;
+  --volt-danger: #ef4444;
+  --volt-info: #3b82f6;
+
+  /* Surfaces (dark mode default) */
+  --volt-bg: var(--volt-neutral-900);
+  --volt-surface: var(--volt-neutral-800);
+  --volt-elevated: var(--volt-neutral-700);
+  --volt-border: rgba(148, 163, 184, 0.12);
+  --volt-text: var(--volt-neutral-50);
+  --volt-text-dim: var(--volt-neutral-400);
+
+  /* Radii */
+  --volt-radius-sm: 6px;
+  --volt-radius-md: 10px;
+  --volt-radius-lg: 14px;
+  --volt-radius-xl: 20px;
+  --volt-radius-full: 9999px;
+
+  /* Shadows */
+  --volt-shadow-sm: 0 1px 2px rgba(2, 6, 23, 0.08);
+  --volt-shadow-md: 0 4px 12px rgba(2, 6, 23, 0.12);
+  --volt-shadow-lg: 0 12px 32px rgba(2, 6, 23, 0.18);
+  --volt-shadow-glow: 0 0 0 3px rgba(99, 102, 241, 0.24);
+
+  /* Typography scale */
+  --volt-font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto,
+    'Helvetica Neue', sans-serif;
+
+  --volt-font-size-xs: 12px;
+  --volt-line-xs: 16px;
+  --volt-font-size-sm: 13px;
+  --volt-line-sm: 18px;
+  --volt-font-size-base: 14px;
+  --volt-line-base: 20px;
+  --volt-font-size-md: 15px;
+  --volt-line-md: 22px;
+  --volt-font-size-lg: 17px;
+  --volt-line-lg: 24px;
+  --volt-font-size-xl: 20px;
+  --volt-line-xl: 28px;
+  --volt-font-size-2xl: 24px;
+  --volt-line-2xl: 32px;
+}

@@ -1,0 +1,762 @@
+/* =============================================================================
+ * Volt — Content Panel scoped styles.
+ *
+ * These rules are adopted into a Shadow DOM, so they do NOT leak to Shopee
+ * and Shopee styles do not leak in. All colors come from tokens.css — do NOT
+ * hard-code hex values here.
+ *
+ * No Tailwind in the shadow — dedicated class names (.volt-*) only.
+ * ============================================================================= */
+
+:host {
+  all: initial;
+  color-scheme: dark;
+  font-family: var(--volt-font-family);
+  font-size: var(--volt-font-size-base);
+  line-height: var(--volt-line-base);
+  color: var(--volt-text);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* --- Root overlay ---------------------------------------------------------- */
+
+.volt-root {
+  position: fixed;
+  z-index: 2147483600; /* above Shopee */
+  font-family: var(--volt-font-family);
+  color: var(--volt-text);
+}
+
+/* --- Collapsed avatar button ---------------------------------------------- */
+
+.volt-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--volt-radius-full);
+  background: linear-gradient(
+    135deg,
+    var(--volt-primary-500),
+    var(--volt-primary-700)
+  );
+  border: none;
+  color: var(--volt-neutral-0);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: var(--volt-shadow-lg);
+  transition:
+    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.2s ease;
+}
+
+.volt-avatar:hover {
+  transform: scale(1.06) translateY(-1px);
+  box-shadow:
+    var(--volt-shadow-lg),
+    0 0 0 4px rgba(99, 102, 241, 0.18);
+}
+
+.volt-avatar:focus-visible {
+  outline: 2px solid var(--volt-primary-400);
+  outline-offset: 3px;
+}
+
+/* --- Panel ---------------------------------------------------------------- */
+
+.volt-panel {
+  width: 420px;
+  height: 560px;
+  max-height: calc(100vh - 48px);
+  background: var(--volt-bg);
+  border: 1px solid var(--volt-border);
+  border-radius: var(--volt-radius-lg);
+  box-shadow: var(--volt-shadow-lg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: volt-panel-in 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes volt-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* --- Header (draggable) --------------------------------------------------- */
+
+.volt-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--volt-border);
+  cursor: grab;
+  user-select: none;
+  background:
+    linear-gradient(180deg, rgba(99, 102, 241, 0.06), transparent 60%),
+    var(--volt-surface);
+}
+
+.volt-header[data-dragging='true'] {
+  cursor: grabbing;
+}
+
+.volt-header-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.volt-header-eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--volt-text-dim);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Plan + model badges sit inline with the "Volt" eyebrow.
+   Plan badge color varies by tier; model badge is neutral. */
+.volt-plan-badge,
+.volt-model-badge {
+  font-size: 10px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: var(--volt-radius-full);
+  border: 1px solid var(--volt-border);
+  white-space: nowrap;
+  line-height: 1.5;
+}
+
+.volt-model-badge {
+  color: var(--volt-text-dim);
+  background: var(--volt-neutral-900);
+  font-family: var(--volt-font-family);
+}
+
+.volt-plan-badge {
+  color: var(--volt-neutral-200);
+  background: var(--volt-neutral-800);
+}
+.volt-plan-free {
+  color: var(--volt-text-dim);
+  background: var(--volt-neutral-900);
+}
+.volt-plan-starter {
+  color: var(--volt-primary-200);
+  background: rgba(99, 102, 241, 0.18);
+  border-color: rgba(99, 102, 241, 0.35);
+}
+.volt-plan-pro {
+  color: var(--volt-neutral-0);
+  background: var(--volt-primary-600);
+  border-color: var(--volt-primary-500);
+}
+.volt-plan-scale {
+  color: var(--volt-neutral-900);
+  background: var(--volt-spark-400);
+  border-color: var(--volt-spark-500);
+}
+.volt-plan-enterprise {
+  color: var(--volt-neutral-0);
+  background: linear-gradient(
+    135deg,
+    var(--volt-primary-700),
+    var(--volt-neutral-900)
+  );
+  border-color: var(--volt-primary-700);
+}
+
+.volt-header-buyer {
+  font-size: var(--volt-font-size-md);
+  font-weight: 600;
+  color: var(--volt-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.volt-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.volt-iconbtn {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--volt-text-dim);
+  border: none;
+  border-radius: var(--volt-radius-sm);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.volt-iconbtn:hover {
+  background: rgba(148, 163, 184, 0.08);
+  color: var(--volt-text);
+}
+
+.volt-iconbtn:focus-visible {
+  outline: 2px solid var(--volt-primary-500);
+  outline-offset: 2px;
+}
+
+/* --- Body + footer -------------------------------------------------------- */
+
+.volt-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.volt-footer {
+  padding: 12px 14px;
+  border-top: 1px solid var(--volt-border);
+  background: var(--volt-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* --- Scrollbar (shadow) --------------------------------------------------- */
+
+.volt-body::-webkit-scrollbar,
+.volt-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.volt-body::-webkit-scrollbar-thumb,
+.volt-scroll::-webkit-scrollbar-thumb {
+  background: var(--volt-neutral-700);
+  border-radius: var(--volt-radius-full);
+}
+
+/* --- Card ----------------------------------------------------------------- */
+
+.volt-card {
+  background: var(--volt-surface);
+  border: 1px solid var(--volt-border);
+  border-radius: var(--volt-radius-md);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.volt-card-title {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--volt-text-dim);
+  font-weight: 600;
+}
+
+/* --- Alerts --------------------------------------------------------------- */
+
+.volt-alert {
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #fca5a5;
+  border-radius: var(--volt-radius-md);
+  padding: 10px 12px;
+  font-size: var(--volt-font-size-sm);
+  line-height: var(--volt-line-sm);
+}
+
+/* Variant: plan-gating / upgrade nudge — primary tone, not danger.
+   Used when the failure is a soft block (wrong model for plan,
+   no credits) instead of a hard error. */
+.volt-alert-upgrade {
+  background: linear-gradient(
+    135deg,
+    rgba(99, 102, 241, 0.16),
+    rgba(15, 23, 42, 0.4)
+  );
+  border-color: rgba(99, 102, 241, 0.45);
+  color: var(--volt-primary-100);
+}
+
+.volt-info {
+  background: rgba(59, 130, 246, 0.1);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  color: var(--volt-primary-200);
+  border-radius: var(--volt-radius-md);
+  padding: 10px 12px;
+  font-size: var(--volt-font-size-sm);
+}
+
+/* --- Typographic helpers -------------------------------------------------- */
+
+.volt-h1 {
+  font-size: var(--volt-font-size-lg);
+  line-height: var(--volt-line-lg);
+  font-weight: 600;
+  margin: 0;
+}
+
+.volt-h2 {
+  font-size: var(--volt-font-size-md);
+  line-height: var(--volt-line-md);
+  font-weight: 600;
+  margin: 0;
+}
+
+.volt-muted {
+  color: var(--volt-text-dim);
+  font-size: var(--volt-font-size-sm);
+  line-height: var(--volt-line-sm);
+}
+
+.volt-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.volt-row-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.volt-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* --- Button --------------------------------------------------------------- */
+
+.volt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: inherit;
+  font-weight: 500;
+  border-radius: var(--volt-radius-md);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.15s ease;
+  white-space: nowrap;
+}
+
+.volt-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.volt-btn:focus-visible {
+  outline: 2px solid var(--volt-primary-500);
+  outline-offset: 2px;
+}
+
+.volt-btn-sm {
+  height: 30px;
+  padding: 0 10px;
+  font-size: var(--volt-font-size-sm);
+}
+
+.volt-btn-md {
+  height: 38px;
+  padding: 0 14px;
+  font-size: var(--volt-font-size-base);
+}
+
+.volt-btn-lg {
+  height: 44px;
+  padding: 0 18px;
+  font-size: var(--volt-font-size-md);
+}
+
+.volt-btn-primary {
+  background: var(--volt-primary-600);
+  color: var(--volt-neutral-0);
+  box-shadow: var(--volt-shadow-sm);
+}
+
+.volt-btn-primary:hover:not(:disabled) {
+  background: var(--volt-primary-700);
+}
+
+.volt-btn-primary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.volt-btn-secondary {
+  background: var(--volt-neutral-800);
+  color: var(--volt-neutral-100);
+  border-color: var(--volt-neutral-700);
+}
+
+.volt-btn-secondary:hover:not(:disabled) {
+  background: var(--volt-neutral-700);
+  border-color: var(--volt-neutral-600);
+}
+
+.volt-btn-ghost {
+  background: transparent;
+  color: var(--volt-text-dim);
+}
+
+.volt-btn-ghost:hover:not(:disabled) {
+  background: rgba(148, 163, 184, 0.08);
+  color: var(--volt-text);
+}
+
+.volt-btn-danger {
+  background: var(--volt-danger);
+  color: var(--volt-neutral-0);
+}
+
+.volt-btn-danger:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.volt-btn-full {
+  width: 100%;
+}
+
+/* --- Segmented control ---------------------------------------------------- */
+
+.volt-segmented {
+  display: inline-flex;
+  background: var(--volt-neutral-800);
+  border: 1px solid var(--volt-neutral-700);
+  border-radius: var(--volt-radius-md);
+  padding: 3px;
+  gap: 2px;
+  width: 100%;
+}
+
+.volt-segmented-option {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--volt-text-dim);
+  padding: 6px 8px;
+  font-size: var(--volt-font-size-sm);
+  font-weight: 500;
+  border-radius: calc(var(--volt-radius-md) - 3px);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.volt-segmented-option:hover {
+  color: var(--volt-text);
+}
+
+.volt-segmented-option[aria-checked='true'] {
+  background: var(--volt-primary-600);
+  color: var(--volt-neutral-0);
+  box-shadow: var(--volt-shadow-sm);
+}
+
+.volt-segmented-option:focus-visible {
+  outline: 2px solid var(--volt-primary-500);
+  outline-offset: 1px;
+}
+
+/* --- Slider --------------------------------------------------------------- */
+
+.volt-slider-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.volt-slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.volt-slider-value {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--volt-font-size-sm);
+  color: var(--volt-primary-300);
+  font-weight: 600;
+}
+
+.volt-slider {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 4px;
+  background: var(--volt-neutral-700);
+  border-radius: var(--volt-radius-full);
+  outline: none;
+}
+
+.volt-slider::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--volt-radius-full);
+  background: var(--volt-primary-500);
+  border: 2px solid var(--volt-neutral-50);
+  cursor: grab;
+  transition: transform 0.15s ease;
+}
+
+.volt-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: var(--volt-shadow-glow);
+}
+
+.volt-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--volt-radius-full);
+  background: var(--volt-primary-500);
+  border: 2px solid var(--volt-neutral-50);
+  cursor: grab;
+}
+
+.volt-slider-ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--volt-text-dim);
+}
+
+/* --- Textarea / input ----------------------------------------------------- */
+
+.volt-textarea,
+.volt-input {
+  width: 100%;
+  font-family: inherit;
+  font-size: var(--volt-font-size-base);
+  line-height: var(--volt-line-base);
+  color: var(--volt-text);
+  background: var(--volt-neutral-800);
+  border: 1px solid var(--volt-neutral-700);
+  border-radius: var(--volt-radius-md);
+  padding: 10px 12px;
+  outline: none;
+  resize: vertical;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.volt-textarea::placeholder,
+.volt-input::placeholder {
+  color: var(--volt-neutral-500);
+}
+
+.volt-textarea:focus,
+.volt-input:focus {
+  border-color: var(--volt-primary-500);
+  box-shadow: var(--volt-shadow-glow);
+}
+
+.volt-textarea[rows] {
+  min-height: 72px;
+}
+
+.volt-field-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--volt-text-dim);
+  margin-bottom: 6px;
+}
+
+/* --- Message bubbles (preview) ------------------------------------------- */
+
+.volt-msglist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.volt-msg {
+  padding: 8px 10px;
+  border-radius: var(--volt-radius-md);
+  font-size: var(--volt-font-size-sm);
+  line-height: var(--volt-line-sm);
+  max-width: 92%;
+  word-wrap: break-word;
+}
+
+.volt-msg-buyer {
+  background: var(--volt-neutral-800);
+  color: var(--volt-text);
+  align-self: flex-start;
+  border-top-left-radius: var(--volt-radius-sm);
+}
+
+.volt-msg-seller {
+  background: rgba(99, 102, 241, 0.14);
+  color: var(--volt-primary-100);
+  align-self: flex-end;
+  border-top-right-radius: var(--volt-radius-sm);
+}
+
+/* --- Badges --------------------------------------------------------------- */
+
+.volt-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--volt-radius-full);
+  background: var(--volt-neutral-800);
+  border: 1px solid var(--volt-neutral-700);
+  color: var(--volt-text-dim);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.volt-badge-primary {
+  background: rgba(99, 102, 241, 0.18);
+  color: var(--volt-primary-200);
+  border-color: rgba(99, 102, 241, 0.35);
+}
+
+.volt-badge-spark {
+  background: rgba(245, 158, 11, 0.14);
+  color: var(--volt-spark-400);
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+/* --- Loading dots --------------------------------------------------------- */
+
+.volt-dots {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.volt-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--volt-radius-full);
+  background: currentColor;
+  opacity: 0.45;
+  animation: volt-dot 1s infinite ease-in-out;
+}
+
+.volt-dots span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.volt-dots span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes volt-dot {
+  0%,
+  80%,
+  100% {
+    transform: scale(0.7);
+    opacity: 0.3;
+  }
+  40% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* --- Skeleton ------------------------------------------------------------- */
+
+.volt-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--volt-neutral-800) 0%,
+    var(--volt-neutral-700) 50%,
+    var(--volt-neutral-800) 100%
+  );
+  background-size: 200% 100%;
+  animation: volt-skeleton 1.4s ease-in-out infinite;
+  border-radius: var(--volt-radius-sm);
+  height: 14px;
+  width: 100%;
+}
+
+@keyframes volt-skeleton {
+  0% {
+    background-position: 0% 0%;
+  }
+  100% {
+    background-position: -200% 0%;
+  }
+}
+
+/* --- Product card preview ------------------------------------------------- */
+
+.volt-product {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.volt-product img {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: var(--volt-radius-sm);
+  background: var(--volt-neutral-800);
+  flex: 0 0 auto;
+}
+
+.volt-product-title {
+  font-size: var(--volt-font-size-sm);
+  font-weight: 500;
+  color: var(--volt-text);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.volt-product-desc {
+  font-size: 11px;
+  color: var(--volt-text-dim);
+}
+
+/* --- Divider -------------------------------------------------------------- */
+
+.volt-divider {
+  height: 1px;
+  background: var(--volt-border);
+  width: 100%;
+}

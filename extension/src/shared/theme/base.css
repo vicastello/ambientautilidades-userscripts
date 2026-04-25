@@ -1,0 +1,103 @@
+/* =============================================================================
+ * Volt — Base styles (resets + defaults)
+ * TODO: bundle Inter woff2 (weights 400/500/600/700) localmente quando
+ * identidade oficial chegar. Por enquanto, fallback pra system-ui.
+ * ============================================================================= */
+
+/*
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/Inter-Regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('../assets/fonts/Inter-Medium.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('../assets/fonts/Inter-SemiBold.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../assets/fonts/Inter-Bold.woff2') format('woff2');
+}
+*/
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--volt-bg);
+  color: var(--volt-text);
+  font-family: var(--volt-font-family);
+  font-size: var(--volt-font-size-base);
+  line-height: var(--volt-line-base);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  color-scheme: dark;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+input,
+textarea,
+select {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+a {
+  color: var(--volt-primary-400);
+  text-decoration: none;
+}
+
+a:hover {
+  color: var(--volt-primary-300);
+}
+
+:focus-visible {
+  outline: 2px solid var(--volt-primary-500);
+  outline-offset: 2px;
+}
+
+/* Scrollbars (dark) */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--volt-neutral-700);
+  border-radius: var(--volt-radius-full);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--volt-neutral-600);
+}
