@@ -23,8 +23,9 @@ const SVG_PATH = path.join(ROOT, 'src/assets/logo/volt-mark.svg');
 const OUT_DIR = path.join(ROOT, 'public/icons');
 const SIZES = [16, 48, 128];
 
-// Volt primary-600 (#4F46E5) — background color for placeholder PNGs
-const PLACEHOLDER_RGBA = [0x4f, 0x46, 0xe5, 0xff];
+// Volt Orange (#fb700b) — color for placeholder PNGs and currentColor fill
+const VOLT_ORANGE_HEX = '#fb700b';
+const PLACEHOLDER_RGBA = [0xfb, 0x70, 0x0b, 0xff];
 
 async function ensureOutDir() {
   await fs.mkdir(OUT_DIR, { recursive: true });
@@ -101,8 +102,13 @@ async function renderWithSharp(size) {
   } catch {
     return null;
   }
-  const svg = await fs.readFile(SVG_PATH);
-  return sharp(svg).resize(size, size).png().toBuffer();
+  // O mark.svg usa fill=currentColor (flexível pra UI). Substituímos por
+  // VOLT_ORANGE_HEX antes de rasterizar pra ícone do Chrome ficar laranja.
+  let svgText = (await fs.readFile(SVG_PATH, 'utf8')).replace(
+    /fill="currentColor"/g,
+    `fill="${VOLT_ORANGE_HEX}"`,
+  );
+  return sharp(Buffer.from(svgText)).resize(size, size).png().toBuffer();
 }
 
 async function main() {
