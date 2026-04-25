@@ -1,133 +1,180 @@
-# Volt — Deploy do backend de produção
+# Volt — Deploy do backend
 
-Guia operacional pra subir `backend/` em produção. Não cobre o `backend-stub/` (esse roda só local).
+Backend de produção roda em **Vercel**, postgres em **Neon (Vercel Postgres)**, BR via region `gru1`.
 
-## Stack
+## Stack de deploy
 
-- **Runtime:** Node 20 LTS
-- **Hosting:** [Render](https://render.com) — Web Service + Postgres managed
-- **Build:** Docker (multi-stage) — `backend/Dockerfile`
-- **Provisioning declarativo:** `backend/render.yaml` (one-click deploy + persistência das envs)
-- **Domínio:** `api.voltbr.com` (DNS via Cloudflare ou Registro.br)
-- **Banco:** Postgres 16
-- **CI:** GitHub Actions — typecheck + build em PR; deploy auto no push em `main`
+- **Hosting:** Vercel (Pro plan — preview deploys, edge BR, observability)
+- **Banco:** Neon serverless (driver HTTP `@neondatabase/serverless` — sem connection pool issue em serverless)
+- **Build:** TypeScript → Vercel function única (`api/index.ts` exporta o Express app inteiro)
+- **Region:** `gru1` (São Paulo) — configurado em `backend/vercel.json`
+- **Domínio:** `api.voltbr.com` (CNAME pra Vercel; cert TLS automático)
+- **CI:** GitHub Actions só pra typecheck/build em PRs; deploy auto via Vercel ↔ GitHub integration
 
 ## Setup inicial (uma vez)
 
-### 1. Provisionar Render
+### 1. Vercel
 
-1. Crie conta em [render.com](https://render.com), conecte ao GitHub.
-2. New → Blueprint → aponte pra `backend/render.yaml`.
-3. Render cria automaticamente:
-   - **Postgres** (`volt-db`, plan Starter — ~$7/mês, 1 GB)
-   - **Web Service** (`volt-api`, plan Starter — ~$7/mês, 0.5 CPU / 512 MB) com `DATABASE_URL` injetada
-4. Em **Environment** do Web Service, adicione manualmente:
-   - `JWT_SECRET` — `openssl rand -base64 32`
-   - `JWT_REFRESH_SECRET` — `openssl rand -base64 32` (diferente do anterior)
-   - `BYOK_ENCRYPTION_KEY` — `openssl rand -hex 32`
-   - `VOLT_OPENAI_KEY` — chave da conta OpenAI da Volt
-   - `VOLT_ANTHROPIC_KEY` — chave da conta Anthropic da Volt (opcional)
-   - `STRIPE_SECRET_KEY` — `sk_live_...` (Stripe)
-   - `STRIPE_WEBHOOK_SECRET` — `whsec_...` (configurado depois, ver `BILLING.md`)
-   - `STRIPE_PRICE_STARTER`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_SCALE` — IDs de price do Stripe (`price_...`)
-   - `RESEND_API_KEY` — `re_...`
-   - `RESEND_FROM` — `Volt <no-reply@voltbr.com>` (após verificar domínio)
-   - `APP_URL` — `https://voltbr.com` (pra links em emails)
-   - `CORS_ORIGIN` — `chrome-extension://<extension-id>,https://voltbr.com`
-   - `SENTRY_DSN` — opcional, ativa quando preencher
-   - `LOG_LEVEL` — `info` em prod, `debug` em staging
+1. https://vercel.com/signup — Continue with GitHub
+2. Após logar, **Add New Project** → import `vicastello/ambientautilidades-userscripts`
+3. **Root Directory:** `backend`
+4. **Framework Preset:** Other (não detecta automaticamente — ok)
+5. **Build Command:** já vem do `vercel.json` (`npm run build && npm run migrate`)
+6. **Install Command:** `npm install`
+7. Deploy primeira vez (vai falhar por falta de env vars — ok, configurar a seguir)
 
-### 2. Custom domain
+### 2. Neon Postgres
 
-1. Em Render → Web Service `volt-api` → **Settings → Custom Domains** → adicione `api.voltbr.com`.
-2. Render dá um CNAME (`xxxx.onrender.com`).
-3. No DNS do `voltbr.com`:
-   - Tipo: CNAME
-   - Nome: `api`
-   - Valor: o CNAME do Render
-   - Proxy: **off** se for Cloudflare (Render gerencia o cert TLS)
-4. Render emite cert TLS automático (Let's Encrypt). Aguarda 5-10 min.
+Em Vercel → Project → **Storage** → **Create Database** → Postgres (Neon).
 
-### 3. CI/CD
+- Plano: **Pro** ($20/mês) pra começar — pode escalar depois
+- Region: **São Paulo (sa-east-1)** se Neon tiver, senão us-east-1 (Vercel rotea por gru1 ainda)
+- Vercel injeta `DATABASE_URL` automático no projeto
 
-`.github/workflows/backend.yml` (já incluído no repo) faz:
-- `pull_request`: typecheck + build (sem deploy)
-- `push` em `main` que toca `backend/**`: build → deploy via Render Deploy Hook
+### 3. Env vars (Vercel dashboard → Settings → Environment Variables)
 
-Configure os secrets no GitHub:
-- `RENDER_DEPLOY_HOOK_BACKEND` — copie de Render → Settings → Deploy Hook
+Marcar pra Production + Preview:
 
-### 4. Migrations
+```
+NODE_ENV=production
+LOG_LEVEL=info
 
-Migrations rodam **automaticamente** no boot do Web Service via `npm run start` que chama `npm run migrate` antes (ver `package.json`).
+# DATABASE_URL — auto-injetada pelo Neon integration
 
-Pra rodar manual em dev:
+JWT_SECRET=<openssl rand -base64 32>
+JWT_REFRESH_SECRET=<openssl rand -base64 32 — DIFERENTE>
+JWT_ACCESS_TTL=15m
+JWT_REFRESH_TTL_DAYS=90
+
+BYOK_ENCRYPTION_KEY=<openssl rand -hex 32>
+
+VOLT_OPENAI_KEY=sk-proj-... (conta Volt)
+VOLT_ANTHROPIC_KEY=sk-ant-... (opcional)
+
+SIGNUP_FREE_CREDITS=50
+
+# Stripe (live mode em prod, test mode em preview)
+STRIPE_SECRET_KEY=sk_live_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+STRIPE_PRICE_STARTER=price_...
+STRIPE_PRICE_PRO=price_...
+STRIPE_PRICE_SCALE=price_...
+STRIPE_LOOKUP_KEY_STARTER=volt_starter_monthly
+STRIPE_LOOKUP_KEY_PRO=volt_pro_monthly
+STRIPE_LOOKUP_KEY_SCALE=volt_scale_monthly
+
+RESEND_API_KEY=re_...
+RESEND_FROM=Volt <no-reply@voltbr.com>
+
+APP_URL=https://voltbr.com
+CORS_ORIGIN=chrome-extension://*,https://voltbr.com
+
+# opcional
+SENTRY_DSN=
+```
+
+Algumas vars (Stripe price IDs, Resend, etc.) são **diferentes em preview vs prod** — usar test keys em preview.
+
+### 4. Custom domain (api.voltbr.com)
+
+1. Vercel → Project → **Settings → Domains** → add `api.voltbr.com`
+2. Vercel mostra um CNAME tipo `cname.vercel-dns.com`
+3. No Hostinger DNS:
+   - Type: **CNAME**
+   - Name: `api`
+   - Points to: `cname.vercel-dns.com` (o que Vercel der)
+   - TTL: Auto
+4. Vercel emite cert TLS automático
+
+### 5. Stripe webhook endpoint
+
+Atualizar URL do webhook no Stripe Dashboard pra:
+```
+https://api.voltbr.com/billing/webhook
+```
+
+Mantém os mesmos 6 events (`checkout.session.completed`, `customer.subscription.{created,updated,deleted}`, `invoice.{paid,payment_failed}`).
+
+## Local dev
+
+Continua igual:
 ```bash
+brew services start postgresql@14
 cd backend
-npm run db:generate    # gera SQL a partir do schema.ts
-npm run db:migrate     # aplica no DATABASE_URL local
-npm run db:studio      # GUI Drizzle pra inspecionar
+cp .env.example .env  # preencher secrets
+npm install
+npm run db:generate    # após mudar schema
+npm run migrate
+npm run dev            # http://localhost:8788
 ```
 
-## Local dev contra Postgres real
+O cliente (`src/db/client.ts`) detecta o driver automaticamente:
+- `DATABASE_URL` contém `neon.tech` ou `pooler.supabase.com` OU env `VERCEL=1` → driver Neon HTTP
+- Caso contrário → `pg.Pool` local
 
-Opção A — Postgres local via Docker:
+## Migrations
+
+`npm run migrate` (drizzle-kit) roda **antes** do `next start` em prod via `vercel.json` build command. Pra rodar manualmente contra Neon:
+
 ```bash
-docker run -d --name volt-pg \
-  -e POSTGRES_PASSWORD=devpass \
-  -e POSTGRES_DB=volt \
-  -p 5432:5432 \
-  postgres:16
+DATABASE_URL=postgres://...neon.tech/... npm run migrate
 ```
-Em `backend/.env`:
-```
-DATABASE_URL=postgres://postgres:devpass@localhost:5432/volt
-```
-
-Opção B — continuar usando `backend-stub/` (SQLite). Mais rápido pra iterar UI da extensão; sem billing/refresh.
 
 ## Health checks
 
-- `GET /health` — liveness, retorna `{ ok: true, version, uptime }`
-- `GET /ready` — readiness, valida conexão DB; retorna 503 se DB offline
+- `GET /health` — liveness (não toca DB)
+- `GET /ready` — readiness (faz `SELECT 1` via Drizzle)
 
-Render usa `/health` por padrão (configurado em `render.yaml`).
+Vercel não tem health check probe nativo (functions são stateless). Configure UptimeRobot / Better Stack pra pingar `/health` a cada minuto.
 
 ## Logs
 
-- Estruturados em JSON (pino)
-- Render captura stdout → ver em **Logs** do Web Service
-- `LOG_LEVEL=debug` em staging pra ver request bodies (sem secrets)
-- Erros não esperados sobem pra Sentry se `SENTRY_DSN` setado
-
-## Backup
-
-Render Postgres tem backup diário automático (Starter plan = 7 dias retidos). Pra extra:
-- Cron weekly que faz `pg_dump` → S3 (não no escopo da Fase 2.1)
+- Estruturados JSON via pino
+- Vercel captura stdout → ver em **Logs** do Project
+- Em dev local: `LOG_LEVEL=debug` pra request bodies
+- Erros sobem pro Sentry se `SENTRY_DSN` setado
 
 ## Custos esperados (USD)
 
 | Item | Plan | $/mês |
 |---|---|---|
-| Render Web Service Starter | 0.5 CPU, 512MB | 7 |
-| Render Postgres Starter | 1 GB | 7 |
-| Stripe | per transaction (~3.99% + R$0.39) | variável |
-| Resend | free até 3k emails/mês, depois $20/mês | 0–20 |
-| Domínio | voltbr.com (anual) | ~1/mês |
-| **Mínimo fixo** | | **~$15/mês** |
+| Vercel Pro | per-seat | 20 |
+| Neon Postgres | Pro | 20 |
+| Domínio voltbr.com (anual) | — | ~1 |
+| Stripe | per-tx (~3.99% + R$0,39) | variável |
+| Resend | 3k emails free → $20/mês | 0–20 |
+| **Mínimo fixo** | | **~$41/mês** |
 
-Escalar = subir plan do Render quando passar de ~50 reqs/sec.
+A 1.000 sellers ativos: ~$45–50 (overage de invocações + compute time minor).
 
-## Fora do escopo da Fase 2.1
+## Cron mensal (futuro)
 
-- Multi-region
-- CDN próprio (Render já tem edge)
-- Horizontal scaling com worker queue (BullMQ + Redis) — promove pra Fase 3 se chat virar gargalo
-- Métricas customizadas (Prometheus / Grafana) — usa Render metrics built-in por enquanto
+Pra reset de créditos no aniversário de cada subscription, adicionar em `vercel.json`:
+
+```json
+"crons": [
+  { "path": "/internal/cron/reset-credits", "schedule": "0 3 * * *" }
+]
+```
+
+Endpoint precisa autenticação por header `x-vercel-cron`. Não implementado v1.
 
 ## Troubleshooting
 
-- **Deploy falha em "migrate":** ver logs, geralmente `DATABASE_URL` errada ou schema com erro. Reverter via Render → Deploys → "Rollback to previous".
-- **CORS bloqueia extensão:** confira `CORS_ORIGIN` inclui `chrome-extension://<seu-extension-id>`. Esse ID muda entre dev unpacked e Web Store publicado.
-- **Stripe webhook 400:** confirme `STRIPE_WEBHOOK_SECRET` corresponde ao endpoint criado no Stripe Dashboard.
-- **Email não chega:** Resend só envia de domínios verificados. Sem domínio = email só pra `vihcastello@gmail.com` (a conta dona). Verifique `voltbr.com` em Resend → Domains.
+- **Function timeout** (60s default Pro): Stripe webhook deve responder <5s. Se ultrapassar, mover trabalho pra fila (Vercel Queues beta) ou Inngest.
+- **Cold start lento (~500-800ms primeira req)**: ativar **Fluid Compute** em Project → Settings → Functions (~50ms cold). Custo idêntico.
+- **CORS bloqueia extensão Chrome**: confirmar `CORS_ORIGIN` inclui `chrome-extension://<seu-extension-id>` em prod (id muda entre dev unpacked e Web Store publicado).
+- **Stripe webhook 400 "signature"**: confirmar `STRIPE_WEBHOOK_SECRET` corresponde ao endpoint do Stripe Dashboard (cada endpoint tem secret diferente).
+- **Neon `connection limit exceeded`**: o driver HTTP não tem pool — se aparecer erro, geralmente é Drizzle usando `pg.Pool` por engano. Verificar `src/db/client.ts` e `process.env.VERCEL=1` ou URL contém `neon.tech`.
+- **Migrations não rodaram**: `vercel.json` build command já tem `npm run migrate`. Se falhou, ver Build Logs no Vercel — geralmente é `DATABASE_URL` ausente no build env (precisa marcar a env var pra "Production, Preview, Development").
+
+## Fora do escopo desta versão
+
+- Multi-region (gru1 + iad1) — adicionar quando passar de 5k sellers
+- Vercel Queues / Inngest — só quando criarmos jobs longos
+- Cron de reconciliação — quando billing virar live
+- Backup pg_dump → S3 — Neon Pro já tem PITR (point-in-time recovery 7 dias)
+
+## Deprecated
+
+- `backend/Dockerfile` e `backend/render.yaml` ficam no repo só como referência. Não são usados em prod.
