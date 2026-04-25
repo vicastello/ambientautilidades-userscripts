@@ -112,15 +112,33 @@ export function Signup({ onSuccess, onSwitchToLogin }: SignupProps) {
       }
     >
       <div className="mb-5">
-        <h1 className="text-volt-xl font-semibold">Criar conta</h1>
-        <p className="mt-1 text-[13px] text-volt-text-dim">
-          Plano Free — ganhe{' '}
-          <span className="font-semibold text-volt-spark-400">50 créditos</span>{' '}
-          de boas-vindas no modelo gpt-5-nano.
+        <h1 className="text-[22px] font-bold tracking-tight text-volt-text">
+          Crie sua conta Volt
+        </h1>
+        <p className="mt-1.5 text-[13px] leading-relaxed text-volt-text-dim">
+          Comece grátis no plano Free — sem cartão.
         </p>
+
+        {/* Value props pill — visual mais branded */}
+        <div className="mt-4 flex items-center gap-2.5 rounded-volt-lg border border-volt-primary-500/30 bg-volt-primary-500/[0.08] px-3.5 py-2.5">
+          <svg
+            viewBox="0 0 24 24"
+            className="h-5 w-5 shrink-0 text-volt-primary-500"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" />
+          </svg>
+          <span className="text-[13px] leading-snug text-volt-text">
+            <strong className="font-semibold text-volt-primary-400">
+              50 respostas grátis
+            </strong>{' '}
+            assim que você cadastrar.
+          </span>
+        </div>
       </div>
 
-      <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
+      <form onSubmit={onSubmit} className="flex flex-col gap-3.5" noValidate>
         <Input
           label="Nome da loja"
           type="text"
@@ -179,9 +197,32 @@ export function Signup({ onSuccess, onSwitchToLogin }: SignupProps) {
           size="lg"
           loading={submitting}
           disabled={submitting}
+          className="mt-1"
         >
           Criar conta
         </Button>
+
+        <p className="mt-1 text-center text-[11.5px] leading-relaxed text-volt-text-dim">
+          Ao continuar, você aceita os{' '}
+          <a
+            href="https://voltbr.com/termos"
+            target="_blank"
+            rel="noreferrer noopener"
+            className="text-volt-text-secondary underline decoration-volt-border underline-offset-2 hover:text-volt-text hover:decoration-volt-primary-500"
+          >
+            termos de uso
+          </a>{' '}
+          e a{' '}
+          <a
+            href="https://voltbr.com/privacidade"
+            target="_blank"
+            rel="noreferrer noopener"
+            className="text-volt-text-secondary underline decoration-volt-border underline-offset-2 hover:text-volt-text hover:decoration-volt-primary-500"
+          >
+            política de privacidade
+          </a>
+          .
+        </p>
       </form>
     </Screen>
   );

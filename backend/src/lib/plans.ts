@@ -35,7 +35,7 @@ export const PLANS: Plan[] = [
     defaultModel: 'gpt-5-nano',
     features: [
       '50 créditos de boas-vindas',
-      'Modelo gpt-5-nano',
+      'IA Volt otimizada pra atendimento',
       'Histórico por comprador',
       'Suporte por e-mail',
     ],
@@ -51,7 +51,7 @@ export const PLANS: Plan[] = [
     defaultModel: 'gpt-5-nano',
     features: [
       '500 respostas/mês',
-      'Modelo gpt-5-nano',
+      'IA Volt otimizada pra atendimento',
       'Histórico ilimitado por comprador',
       'Learning com exemplos aceitos',
     ],
@@ -67,7 +67,7 @@ export const PLANS: Plan[] = [
     defaultModel: 'gpt-5-nano',
     features: [
       '2.000 respostas/mês',
-      'Modelo gpt-5-nano',
+      'IA Volt otimizada pra atendimento',
       'Tom/comprimento por loja',
       'Exportação do histórico',
       'Suporte prioritário',
@@ -85,7 +85,7 @@ export const PLANS: Plan[] = [
     defaultModel: 'gpt-5-nano',
     features: [
       '8.000 respostas/mês',
-      'Modelo gpt-5-nano',
+      'IA Volt otimizada pra atendimento',
       'Múltiplas lojas (em breve)',
       'Relatórios de uso',
       'SLA de suporte em 24h',

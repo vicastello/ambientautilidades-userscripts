@@ -90,8 +90,7 @@ export function Plans({ currentPlan, onBack }: PlansProps) {
       <div className="mb-4">
         <h1 className="text-volt-xl font-semibold">Planos Volt</h1>
         <p className="mt-1 text-[13px] text-volt-text-dim">
-          Todos os planos rodam <span className="font-medium text-volt-text">gpt-5-nano</span> — o
-          melhor custo-benefício pra SAC Shopee.
+          Escolha quantas respostas a Volt gera por mês. Cancele quando quiser.
         </p>
       </div>
 

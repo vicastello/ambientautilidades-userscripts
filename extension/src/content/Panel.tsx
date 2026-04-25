@@ -53,16 +53,17 @@ function planLabel(p: Plan | undefined | null): string {
 }
 
 /**
- * Modelo que será de fato usado por padrão.
- * - BYOK + byokModel definido → usa o byokModel (sem gating)
- * - Caso contrário → gpt-5-nano (default permitido em todos os planos)
+ * Label do badge de modelo no header. Em modo Volt-managed mostramos
+ * "Volt AI" (esconde detalhe técnico do modelo). Em BYOK mostramos o
+ * model id que o user explicitamente cadastrou (transparência: a chave
+ * é dele, ele sabe o que está rodando).
  */
 function planDefaultModel(user: User): string {
   const prefs = user.preferences;
   if (prefs?.provider === 'byok' && prefs.byokModel) {
     return prefs.byokModel;
   }
-  return 'gpt-5-nano';
+  return 'Volt AI';
 }
 const AVATAR_SIZE = 48;
 const MARGIN = 16;

@@ -117,8 +117,7 @@ export function Dashboard({ user, onLogout, onViewPlans }: DashboardProps) {
             />
           </div>
           <p className="mt-1 text-[11px] text-volt-text-dim">
-            {user.credits.toLocaleString('pt-BR')} de {quota.toLocaleString('pt-BR')} · modelo
-            gpt-5-nano
+            {user.credits.toLocaleString('pt-BR')} de {quota.toLocaleString('pt-BR')} respostas · plano {planLabel}
           </p>
         </div>
       </section>

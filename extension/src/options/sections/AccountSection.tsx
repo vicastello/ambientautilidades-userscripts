@@ -76,7 +76,7 @@ export function AccountSection({ user }: AccountSectionProps) {
             {user.credits.toLocaleString('pt-BR')}
           </span>
           <span className="mt-0.5 block text-[12px] text-volt-text-dim">
-            1 crédito = 1 resposta no modelo base (gpt-5-nano).
+            1 crédito = 1 resposta gerada pela Volt.
           </span>
         </Field>
 
