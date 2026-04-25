@@ -23,19 +23,19 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<Variant, string> = {
   primary:
-    'bg-volt-primary-600 text-white hover:bg-volt-primary-700 active:bg-volt-primary-800 focus-visible:ring-volt-primary-500 shadow-volt-sm',
+    'bg-volt-primary-500 text-white hover:bg-volt-primary-600 active:bg-volt-primary-700 focus-visible:ring-volt-primary-500',
   secondary:
-    'bg-volt-neutral-800 text-volt-neutral-100 border border-volt-neutral-700 hover:border-volt-neutral-600 hover:bg-volt-neutral-700/60 focus-visible:ring-volt-primary-500',
+    'bg-white/[0.08] text-white border border-white/[0.16] hover:bg-white/[0.12] hover:border-white/[0.24] focus-visible:ring-volt-primary-500',
   ghost:
-    'bg-transparent text-volt-neutral-300 hover:bg-volt-neutral-800/60 hover:text-volt-neutral-100 focus-visible:ring-volt-primary-500',
+    'bg-transparent text-volt-text-secondary hover:bg-white/[0.06] hover:text-white focus-visible:ring-volt-primary-500',
   danger:
-    'bg-volt-danger text-white hover:brightness-110 focus-visible:ring-volt-danger shadow-volt-sm',
+    'bg-volt-danger text-white hover:brightness-110 focus-visible:ring-volt-danger',
 };
 
 const SIZE_CLASSES: Record<Size, string> = {
-  sm: 'h-8 px-3 text-[13px]',
-  md: 'h-10 px-4 text-[14px]',
-  lg: 'h-12 px-5 text-[15px]',
+  sm: 'h-8 px-4 text-[13px] font-semibold',
+  md: 'h-10 px-5 text-[14px] font-semibold',
+  lg: 'h-12 px-6 text-[15px] font-semibold',
 };
 
 function Spinner({ size }: { size: Size }) {
@@ -84,9 +84,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   ref
 ) {
   const isDisabled = disabled || loading;
+  // Pill rounded por default (radius-full é o padrão Volt em CTAs).
   const classes = [
-    'inline-flex items-center justify-center gap-2 rounded-volt-md font-medium',
-    'transition-colors duration-150',
+    'inline-flex items-center justify-center gap-2 rounded-volt-full',
+    'transition-all duration-150 ease-[cubic-bezier(0.4,0,0.2,1)]',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-volt-bg',
     'disabled:opacity-50 disabled:cursor-not-allowed',
     VARIANT_CLASSES[variant],

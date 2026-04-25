@@ -52,17 +52,24 @@ const config: Config = {
         // Surfaces
         'volt-bg': 'var(--volt-bg)',
         'volt-surface': 'var(--volt-surface)',
+        'volt-surface-hover': 'var(--volt-surface-hover)',
         'volt-elevated': 'var(--volt-elevated)',
         'volt-border': 'var(--volt-border)',
+        'volt-border-hover': 'var(--volt-border-hover)',
         'volt-text': 'var(--volt-text)',
         'volt-text-dim': 'var(--volt-text-dim)',
+        'volt-text-secondary': 'var(--volt-text-secondary)',
       },
       borderRadius: {
         'volt-sm': 'var(--volt-radius-sm)',
         'volt-md': 'var(--volt-radius-md)',
         'volt-lg': 'var(--volt-radius-lg)',
         'volt-xl': 'var(--volt-radius-xl)',
+        'volt-2xl': 'var(--volt-radius-2xl)',
         'volt-full': 'var(--volt-radius-full)',
+      },
+      transitionTimingFunction: {
+        'volt': 'cubic-bezier(0.4, 0, 0.2, 1)',
       },
       boxShadow: {
         'volt-sm': 'var(--volt-shadow-sm)',

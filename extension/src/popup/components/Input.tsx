@@ -48,16 +48,16 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   const effectiveType = isPassword ? (revealed ? 'text' : 'password') : type ?? 'text';
 
   const inputClasses = [
-    'w-full rounded-volt-md bg-volt-neutral-800 text-volt-neutral-50',
-    'placeholder:text-volt-neutral-500',
+    'w-full rounded-volt-md bg-white/[0.04] text-white',
+    'placeholder:text-white/[0.32]',
     'border',
     hasError
       ? 'border-volt-danger focus:border-volt-danger focus:shadow-[0_0_0_3px_rgba(239,68,68,0.24)]'
-      : 'border-volt-neutral-700 focus:border-volt-primary-500 focus:shadow-volt-glow',
-    'outline-none transition-colors',
-    'h-10',
-    leadingIcon ? 'pl-10' : 'pl-[14px]',
-    isPassword ? 'pr-10' : 'pr-[14px]',
+      : 'border-white/[0.10] focus:border-volt-primary-500 focus:bg-white/[0.06] focus:shadow-volt-glow',
+    'outline-none transition-all duration-150',
+    'h-11',
+    leadingIcon ? 'pl-11' : 'pl-[14px]',
+    isPassword ? 'pr-16' : 'pr-[14px]',
     'text-[14px]',
     'disabled:opacity-50 disabled:cursor-not-allowed',
     className ?? '',

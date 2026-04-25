@@ -7,101 +7,401 @@
   <meta name="description" content="Instalação manual da extensão Volt durante o beta interno, antes da publicação na Chrome Web Store." />
   <meta name="robots" content="noindex,nofollow" />
   <link rel="icon" type="image/svg+xml" href="./assets/volt-mark.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />
   <link rel="stylesheet" href="./styles.css" />
-  <link rel="stylesheet" href="./legal.css" />
+  <style>
+    /* Beta page — usa tokens canônicos Volt */
+    .beta-shell {
+      min-height: 100vh;
+      background:
+        radial-gradient(900px 500px at 80% -10%, rgba(251, 112, 11, 0.08), transparent 60%),
+        radial-gradient(700px 400px at -10% 30%, rgba(29, 52, 97, 0.10), transparent 60%),
+        var(--bg);
+    }
+    .beta-nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 24px 32px;
+    }
+    .beta-nav__brand {
+      display: inline-flex;
+      align-items: center;
+      color: var(--text);
+      text-decoration: none;
+    }
+    .beta-nav__brand svg { display: block; }
+    .beta-nav__links {
+      display: flex;
+      gap: 28px;
+      align-items: center;
+    }
+    .beta-nav__links a {
+      color: var(--text-dim);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 500;
+      transition: color 0.15s cubic-bezier(0.4,0,0.2,1);
+    }
+    .beta-nav__links a:hover { color: var(--text); }
+    .beta-nav__cta {
+      display: inline-flex;
+      align-items: center;
+      height: 36px;
+      padding: 0 16px;
+      border-radius: var(--r-full);
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: all 0.15s cubic-bezier(0.4,0,0.2,1);
+    }
+    .beta-nav__cta:hover {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.24);
+    }
+
+    .beta-main {
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 32px 32px 96px;
+    }
+    .beta-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: var(--r-full);
+      background: rgba(251, 112, 11, 0.12);
+      border: 1px solid rgba(251, 112, 11, 0.30);
+      color: var(--volt-primary-500);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+    .beta-eyebrow__dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--volt-primary-500);
+      box-shadow: 0 0 8px rgba(251, 112, 11, 0.6);
+    }
+    .beta-h1 {
+      font-size: clamp(36px, 5vw, 56px);
+      line-height: 1.05;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin: 24px 0 16px;
+      color: var(--text);
+    }
+    .beta-lede {
+      font-size: 18px;
+      line-height: 1.55;
+      color: rgba(240, 244, 248, 0.72);
+      margin: 0 0 40px;
+      max-width: 640px;
+    }
+    .beta-lede strong { color: var(--text); font-weight: 600; }
+
+    .beta-card {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      border-radius: var(--r-xl);
+      padding: 28px 32px;
+      margin: 0 0 20px;
+      transition: border-color 0.15s cubic-bezier(0.4,0,0.2,1);
+    }
+    .beta-card:hover { border-color: rgba(255, 255, 255, 0.16); }
+    .beta-card h2 {
+      margin: 0 0 12px;
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--text);
+      letter-spacing: -0.01em;
+    }
+    .beta-card p { margin: 0 0 12px; line-height: 1.6; color: rgba(240, 244, 248, 0.72); }
+    .beta-card p:last-child { margin-bottom: 0; }
+
+    .beta-step {
+      display: flex;
+      gap: 20px;
+      align-items: flex-start;
+    }
+    .beta-step__num {
+      flex-shrink: 0;
+      width: 36px; height: 36px;
+      border-radius: 50%;
+      background: rgba(251, 112, 11, 0.14);
+      border: 1px solid rgba(251, 112, 11, 0.36);
+      color: var(--volt-primary-500);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .beta-step__body { flex: 1; min-width: 0; }
+    .beta-step__body h2 { margin: 4px 0 12px; }
+
+    .beta-cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: center;
+      margin: 20px 0 12px;
+    }
+    .beta-btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 24px;
+      height: 48px;
+      border-radius: var(--r-full);
+      background: var(--volt-primary-500);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: all 0.15s cubic-bezier(0.4,0,0.2,1);
+      box-shadow: 0 8px 24px rgba(251, 112, 11, 0.18);
+    }
+    .beta-btn-primary:hover {
+      background: var(--volt-primary-600);
+      transform: translateY(-1px);
+      box-shadow: 0 12px 28px rgba(251, 112, 11, 0.30);
+    }
+    .beta-btn-primary svg { width: 18px; height: 18px; }
+
+    .beta-meta {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--text-dim);
+    }
+    .beta-meta code {
+      padding: 3px 10px;
+      border-radius: var(--r-md);
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+    }
+    .beta-meta__dot { color: rgba(255, 255, 255, 0.30); }
+
+    .beta-card ol, .beta-card ul {
+      padding-left: 0;
+      margin: 12px 0;
+      list-style: none;
+    }
+    .beta-card ol { counter-reset: step; }
+    .beta-card ol li {
+      counter-increment: step;
+      position: relative;
+      padding: 6px 0 6px 32px;
+      color: rgba(240, 244, 248, 0.78);
+      line-height: 1.6;
+    }
+    .beta-card ul li {
+      position: relative;
+      padding: 6px 0 6px 24px;
+      color: rgba(240, 244, 248, 0.78);
+      line-height: 1.6;
+    }
+    .beta-card ol li::before {
+      content: counter(step);
+      position: absolute;
+      left: 0; top: 8px;
+      width: 22px; height: 22px;
+      border-radius: 50%;
+      background: rgba(251, 112, 11, 0.14);
+      color: var(--volt-primary-500);
+      font-size: 11px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .beta-card ul li::before {
+      content: '';
+      position: absolute;
+      left: 8px; top: 16px;
+      width: 5px; height: 5px;
+      border-radius: 50%;
+      background: var(--volt-primary-500);
+    }
+    .beta-card code {
+      padding: 2px 8px;
+      border-radius: var(--r-sm);
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+    }
+    .beta-card a:not(.beta-btn-primary) {
+      color: var(--volt-primary-400);
+      text-decoration: none;
+      border-bottom: 1px solid rgba(251, 112, 11, 0.30);
+      transition: border-color 0.15s cubic-bezier(0.4,0,0.2,1);
+    }
+    .beta-card a:not(.beta-btn-primary):hover { border-color: var(--volt-primary-500); }
+
+    .beta-footer {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 32px;
+      text-align: center;
+      color: var(--text-dim);
+      font-size: 13px;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .beta-footer a { color: var(--text-dim); text-decoration: none; }
+    .beta-footer a:hover { color: var(--text); }
+
+    @media (max-width: 640px) {
+      .beta-nav { padding: 16px 20px; }
+      .beta-nav__links { gap: 12px; }
+      .beta-nav__links a:not(.beta-nav__cta) { display: none; }
+      .beta-main { padding: 24px 20px 64px; }
+      .beta-card { padding: 20px; }
+      .beta-step { gap: 14px; }
+      .beta-step__num { width: 30px; height: 30px; font-size: 13px; }
+    }
+  </style>
 </head>
 <body>
-  <header class="nav">
-    <a class="brand" href="./index.html" aria-label="Volt — voltar pra home">
-      <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" fill="currentColor" />
-      </svg>
-      <span class="brand__text">Volt</span>
-    </a>
-    <nav class="nav__links" aria-label="Navegação principal">
-      <a href="./index.html#recursos">Recursos</a>
-      <a href="./index.html#planos">Planos</a>
-      <a href="./index.html#faq">FAQ</a>
-    </nav>
-  </header>
+  <div class="beta-shell">
+    <header class="beta-nav">
+      <a class="beta-nav__brand" href="./index.html" aria-label="Volt — voltar pra home">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2380.74 511.65" height="28" role="img" aria-label="Volt">
+          <path fill="#fb700b" d="M575,53.62l-74.39,128.85-105.35,182.46-74.39,128.84c-13.76,23.83-48.16,23.83-61.91,0l-64.07-110.97c-6.29-10.89-6.39-24.26-.29-35.23l60.49-104.79c15.48-26.81-3.87-60.32-34.83-60.32h-120.4c-12.77,0-24.57-6.81-30.96-17.87L4.84,53.62C-8.92,29.79,8.28,0,35.8,0h128.14c11.02,0,21.31,5.07,28.03,13.57l87.2,151.03c.88,1.52,1.86,2.97,2.94,4.32,6.72,8.49,17.01,13.55,28.02,13.55h75.47c27.52,0,44.72-29.79,30.96-53.62l-43.43-75.23c-12.25-21.22.04-47.16,22.31-52.59,2.74-.67,5.63-1.03,8.65-1.03h139.98c27.52,0,44.72,29.79,30.96,53.62Z"/>
+          <path fill="currentColor" d="M990.29,430.21h-46.8c-14.56,0-27.96-7.91-35.01-20.64l-183.75-332.32h87.72l155.72,286h2.08l152.6-286h86.69l-184.26,332.36c-7.05,12.72-20.44,20.6-34.98,20.6Z"/>
+          <path fill="currentColor" d="M1435.58,434.36c-194.65,0-223.72-21.8-223.72-175.44v-10.38c0-154.16,29.07-175.44,223.72-175.44h15.57c194.65,0,223.72,21.28,223.72,175.44v10.38c0,154.16-29.07,175.44-223.72,175.44h-15.57ZM1448.56,373.63c137.03,0,148.45-9.86,148.45-117.31v-5.71c0-108.48-11.42-117.83-148.45-117.83h-10.38c-136.51,0-148.45,9.34-148.45,117.83v5.71c0,107.44,11.94,117.31,148.45,117.31h10.38Z"/>
+          <path fill="currentColor" d="M2053.16,430.21h-332.72V77.24h77.34v291.71h255.38v61.25Z"/>
+          <path fill="currentColor" d="M2218.27,430.21h-77.34V137.97h-162.47v-60.73h402.27v60.73h-162.47v292.23Z"/>
+        </svg>
+      </a>
+      <nav class="beta-nav__links" aria-label="Navegação principal">
+        <a href="./index.html#recursos">Recursos</a>
+        <a href="./index.html#planos">Planos</a>
+        <a href="./index.html#faq">FAQ</a>
+        <a class="beta-nav__cta" href="./index.html">Voltar pro site</a>
+      </nav>
+    </header>
 
-  <main class="legal">
-    <article>
-      <span class="eyebrow">⚡ Beta interna · versão <span id="volt-version">v0.1.3</span></span>
-      <h1>Instalar a extensão Volt manualmente</h1>
-      <p class="lede">
+    <main class="beta-main">
+      <span class="beta-eyebrow">
+        <span class="beta-eyebrow__dot"></span>
+        Beta interna · versão <span id="volt-version">v0.1.0</span>
+      </span>
+      <h1 class="beta-h1">Instalar a Volt manualmente</h1>
+      <p class="beta-lede">
         A Volt está em <strong>beta fechada</strong>. A extensão ainda não está
-        publicada na Chrome Web Store — você instala em alguns cliques abaixo.
+        publicada na Chrome Web Store — você instala em 4 passos, leva 2 min.
       </p>
 
-      <section>
-        <h2>Passo 1 — Baixar o pacote</h2>
-        <p>
-          Clique no botão abaixo pra baixar o ZIP da versão mais recente.
-        </p>
-        <p>
-          <a class="btn btn--primary" href="./downloads/volt-extension-latest.zip" download>
-            ⬇️ Baixar Volt v0.1.3 (.zip · 96 KB)
-          </a>
-        </p>
-        <p class="muted">
-          Última atualização: <code>2026-04-25</code> · Aponta pra <code>api.voltbr.com</code> · OpenAI gpt-5-nano
-        </p>
-      </section>
+      <div class="beta-card">
+        <div class="beta-step">
+          <div class="beta-step__num">1</div>
+          <div class="beta-step__body">
+            <h2>Baixar o pacote</h2>
+            <p>Clique pra baixar o ZIP da versão mais recente.</p>
+            <div class="beta-cta-row">
+              <a class="beta-btn-primary" href="./downloads/volt-extension-latest.zip" download>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="7 10 12 15 17 10"/>
+                  <line x1="12" y1="15" x2="12" y2="3"/>
+                </svg>
+                Baixar Volt v0.1.0 (.zip · 90 KB)
+              </a>
+            </div>
+            <div class="beta-meta">
+              <span>Última atualização <code>2026-04-25</code></span>
+              <span class="beta-meta__dot">·</span>
+              <span>Aponta pra <code>api.voltbr.com</code></span>
+              <span class="beta-meta__dot">·</span>
+              <span>OpenAI <code>gpt-5-nano</code></span>
+            </div>
+          </div>
+        </div>
+      </div>
 
-      <section>
-        <h2>Passo 2 — Descompactar</h2>
-        <p>
-          Descompacte o <code>.zip</code> em uma pasta fixa do seu computador
-          (não delete depois — o Chrome vai ler dela). Sugestão:
-        </p>
-        <ul>
-          <li>Mac: <code>~/Aplicativos/volt-extension</code></li>
-          <li>Windows: <code>C:\Volt\volt-extension</code></li>
-        </ul>
-      </section>
+      <div class="beta-card">
+        <div class="beta-step">
+          <div class="beta-step__num">2</div>
+          <div class="beta-step__body">
+            <h2>Descompactar</h2>
+            <p>
+              Descompacte o <code>.zip</code> em uma pasta fixa do seu computador
+              <strong>(não delete depois — o Chrome lê dela)</strong>. Sugestões:
+            </p>
+            <ul>
+              <li>Mac: <code>~/Aplicativos/volt-extension</code></li>
+              <li>Windows: <code>C:\Volt\volt-extension</code></li>
+            </ul>
+          </div>
+        </div>
+      </div>
 
-      <section>
-        <h2>Passo 3 — Carregar no Chrome</h2>
-        <ol>
-          <li>Abre o Chrome e vai em <code>chrome://extensions</code></li>
-          <li>Liga o toggle <strong>"Modo do desenvolvedor"</strong> (canto superior direito)</li>
-          <li>Clica em <strong>"Carregar sem compactação"</strong></li>
-          <li>Seleciona a pasta onde você descompactou no Passo 2</li>
-        </ol>
-        <p>Pronto — vai aparecer o ícone ⚡ Volt na barra de extensões.</p>
-      </section>
+      <div class="beta-card">
+        <div class="beta-step">
+          <div class="beta-step__num">3</div>
+          <div class="beta-step__body">
+            <h2>Carregar no Chrome</h2>
+            <ol>
+              <li>Abra <code>chrome://extensions</code></li>
+              <li>Ative <strong>"Modo do desenvolvedor"</strong> (canto superior direito)</li>
+              <li>Clique em <strong>"Carregar sem compactação"</strong></li>
+              <li>Selecione a pasta do Passo 2</li>
+            </ol>
+            <p>Pronto — o V laranja Volt aparece na barra de extensões.</p>
+          </div>
+        </div>
+      </div>
 
-      <section>
-        <h2>Passo 4 — Criar conta + usar</h2>
-        <ol>
-          <li>Clica no ícone Volt na barra → tela de cadastro</li>
-          <li>Cria conta com seu e-mail, senha e nome da loja</li>
-          <li>Você ganha <strong>50 créditos de boas-vindas</strong> no plano Free</li>
-          <li>Abre <code>seller.shopee.com.br/portal/chat</code> e vai aparecer o painel flutuante</li>
-        </ol>
-      </section>
+      <div class="beta-card">
+        <div class="beta-step">
+          <div class="beta-step__num">4</div>
+          <div class="beta-step__body">
+            <h2>Criar conta e usar</h2>
+            <ol>
+              <li>Clique no ícone Volt na barra → tela de cadastro</li>
+              <li>Cadastre-se com e-mail, senha e nome da loja</li>
+              <li>Você ganha <strong>50 créditos de boas-vindas</strong> no plano Free</li>
+              <li>Abra <code>seller.shopee.com.br/portal/chat</code> e o painel flutuante aparece</li>
+            </ol>
+          </div>
+        </div>
+      </div>
 
-      <section>
+      <div class="beta-card">
         <h2>Atualizar pra uma versão nova</h2>
         <p>
-          Quando sair uma versão nova, baixa o ZIP de novo, sobrescreve a pasta
-          do Passo 2, e em <code>chrome://extensions</code> clica no ícone de
+          Quando sair uma versão, baixa o ZIP de novo, sobrescreve a pasta do
+          Passo 2, e em <code>chrome://extensions</code> clica no ícone de
           <strong>recarregar</strong> (↻) no card da Volt. <em>Não precisa criar conta de novo.</em>
         </p>
-      </section>
+      </div>
 
-      <section>
+      <div class="beta-card">
         <h2>Reportar bug ou pedir feature</h2>
         <p>
           Manda um email pra <a href="mailto:beta@voltbr.com">beta@voltbr.com</a>
-          com o que aconteceu (e screenshot se rolar). Qualquer dúvida ou trava,
+          com o que aconteceu (screenshot ajuda). Qualquer dúvida ou trava,
           reporta — é pra isso que serve a beta.
         </p>
-      </section>
+      </div>
 
-      <section>
-        <h2>Sobre privacidade e dados</h2>
+      <div class="beta-card">
+        <h2>Privacidade e dados</h2>
         <p>
           A extensão envia mensagens trocadas com o comprador pra
           <code>api.voltbr.com</code> apenas pra gerar a sugestão de resposta
@@ -110,12 +410,12 @@
           <a href="./privacidade.html">aviso de privacidade</a>
           e nos <a href="./termos.html">termos de uso</a>.
         </p>
-      </section>
-    </article>
-  </main>
+      </div>
+    </main>
 
-  <footer class="footer">
-    <p>© 2026 Volt — feito no Brasil ⚡</p>
-  </footer>
+    <footer class="beta-footer">
+      © 2026 Volt — feito no Brasil ⚡ · <a href="./index.html">voltbr.com</a>
+    </footer>
+  </div>
 </body>
 </html>

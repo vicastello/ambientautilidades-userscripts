@@ -62,12 +62,16 @@
   --volt-text-dim: rgba(240, 244, 248, 0.52);
   --volt-text-secondary: rgba(240, 244, 248, 0.72);
 
-  /* Radii */
-  --volt-radius-sm: 6px;
-  --volt-radius-md: 10px;
-  --volt-radius-lg: 14px;
-  --volt-radius-xl: 20px;
+  /* Radii — canônicos Volt (extraídos de voltbr.com) */
+  --volt-radius-sm: 8px;
+  --volt-radius-md: 12px;
+  --volt-radius-lg: 16px;
+  --volt-radius-xl: 24px;
+  --volt-radius-2xl: 32px;
   --volt-radius-full: 9999px;
+
+  /* Transition canônica Volt */
+  --volt-transition: 0.15s cubic-bezier(0.4, 0, 0.2, 1);
 
   /* Shadows — fundo dark precisa de glow laranja em vez de drop-shadow */
   --volt-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.40);
