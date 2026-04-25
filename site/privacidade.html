@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Política de Privacidade — Volt</title>
+  <meta name="description" content="Política de privacidade da Volt. Tratamento de dados pessoais em conformidade com a LGPD." />
+  <link rel="icon" type="image/svg+xml" href="./assets/volt-mark.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./legal.css" />
+</head>
+<body>
+  <header class="nav">
+    <a class="brand" href="./index.html" aria-label="Volt — voltar ao início">
+      <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" fill="currentColor" />
+      </svg>
+      <span class="brand__text">Volt</span>
+    </a>
+    <nav class="nav__links" aria-label="Navegação principal">
+      <a href="./index.html#planos">Planos</a>
+      <a href="./index.html#faq">FAQ</a>
+      <a class="btn btn--ghost btn--sm" href="./index.html">Início</a>
+    </nav>
+  </header>
+
+  <main class="legal">
+    <article class="legal__article">
+      <header class="legal__header">
+        <h1>Política de Privacidade</h1>
+        <p class="legal__meta">Última atualização: 24 de abril de 2026 · Versão 1.0</p>
+      </header>
+
+      <p class="legal__lede">
+        A Volt ("nós", "Volt") leva a sério a privacidade dos dados de vendedores Shopee e dos
+        compradores com quem esses vendedores conversam. Esta política explica quais dados
+        coletamos, como usamos e quais direitos você tem sob a Lei Geral de Proteção de Dados
+        (LGPD — Lei nº 13.709/2018).
+      </p>
+
+      <section>
+        <h2>1. Quem somos (Controlador)</h2>
+        <p>
+          A plataforma Volt é operada pela <strong>Volt</strong>, inscrita no CNPJ sob o nº
+          <strong>56.183.137/0001-83</strong>. Para questões de privacidade, contato pelo
+          e-mail <a href="mailto:dpo@voltbr.com">dpo@voltbr.com</a>.
+        </p>
+      </section>
+
+      <section>
+        <h2>2. Quais dados coletamos</h2>
+        <h3>2.1. Dados do vendedor (você)</h3>
+        <ul>
+          <li><strong>Cadastro:</strong> e-mail, senha (hash bcrypt), nome da loja Shopee.</li>
+          <li><strong>Configurações:</strong> tom, comprimento, fidelidade, provedor preferido.</li>
+          <li><strong>Chave BYOK (opcional):</strong> se ativar, armazenamos criptografada com AES-256-GCM.</li>
+          <li><strong>Créditos e plano:</strong> saldo de créditos, plano ativo, histórico de cobrança.</li>
+        </ul>
+
+        <h3>2.2. Dados das conversas com compradores</h3>
+        <ul>
+          <li><strong>Mensagens do comprador:</strong> texto enviado pelo comprador Shopee ao seu atendimento.</li>
+          <li><strong>Resposta gerada:</strong> texto gerado pela IA, incluindo edições feitas por você.</li>
+          <li><strong>Identificador do comprador:</strong> ID técnico da Shopee, sem informações pessoais.</li>
+        </ul>
+        <p class="legal__note">
+          <strong>Importante:</strong> não coletamos nome, CPF, endereço ou dados bancários do
+          comprador. Apenas o conteúdo textual da conversa de atendimento.
+        </p>
+      </section>
+
+      <section>
+        <h2>3. Para que usamos os dados</h2>
+        <ul>
+          <li>Gerar respostas personalizadas via IA para o seu atendimento Shopee.</li>
+          <li>Armazenar histórico de conversas para contexto em interações futuras.</li>
+          <li>Aprender com suas respostas aceitas/editadas para melhorar qualidade ("learning").</li>
+          <li>Cobrar créditos, emitir recibos e gerenciar assinatura.</li>
+          <li>Comunicar mudanças de produto, suporte e segurança.</li>
+        </ul>
+        <p>
+          <strong>Não usamos seus dados ou conversas para treinar modelos públicos de IA.</strong>
+          Os provedores de IA que processam as chamadas (OpenAI, Anthropic) operam sob contratos
+          que proíbem uso para treinamento.
+        </p>
+      </section>
+
+      <section>
+        <h2>4. Base legal (LGPD)</h2>
+        <ul>
+          <li><strong>Execução de contrato</strong> (art. 7º, V) — para prestar o serviço contratado.</li>
+          <li><strong>Consentimento</strong> (art. 7º, I) — para o armazenamento de conversas de compradores, coletado no primeiro uso.</li>
+          <li><strong>Legítimo interesse</strong> (art. 7º, IX) — para melhoria do produto (learning), limitado aos dados do próprio vendedor.</li>
+          <li><strong>Obrigação legal</strong> (art. 7º, II) — para emissão fiscal e retenção contábil (5 anos).</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>5. Compartilhamento</h2>
+        <p>Compartilhamos dados apenas com:</p>
+        <ul>
+          <li><strong>Provedores de IA:</strong> OpenAI (padrão) ou Anthropic (opcional). Recebem o conteúdo da conversa criptografado em trânsito (TLS 1.2+). Não retêm para treinamento.</li>
+          <li><strong>Provedor de hospedagem:</strong> servidores na AWS/Cloudflare (Brasil/EUA).</li>
+          <li><strong>Gateway de pagamento:</strong> Stripe ou similar, apenas para processar assinaturas.</li>
+          <li><strong>Autoridades:</strong> quando exigido por ordem judicial ou legal.</li>
+        </ul>
+        <p>Nunca vendemos seus dados a terceiros.</p>
+      </section>
+
+      <section>
+        <h2>6. Retenção</h2>
+        <ul>
+          <li>Conversas: armazenadas enquanto sua conta estiver ativa. Você pode apagar a qualquer momento.</li>
+          <li>Dados de cadastro: mantidos até 30 dias após cancelamento, depois anonimizados.</li>
+          <li>Dados fiscais/contábeis: 5 anos (obrigação legal).</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>7. Seus direitos (LGPD, art. 18)</h2>
+        <p>Você pode, a qualquer momento:</p>
+        <ul>
+          <li>Confirmar a existência de tratamento dos seus dados.</li>
+          <li>Acessar seus dados e exportá-los em formato legível.</li>
+          <li>Corrigir dados incompletos, inexatos ou desatualizados.</li>
+          <li>Solicitar anonimização, bloqueio ou eliminação de dados desnecessários.</li>
+          <li>Pedir a portabilidade dos dados a outro fornecedor.</li>
+          <li>Revogar consentimento a qualquer momento.</li>
+          <li>Obter informações sobre compartilhamentos realizados.</li>
+        </ul>
+        <p>
+          Para exercer qualquer direito, envie e-mail para <a href="mailto:dpo@voltbr.com">dpo@voltbr.com</a>.
+          Respondemos em até 15 dias corridos.
+        </p>
+      </section>
+
+      <section>
+        <h2>8. Segurança</h2>
+        <ul>
+          <li>Senhas armazenadas com bcrypt (cost 10+).</li>
+          <li>Chaves BYOK criptografadas com AES-256-GCM. Descriptografadas apenas em memória, no momento da chamada.</li>
+          <li>Transporte via HTTPS/TLS 1.2+.</li>
+          <li>Autenticação via JWT assinado (expiração 30 dias).</li>
+          <li>Acesso ao banco restrito a administradores, com log de auditoria.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>9. Cookies</h2>
+        <p>
+          Este site usa cookies técnicos essenciais (sessão, preferências). Não usamos cookies
+          de rastreamento ou analytics de terceiros nesta versão. A extensão Chrome usa
+          <code>chrome.storage.local</code> para armazenar o token de sessão e preferências —
+          não há cookies no contexto da extensão.
+        </p>
+      </section>
+
+      <section>
+        <h2>10. Menores</h2>
+        <p>
+          Volt é um serviço para uso profissional e não é direcionado a menores de 18 anos.
+          Não coletamos intencionalmente dados de menores.
+        </p>
+      </section>
+
+      <section>
+        <h2>11. Alterações</h2>
+        <p>
+          Podemos atualizar esta política. Mudanças materiais serão comunicadas por e-mail
+          com 30 dias de antecedência. A versão vigente fica sempre disponível nesta página.
+        </p>
+      </section>
+
+      <section>
+        <h2>12. Contato</h2>
+        <p>
+          DPO / Encarregado: <a href="mailto:dpo@voltbr.com">dpo@voltbr.com</a><br />
+          Suporte geral: <a href="mailto:contato@voltbr.com">contato@voltbr.com</a>
+        </p>
+      </section>
+    </article>
+  </main>
+
+  <footer class="footer">
+    <div class="footer__brand">
+      <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" fill="currentColor" />
+      </svg>
+      <span class="brand__text">Volt</span>
+    </div>
+    <nav class="footer__links" aria-label="Links de rodapé">
+      <a href="./index.html">Início</a>
+      <a href="./index.html#planos">Planos</a>
+      <a href="./privacidade.html">Privacidade</a>
+      <a href="./termos.html">Termos</a>
+    </nav>
+    <p class="footer__copy">&copy; <span id="year"></span> Volt. Todos os direitos reservados.</p>
+  </footer>
+
+  <script>
+    document.getElementById('year').textContent = new Date().getFullYear();
+  </script>
+</body>
+</html>

@@ -1,0 +1,130 @@
+/* Volt — Legal pages (Privacidade, Termos)
+ * Complementa styles.css — só o que é específico da página de texto longo.
+ */
+
+.legal {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 64px 32px 96px;
+}
+
+.legal__article {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: 56px 64px;
+  box-shadow: var(--shadow-md);
+}
+
+.legal__header {
+  margin-bottom: 40px;
+  padding-bottom: 28px;
+  border-bottom: 1px solid var(--border);
+}
+
+.legal h1 {
+  font-size: clamp(32px, 4vw, 44px);
+  font-weight: 700;
+  margin-bottom: 10px;
+  letter-spacing: -0.02em;
+}
+
+.legal__meta {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.legal__lede {
+  font-size: 17px;
+  color: var(--text);
+  line-height: 1.7;
+  margin-bottom: 40px;
+  padding: 20px 22px;
+  background: rgba(99, 102, 241, 0.08);
+  border-left: 3px solid var(--volt-primary-500);
+  border-radius: var(--r-sm);
+}
+
+.legal section {
+  margin-bottom: 36px;
+}
+
+.legal h2 {
+  font-size: 22px;
+  font-weight: 700;
+  margin-bottom: 14px;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+
+.legal h3 {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 22px 0 10px;
+  color: var(--text);
+}
+
+.legal p {
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--text);
+  margin-bottom: 14px;
+}
+
+.legal ul,
+.legal ol {
+  padding-left: 24px;
+  margin-bottom: 14px;
+}
+
+.legal li {
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--text);
+  margin-bottom: 8px;
+}
+
+.legal code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.92em;
+  background: var(--elevated);
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+}
+
+.legal strong {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.legal a {
+  color: var(--volt-primary-400);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.legal a:hover {
+  color: var(--volt-primary-300, #a5b4fc);
+}
+
+.legal__note {
+  background: rgba(251, 191, 36, 0.08);
+  border-left: 3px solid var(--volt-spark-500);
+  padding: 14px 18px;
+  border-radius: var(--r-sm);
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 14px 0;
+}
+
+@media (max-width: 720px) {
+  .legal {
+    padding: 40px 16px 64px;
+  }
+  .legal__article {
+    padding: 32px 24px;
+  }
+  .legal__lede {
+    padding: 16px 18px;
+  }
+}

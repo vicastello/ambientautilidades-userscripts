@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Volt — Respostas automáticas para Shopee Seller</title>
+  <meta name="description" content="Volt usa IA para responder compradores Shopee no tom da sua loja. Planos a partir de R$ 29/mês." />
+  <meta property="og:title" content="Volt — IA para atendimento Shopee" />
+  <meta property="og:description" content="Respostas automáticas no Shopee Seller com histórico por comprador e aprendizado contínuo." />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/svg+xml" href="./assets/volt-mark.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body data-volt-api="https://api.voltbr.com">
+  <header class="nav">
+    <a class="brand" href="#top" aria-label="Volt — ir ao topo">
+      <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" fill="currentColor" />
+      </svg>
+      <span class="brand__text">Volt</span>
+    </a>
+    <nav class="nav__links" aria-label="Navegação principal">
+      <a href="#recursos">Recursos</a>
+      <a href="#planos">Planos</a>
+      <a href="#faq">FAQ</a>
+      <a class="btn btn--ghost btn--sm" href="https://chrome.google.com/webstore" target="_blank" rel="noopener">Baixar extensão</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <!-- HERO -->
+    <section class="hero">
+      <div class="hero__inner">
+        <span class="eyebrow">⚡ Nova: modelo gpt-5-nano</span>
+        <h1>Responda compradores Shopee na hora — no tom da sua loja.</h1>
+        <p class="lede">
+          Volt é uma extensão Chrome que gera respostas personalizadas no chat do Shopee Seller,
+          mantendo histórico por comprador e aprendendo com as respostas que você envia.
+        </p>
+        <div class="hero__cta">
+          <a class="btn btn--primary btn--lg" href="https://chrome.google.com/webstore" target="_blank" rel="noopener">
+            Instalar no Chrome
+          </a>
+          <a class="btn btn--secondary btn--lg" href="#planos">Ver planos</a>
+        </div>
+        <p class="hero__meta">Grátis para começar · 50 respostas no cadastro · Cancele quando quiser</p>
+      </div>
+      <div class="hero__visual" aria-hidden="true">
+        <div class="hero__card">
+          <div class="hero__chat">
+            <div class="msg msg--buyer">Oi, esse ventilador é silencioso? Preciso dormir com ele ligado.</div>
+            <div class="msg msg--store">
+              Olá! O ventilador trabalha em 3 velocidades, sendo a mais baixa bem silenciosa —
+              ideal pra dormir. Caso queira, posso te indicar o modelo com motor DC que é ainda
+              mais quieto. 😊
+            </div>
+            <div class="msg__hint">Gerado em 1,2s · gpt-5-nano · -1 crédito</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FEATURES -->
+    <section id="recursos" class="features">
+      <header class="section-head">
+        <h2>Por que vendedores escolhem a Volt</h2>
+        <p>Feito por vendedor Shopee pra vendedor Shopee.</p>
+      </header>
+      <div class="grid grid--3">
+        <article class="card">
+          <div class="card__icon">⚡</div>
+          <h3>gpt-5-nano por padrão</h3>
+          <p>O melhor custo-benefício do mercado. Respostas naturais em ~1s, consumindo 1 crédito cada.</p>
+        </article>
+        <article class="card">
+          <div class="card__icon">🧠</div>
+          <h3>Aprende com você</h3>
+          <p>Cada resposta que você aceita ou edita vira exemplo. O assistente fica cada vez mais "a cara da loja".</p>
+        </article>
+        <article class="card">
+          <div class="card__icon">💬</div>
+          <h3>Histórico por comprador</h3>
+          <p>Volt lembra de conversas anteriores com cada cliente — contexto completo, sem copiar e colar.</p>
+        </article>
+        <article class="card">
+          <div class="card__icon">🔐</div>
+          <h3>LGPD e BYOK</h3>
+          <p>Dados criptografados. Ou use sua própria chave OpenAI — você escolhe.</p>
+        </article>
+        <article class="card">
+          <div class="card__icon">🎨</div>
+          <h3>Tom configurável</h3>
+          <p>Amigável, profissional, direto, empolgado. Defina uma vez, aplica em toda a loja.</p>
+        </article>
+        <article class="card">
+          <div class="card__icon">📈</div>
+          <h3>Pronto pra escalar</h3>
+          <p>De 50 respostas/mês (Free) a 25k+ (Enterprise). Cresce com sua operação.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- PRICING -->
+    <section id="planos" class="pricing">
+      <header class="section-head">
+        <h2>Planos Volt</h2>
+        <p>1 crédito = 1 resposta no gpt-5-nano. Comece grátis e suba quando precisar.</p>
+      </header>
+
+      <div class="grid grid--4" data-plans-grid>
+        <!-- Hardcoded abaixo = fallback. plans.js reescreve se /plans responder. -->
+        <!-- Free -->
+        <article class="plan">
+          <header class="plan__head">
+            <h3 class="plan__name">Free</h3>
+            <p class="plan__tag">Pra experimentar antes de assinar.</p>
+          </header>
+          <div class="plan__price">
+            <span class="plan__price-value">Grátis</span>
+            <span class="plan__price-unit">50 respostas</span>
+          </div>
+          <ul class="plan__features">
+            <li>50 créditos de boas-vindas</li>
+            <li>Modelo gpt-5-nano</li>
+            <li>Histórico por comprador</li>
+            <li>Suporte por e-mail</li>
+          </ul>
+          <a class="btn btn--secondary btn--full" href="https://chrome.google.com/webstore" target="_blank" rel="noopener">Começar grátis</a>
+        </article>
+
+        <!-- Starter -->
+        <article class="plan">
+          <header class="plan__head">
+            <h3 class="plan__name">Starter</h3>
+            <p class="plan__tag">Até ~20 clientes/dia.</p>
+          </header>
+          <div class="plan__price">
+            <span class="plan__price-value">R$ 29<span class="plan__price-unit-inline">/mês</span></span>
+            <span class="plan__price-unit">500 respostas/mês</span>
+          </div>
+          <ul class="plan__features">
+            <li>500 respostas/mês</li>
+            <li>Modelo gpt-5-nano</li>
+            <li>Histórico ilimitado</li>
+            <li>Learning com exemplos aceitos</li>
+            <li>Excedente: R$ 0,08/resposta</li>
+          </ul>
+          <a class="btn btn--secondary btn--full" href="#" data-plan="starter">Assinar Starter</a>
+        </article>
+
+        <!-- Pro -->
+        <article class="plan plan--highlight">
+          <span class="plan__badge">Mais escolhido</span>
+          <header class="plan__head">
+            <h3 class="plan__name">Pro</h3>
+            <p class="plan__tag">Pra lojas ativas.</p>
+          </header>
+          <div class="plan__price">
+            <span class="plan__price-value">R$ 79<span class="plan__price-unit-inline">/mês</span></span>
+            <span class="plan__price-unit">2.000 respostas/mês</span>
+          </div>
+          <ul class="plan__features">
+            <li>2.000 respostas/mês</li>
+            <li>Modelo gpt-5-nano</li>
+            <li>Tom/comprimento por loja</li>
+            <li>Exportação do histórico</li>
+            <li>Suporte prioritário</li>
+            <li>Excedente: R$ 0,05/resposta</li>
+          </ul>
+          <a class="btn btn--primary btn--full" href="#" data-plan="pro">Assinar Pro</a>
+        </article>
+
+        <!-- Scale -->
+        <article class="plan">
+          <header class="plan__head">
+            <h3 class="plan__name">Scale</h3>
+            <p class="plan__tag">Volume alto e múltiplas lojas.</p>
+          </header>
+          <div class="plan__price">
+            <span class="plan__price-value">R$ 199<span class="plan__price-unit-inline">/mês</span></span>
+            <span class="plan__price-unit">8.000 respostas/mês</span>
+          </div>
+          <ul class="plan__features">
+            <li>8.000 respostas/mês</li>
+            <li>Modelo gpt-5-nano</li>
+            <li>Múltiplas lojas (em breve)</li>
+            <li>Relatórios de uso</li>
+            <li>SLA 24h</li>
+            <li>Excedente: R$ 0,04/resposta</li>
+          </ul>
+          <a class="btn btn--secondary btn--full" href="#" data-plan="scale">Assinar Scale</a>
+        </article>
+      </div>
+
+      <!-- Enterprise CTA -->
+      <aside class="enterprise" data-enterprise>
+        <div>
+          <h3>Precisa de mais volume ou SLA dedicado?</h3>
+          <p>Plano Enterprise <span data-enterprise-quota>a partir de 25.000 respostas/mês</span>, com SSO e onboarding dedicado.</p>
+        </div>
+        <a class="btn btn--ghost btn--lg" href="mailto:contato@voltbr.com?subject=Plano%20Enterprise">Falar com vendas</a>
+      </aside>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="faq">
+      <header class="section-head">
+        <h2>Perguntas frequentes</h2>
+      </header>
+      <div class="faq__list">
+        <details>
+          <summary>Como funciona o sistema de créditos?</summary>
+          <p>1 crédito = 1 resposta gerada pelo modelo gpt-5-nano. Os créditos renovam todo mês no plano assinado.
+          Se você usar um modelo mais caro (como gpt-5-mini), o custo por resposta sobe proporcionalmente.</p>
+        </details>
+        <details>
+          <summary>Posso usar minha própria chave OpenAI (BYOK)?</summary>
+          <p>Sim. No modo BYOK você cola sua chave OpenAI e o Volt usa só a infraestrutura (histórico, learning, UI).
+          Créditos não são consumidos nesse modo.</p>
+        </details>
+        <details>
+          <summary>Meus dados de conversa ficam seguros?</summary>
+          <p>Sim. Histórico é armazenado criptografado no backend Volt, com aceite LGPD explícito. Você pode
+          exportar ou apagar a qualquer momento.</p>
+        </details>
+        <details>
+          <summary>Por que gpt-5-nano e não GPT-4 ou Claude?</summary>
+          <p>Pra atendimento Shopee (respostas curtas, tom comercial) o gpt-5-nano entrega a mesma qualidade
+          percebida dos modelos maiores por uma fração do preço — resultado: planos mais acessíveis pra você.
+          Claude Haiku e gpt-5-mini vão entrar como opcionais premium em versões futuras.</p>
+        </details>
+        <details>
+          <summary>Posso cancelar a qualquer momento?</summary>
+          <p>Sim, sem multa. O plano fica ativo até o fim do ciclo pago.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer__brand">
+      <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" fill="currentColor" />
+      </svg>
+      <span class="brand__text">Volt</span>
+    </div>
+    <p class="footer__tag">IA para atendimento Shopee · Feito no Brasil</p>
+    <nav class="footer__links" aria-label="Links de rodapé">
+      <a href="#planos">Planos</a>
+      <a href="#faq">FAQ</a>
+      <a href="mailto:contato@voltbr.com">Contato</a>
+      <a href="./privacidade.html">Privacidade</a>
+      <a href="./termos.html">Termos</a>
+    </nav>
+    <p class="footer__copy">&copy; <span id="year"></span> Volt. Todos os direitos reservados.</p>
+  </footer>
+
+  <script>
+    document.getElementById('year').textContent = new Date().getFullYear();
+  </script>
+  <script src="./plans.js" defer></script>
+</body>
+</html>
