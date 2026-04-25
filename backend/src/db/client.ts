@@ -44,15 +44,24 @@ async function buildBundle(): Promise<DbBundle> {
   const driver = detectDriver(env.DATABASE_URL);
 
   if (driver === 'neon-http') {
-    const [{ neon }, { drizzle }] = await Promise.all([
+    // Usar Neon serverless POOL (WebSocket) em vez de HTTP — HTTP driver
+    // não suporta `db.transaction(...)` que o chat.ts usa pra inserir
+    // mensagens + debitar créditos atomicamente.
+    const [{ Pool, neonConfig }, { drizzle }] = await Promise.all([
       import('@neondatabase/serverless'),
-      import('drizzle-orm/neon-http'),
+      import('drizzle-orm/neon-serverless'),
     ]);
-    const sql = neon(env.DATABASE_URL);
-    const drizzleDb = drizzle(sql, { schema }) as unknown as DrizzleDb;
+    // Necessário em Node 20+ (serverless funcs) — Neon SDK normalmente
+    // detecta runtime, mas seta explicitamente pra evitar surpresa.
+    if (typeof process !== 'undefined' && process.versions?.node) {
+      const ws = (await import('ws')).default;
+      (neonConfig as { webSocketConstructor?: unknown }).webSocketConstructor = ws;
+    }
+    const pool = new Pool({ connectionString: env.DATABASE_URL });
+    const drizzleDb = drizzle(pool, { schema }) as unknown as DrizzleDb;
     return {
       db: drizzleDb,
-      pool: {},
+      pool: { end: () => pool.end() },
       driver,
     };
   }
