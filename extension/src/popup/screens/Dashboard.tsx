@@ -15,7 +15,7 @@ interface DashboardProps {
   onViewPlans: () => void;
 }
 
-const SHOPEE_CHAT_URL = 'https://seller.shopee.com.br/portal/chat';
+const SHOPEE_CHAT_URL = 'https://seller.shopee.com.br/new-webchat/conversations';
 
 const PLAN_LABEL: Record<Plan, string> = {
   free: 'Free',

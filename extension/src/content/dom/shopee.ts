@@ -103,7 +103,7 @@ export function getBuyerId(): string {
       const v = url.searchParams.get(k);
       if (v && v.length > 0) return `${v}:${slug}`;
     }
-    // Trailing numeric path segment (e.g. /portal/chat/12345)
+    // Trailing numeric/alpha path segment (e.g. /new-webchat/conversations/12345)
     const pathMatch = url.pathname.match(/\/([0-9a-z]{4,})(?:\/)?$/i);
     if (pathMatch) return `${pathMatch[1]}:${slug}`;
   } catch {
