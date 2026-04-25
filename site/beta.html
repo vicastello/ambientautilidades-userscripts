@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Volt — Beta interna (instalar manualmente)</title>
+  <meta name="description" content="Instalação manual da extensão Volt durante o beta interno, antes da publicação na Chrome Web Store." />
+  <meta name="robots" content="noindex,nofollow" />
+  <link rel="icon" type="image/svg+xml" href="./assets/volt-mark.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./legal.css" />
+</head>
+<body>
+  <header class="nav">
+    <a class="brand" href="./index.html" aria-label="Volt — voltar pra home">
+      <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" fill="currentColor" />
+      </svg>
+      <span class="brand__text">Volt</span>
+    </a>
+    <nav class="nav__links" aria-label="Navegação principal">
+      <a href="./index.html#recursos">Recursos</a>
+      <a href="./index.html#planos">Planos</a>
+      <a href="./index.html#faq">FAQ</a>
+    </nav>
+  </header>
+
+  <main class="legal">
+    <article>
+      <span class="eyebrow">⚡ Beta interna</span>
+      <h1>Instalar a extensão Volt manualmente</h1>
+      <p class="lede">
+        A Volt está em <strong>beta fechada</strong>. A extensão ainda não está
+        publicada na Chrome Web Store — você instala em alguns cliques abaixo.
+      </p>
+
+      <section>
+        <h2>Passo 1 — Baixar o pacote</h2>
+        <p>
+          Clique no botão abaixo pra baixar o ZIP da versão mais recente.
+        </p>
+        <p>
+          <a class="btn btn--primary" href="./downloads/volt-extension-latest.zip" download>
+            ⬇️ Baixar Volt v0.1.0 (.zip · 89 KB)
+          </a>
+        </p>
+        <p class="muted">
+          Última atualização: <code>2026-04-25</code> · Aponta pra <code>api.voltbr.com</code> · OpenAI gpt-5-nano
+        </p>
+      </section>
+
+      <section>
+        <h2>Passo 2 — Descompactar</h2>
+        <p>
+          Descompacte o <code>.zip</code> em uma pasta fixa do seu computador
+          (não delete depois — o Chrome vai ler dela). Sugestão:
+        </p>
+        <ul>
+          <li>Mac: <code>~/Aplicativos/volt-extension</code></li>
+          <li>Windows: <code>C:\Volt\volt-extension</code></li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Passo 3 — Carregar no Chrome</h2>
+        <ol>
+          <li>Abre o Chrome e vai em <code>chrome://extensions</code></li>
+          <li>Liga o toggle <strong>"Modo do desenvolvedor"</strong> (canto superior direito)</li>
+          <li>Clica em <strong>"Carregar sem compactação"</strong></li>
+          <li>Seleciona a pasta onde você descompactou no Passo 2</li>
+        </ol>
+        <p>Pronto — vai aparecer o ícone ⚡ Volt na barra de extensões.</p>
+      </section>
+
+      <section>
+        <h2>Passo 4 — Criar conta + usar</h2>
+        <ol>
+          <li>Clica no ícone Volt na barra → tela de cadastro</li>
+          <li>Cria conta com seu e-mail, senha e nome da loja</li>
+          <li>Você ganha <strong>50 créditos de boas-vindas</strong> no plano Free</li>
+          <li>Abre <code>seller.shopee.com.br/portal/chat</code> e vai aparecer o painel flutuante</li>
+        </ol>
+      </section>
+
+      <section>
+        <h2>Atualizar pra uma versão nova</h2>
+        <p>
+          Quando sair uma versão nova, baixa o ZIP de novo, sobrescreve a pasta
+          do Passo 2, e em <code>chrome://extensions</code> clica no ícone de
+          <strong>recarregar</strong> (↻) no card da Volt. <em>Não precisa criar conta de novo.</em>
+        </p>
+      </section>
+
+      <section>
+        <h2>Reportar bug ou pedir feature</h2>
+        <p>
+          Manda um email pra <a href="mailto:beta@voltbr.com">beta@voltbr.com</a>
+          com o que aconteceu (e screenshot se rolar). Qualquer dúvida ou trava,
+          reporta — é pra isso que serve a beta.
+        </p>
+      </section>
+
+      <section>
+        <h2>Sobre privacidade e dados</h2>
+        <p>
+          A extensão envia mensagens trocadas com o comprador pra
+          <code>api.voltbr.com</code> apenas pra gerar a sugestão de resposta
+          e melhorar o histórico daquele comprador específico. Não compartilhamos
+          com terceiros. Detalhes no
+          <a href="./privacidade.html">aviso de privacidade</a>
+          e nos <a href="./termos.html">termos de uso</a>.
+        </p>
+      </section>
+    </article>
+  </main>
+
+  <footer class="footer">
+    <p>© 2026 Volt — feito no Brasil ⚡</p>
+  </footer>
+</body>
+</html>
