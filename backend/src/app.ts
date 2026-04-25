@@ -8,7 +8,6 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
 import express, {
   type Express,
   type NextFunction,
@@ -16,12 +15,8 @@ import express, {
   type Response,
 } from 'express';
 import cors, { type CorsOptions } from 'cors';
+import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
-
-// helmet via createRequire — alguns runtimes serverless (Vercel build) tropeçam
-// no default-export resolution do helmet (CJS+ESM dual). Forçar CJS resolve isso.
-const requireCjs = createRequire(import.meta.url);
-const helmet = requireCjs('helmet') as typeof import('helmet').default;
 import { env } from './env.js';
 import { logger } from './lib/logger.js';
 import { ping } from './db/client.js';
