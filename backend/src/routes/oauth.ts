@@ -325,8 +325,9 @@ router.get('/userinfo', async (req: Request, res: Response) => {
 // ---------------------------------------------------------------------------
 const migrateSchema = z.object({
   email: z.string().email(),
-  /** Senha em texto plano (será re-hashada com bcrypt cost 12). */
-  password: z.string().min(8),
+  /** Senha em texto plano (será re-hashada com bcrypt cost 12).
+   *  Mínimo 6 chars pra compat com regras antigas do app.voltbr.com. */
+  password: z.string().min(6),
   storeName: z.string().min(1).default('Loja Volt'),
   /** ID externo opcional pra correlação futura. */
   externalId: z.string().optional(),
@@ -372,5 +373,69 @@ router.post('/migrate', validateBody(migrateSchema), async (req: Request, res: R
   );
   res.status(201).json({ ok: true, action: 'created', userId: created?.id });
 });
+
+// ---------------------------------------------------------------------------
+// POST /oauth/login-bridge  — server-to-server: login direto sem PKCE round-trip
+// Pra app.voltbr.com (que tem login UI próprio) validar credenciais contra
+// IDP em UMA chamada. Retorna mesmo shape de /oauth/token (access+refresh+id).
+// Não exposto pra clientes browser — exige X-Volt-Service-Token.
+// ---------------------------------------------------------------------------
+const bridgeSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(1),
+  client_id: z.string().min(1).default('app-voltbr-com'),
+  scope: z.string().default('openid profile email offline_access'),
+});
+
+router.post(
+  '/login-bridge',
+  authLimiter,
+  validateBody(bridgeSchema),
+  async (req: Request, res: Response) => {
+    const serviceToken = req.headers['x-volt-service-token'];
+    if (!env.VOLT_SERVICE_TOKEN || serviceToken !== env.VOLT_SERVICE_TOKEN) {
+      res.status(401).json({ error: 'unauthorized', detail: 'Service token ausente ou inválido.' });
+      return;
+    }
+    const body = req.body as z.infer<typeof bridgeSchema>;
+
+    const client = await getActiveClient(body.client_id);
+    if (!client) {
+      res.status(400).json({ error: 'invalid_client', detail: 'Cliente OAuth desconhecido.' });
+      return;
+    }
+
+    const [user] = await db.select().from(users).where(eq(users.email, body.email)).limit(1);
+    if (!user) {
+      res.status(401).json({ error: 'invalid_credentials', detail: 'E-mail ou senha inválidos.' });
+      return;
+    }
+    const passOk = await bcrypt.compare(body.password, user.passwordHash);
+    if (!passOk) {
+      res.status(401).json({ error: 'invalid_credentials', detail: 'E-mail ou senha inválidos.' });
+      return;
+    }
+
+    const allowed = (client.allowedScopes as string[]) ?? [];
+    const grantedScopes = intersectScopes(body.scope, allowed);
+    const accessToken = signAccessToken({ sub: user.id, email: user.email });
+    const refreshJti = randomUUID();
+    const refreshToken = signRefreshToken({ sub: user.id, jti: refreshJti });
+
+    logger.info(
+      { clientId: client.clientId, userId: user.id },
+      'oauth.login_bridge.success',
+    );
+    res.json({
+      access_token: accessToken,
+      token_type: 'Bearer',
+      expires_in: 15 * 60,
+      scope: grantedScopes.join(' '),
+      refresh_token: refreshToken,
+      id_token: accessToken,
+      user: { sub: user.id, email: user.email, name: user.storeName },
+    });
+  },
+);
 
 export { router as oauthRouter };
