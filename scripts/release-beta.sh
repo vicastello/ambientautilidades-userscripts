@@ -152,6 +152,8 @@ if [[ $DRY_RUN -eq 0 ]]; then
 
   sed "${SED_INPLACE[@]}" -E "s|Baixar Volt v[0-9]+\.[0-9]+\.[0-9]+ \(\.zip · [0-9?]+ KB\)|Baixar Volt v${NEW_VERSION} (.zip · ${ZIP_SIZE_KB} KB)|g" "$BETA_HTML"
   sed "${SED_INPLACE[@]}" -E "s|<code>20[0-9]{2}-[0-9]{2}-[0-9]{2}</code>|<code>${TODAY}</code>|g" "$BETA_HTML"
+  # Badge no eyebrow ("⚡ Beta interna · versão v0.1.0")
+  sed "${SED_INPLACE[@]}" -E "s|<span id=\"volt-version\">v[0-9]+\.[0-9]+\.[0-9]+</span>|<span id=\"volt-version\">v${NEW_VERSION}</span>|g" "$BETA_HTML"
   echo -e "  ${G}✓ versão + tamanho + data atualizados${N}"
 else
   echo -e "  ${D}(dry-run: não tocou beta.html)${N}"

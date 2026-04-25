@@ -4,7 +4,6 @@
   "short_name": "Volt",
   "version": "0.1.1",
   "description": "Assistente de atendimento para vendedores Shopee. Gera respostas inteligentes usando IA, com memória por cliente.",
-  "default_locale": "pt_BR",
   "action": {
     "default_popup": "src/popup/index.html",
     "default_title": "Volt"
