@@ -20,7 +20,7 @@
   const DEFAULT_CFG = {
     openaiApiKey: "",
     apiBase: "https://api.openai.com/v1",
-    model: "gpt-5-mini",
+    model: "gpt-4o-mini",
 
     reasoningEffort: "low",
     maxOutputTokensClassify: 200,
@@ -45,7 +45,9 @@
     neverMentionUserName: true,
 
     persona: "atendente mulher, simpática, objetiva e profissional",
-    brand: "Ambienta Utilidades"
+    brand: "Ambienta Utilidades",
+    maxEmojis: 2,
+    sizeGoal: "curta" // curta, média, completa
   };
 
   function loadCfg() {
@@ -72,6 +74,8 @@
     stopping: false,
     busy: false,
     processedIds: new Set(),
+    processedCount: 0,
+    consecutiveProcessedScans: 0,
     lastManualClick: false,
     lastAutoOpen: false,
     lastContext: null,
@@ -380,7 +384,7 @@
           </div>
           <div class="shopee-ia-kv" style="text-align:right">
             <b>Delay envio</b>
-            <small><span id="shopee-ia-delay">${Math.round(CFG.sendDelayMs/1000)}s</span></small>
+            <small><span id="shopee-ia-delay">${Math.round(CFG.sendDelayMs / 1000)}s</span></small>
           </div>
         </div>
         <div class="shopee-ia-status" id="shopee-ia-status">Pronto. Clique em Start quando quiser.</div>
@@ -412,28 +416,48 @@
             <div class="sh-ia-field">
               <label>API Base (Responses)</label>
               <input id="cfg-api-base" type="text" value="${escapeHtml(CFG.apiBase)}"/>
-              <div class="sh-ia-help">Use <b>https://api.openai.com/v1</b> (rota <b>/responses</b>).</div>
+              <div class="sh-ia-help">Use <b>https://api.openai.com/v1</b>.</div>
+            </div>
+
+            <div class="sh-ia-field">
+              <label>Tom / Persona</label>
+              <input id="cfg-persona" type="text" value="${escapeHtml(CFG.persona)}"/>
+              <div class="sh-ia-help">Ex: atendente mulher, simpática, profissional.</div>
+            </div>
+
+            <div class="sh-ia-field">
+              <label>Tamanho da Mensagem</label>
+              <select id="cfg-size">
+                <option value="curta" ${CFG.sizeGoal === "curta" ? "selected" : ""}>Curta (1 frase)</option>
+                <option value="média" ${CFG.sizeGoal === "média" ? "selected" : ""}>Média (2-3 frases)</option>
+                <option value="completa" ${CFG.sizeGoal === "completa" ? "selected" : ""}>Completa (detalhada)</option>
+              </select>
+            </div>
+
+            <div class="sh-ia-field">
+              <label>Limite de Emojis</label>
+              <input id="cfg-emojis" type="number" min="0" max="10" value="${CFG.maxEmojis || 0}"/>
             </div>
 
             <div class="sh-ia-field">
               <label>Modelo</label>
               <select id="cfg-model">
-                ${["gpt-5-mini"].map(m => `<option value="${m}" ${CFG.model===m?"selected":""}>${m}</option>`).join("")}
+                ${["gpt-4o-mini", "gpt-3.5-turbo"].map(m => `<option value="${m}" ${CFG.model === m ? "selected" : ""}>${m}</option>`).join("")}
               </select>
             </div>
 
             <div class="sh-ia-field">
               <label>Reasoning effort</label>
               <select id="cfg-effort">
-                ${["low","medium","high"].map(e => `<option value="${e}" ${CFG.reasoningEffort===e?"selected":""}>${e}</option>`).join("")}
+                ${["low", "medium", "high"].map(e => `<option value="${e}" ${CFG.reasoningEffort === e ? "selected" : ""}>${e}</option>`).join("")}
               </select>
             </div>
 
             <div class="sh-ia-field">
               <label>Auto-enviar</label>
               <select id="cfg-auto-send">
-                <option value="true" ${CFG.autoSend?"selected":""}>Sim</option>
-                <option value="false" ${!CFG.autoSend?"selected":""}>Não (só preencher)</option>
+                <option value="true" ${CFG.autoSend ? "selected" : ""}>Sim</option>
+                <option value="false" ${!CFG.autoSend ? "selected" : ""}>Não (só preencher)</option>
               </select>
             </div>
 
@@ -445,16 +469,16 @@
             <div class="sh-ia-field">
               <label>Pausar ao detectar comentário ruim</label>
               <select id="cfg-pause-bad">
-                <option value="true" ${CFG.pauseOnBad?"selected":""}>Sim</option>
-                <option value="false" ${!CFG.pauseOnBad?"selected":""}>Não</option>
+                <option value="true" ${CFG.pauseOnBad ? "selected" : ""}>Sim</option>
+                <option value="false" ${!CFG.pauseOnBad ? "selected" : ""}>Não</option>
               </select>
             </div>
 
             <div class="sh-ia-field">
               <label>Auto próxima página</label>
               <select id="cfg-next-page">
-                <option value="true" ${CFG.autoNextPage?"selected":""}>Sim</option>
-                <option value="false" ${!CFG.autoNextPage?"selected":""}>Não</option>
+                <option value="true" ${CFG.autoNextPage ? "selected" : ""}>Sim</option>
+                <option value="false" ${!CFG.autoNextPage ? "selected" : ""}>Não</option>
               </select>
             </div>
 
@@ -470,7 +494,7 @@
           </div>
 
           <div class="sh-ia-help" style="margin-top:12px;">
-            <b>Regras:</b> 3⭐ sem comentário → auto • 4/3 com comentário → IA classifica bom/ruim • 1/2 com comentário → pausa • 4/5 nunca pedem desculpas (forçado).
+            <b>Regras:</b> 3⭐ sem comentário → auto • 4/3 com comentário → IA classifica bom/ruim • 1/2 com comentário → pula • 4/5 nunca pedem desculpas (forçado).
           </div>
         </div>
 
@@ -566,6 +590,10 @@
     const betweenActionsMs = clampInt(document.getElementById("cfg-between").value, 200, 60000, DEFAULT_CFG.betweenActionsMs);
     const scanIntervalMs = clampInt(document.getElementById("cfg-scan").value, 500, 60000, DEFAULT_CFG.scanIntervalMs);
 
+    const persona = document.getElementById("cfg-persona").value.trim();
+    const sizeGoal = document.getElementById("cfg-size").value;
+    const maxEmojis = clampInt(document.getElementById("cfg-emojis").value, 0, 20, 2);
+
     CFG.openaiApiKey = apiKey;
     CFG.apiBase = apiBase;
     CFG.model = model;
@@ -578,10 +606,14 @@
     CFG.betweenActionsMs = betweenActionsMs;
     CFG.scanIntervalMs = scanIntervalMs;
 
+    CFG.persona = persona || DEFAULT_CFG.persona;
+    CFG.sizeGoal = sizeGoal;
+    CFG.maxEmojis = maxEmojis;
+
     saveCfg(CFG);
 
     const d = document.getElementById("shopee-ia-delay");
-    if (d) d.textContent = `${Math.round(CFG.sendDelayMs/1000)}s`;
+    if (d) d.textContent = `${Math.round(CFG.sendDelayMs / 1000)}s`;
 
     toast("Config salva.", "ok");
     if (closeAfter) closeSettings();
@@ -621,57 +653,62 @@
   // =========================
   // Extract do card (⭐ + comentário “lg” etc)
   // =========================
-  function extractCardContext(anyElInsideCard) {
+  function extractCardContext(cardRoot) {
+    if (!cardRoot) return { orderId: "", stars: 0, productTitle: "", variation: "", comment: "" };
     try {
-      const orderIdEl = anyElInsideCard.querySelector?.("div.underline[id]") || anyElInsideCard.closest?.("div")?.querySelector?.("div.underline[id]");
-      const orderId = orderIdEl?.getAttribute("id") || "";
-
-      let cardRoot = orderIdEl ? orderIdEl.closest("div") : anyElInsideCard;
-      if (!cardRoot) cardRoot = anyElInsideCard;
-
-      // subir até conter um .eds-react-rate (para pegar o bloco certo)
-      for (let i = 0; i < 8; i++) {
-        if (!cardRoot?.parentElement) break;
-        if (cardRoot.querySelector?.(".eds-react-rate")) break;
-        cardRoot = cardRoot.parentElement;
+      // 1. Order ID
+      // Procura texto "ID do pedido" e pega o que vem depois
+      let orderId = "";
+      const idNode = Array.from(cardRoot.querySelectorAll("span, div")).find(el => el.innerText.includes("ID do pedido"));
+      if (idNode) {
+        const text = idNode.innerText || idNode.textContent || "";
+        const m = text.match(/ID do pedido\s+([A-Z0-9]+)/i);
+        if (m) orderId = m[1].trim();
+        // Fallback para IDs longos numéricos/alfanuméricos se o match falhar
+        if (!orderId) {
+          const m2 = text.match(/[A-Z0-9]{10,20}/);
+          if (m2) orderId = m2[0];
+        }
       }
 
-      const productTitleEl = cardRoot?.querySelector?.("div.font-medium.break-all");
+      // 2. Product Title
+      // Geralmente é o primeiro link ou o div com font-medium na área de produto (coluna 1)
+      const productTitleEl = cardRoot.querySelector("div.font-medium.break-all") || cardRoot.querySelector("a[href*='product']");
       const productTitle = (productTitleEl?.innerText || "").trim();
 
+      // 3. Variation
       let variation = "";
-      const divs = Array.from(cardRoot?.querySelectorAll?.("div") || []);
-      for (const d of divs) {
-        const t = (d.innerText || "").trim();
-        if (t.startsWith("Variação:")) { variation = t.replace(/^Variação:\s*/,"").trim(); break; }
+      const variationNode = Array.from(cardRoot.querySelectorAll("*")).find(el => (el.innerText || "").includes("Variação:"));
+      if (variationNode) {
+        variation = variationNode.innerText.replace(/Variação:\s*/i, "").trim();
       }
 
-      // ⭐⭐⭐⭐⭐: soma as larguras no rate mais próximo do comentário/produto
-      const rate = cardRoot?.querySelector?.(".eds-react-rate");
+      // 4. ⭐⭐⭐⭐⭐
+      const rate = cardRoot.querySelector(".eds-react-rate") || cardRoot.querySelector("[class*='rating']");
       let stars = 0;
       if (rate) {
         const starNodes = Array.from(rate.querySelectorAll(".eds-react-rate-star"));
-        let sumPct = 0;
-        for (const star of starNodes) {
-          const front = star.querySelector(".eds-react-rate-star__front");
-          const st = front?.getAttribute("style") || "";
-          const m = st.match(/width:\s*([0-9.]+)%/i);
-          const pct = m ? Number(m[1]) : 0;
-          sumPct += (Number.isFinite(pct) ? pct : 0);
+        if (starNodes.length > 0) {
+          let sumPct = 0;
+          for (const star of starNodes) {
+            const front = star.querySelector(".eds-react-rate-star__front") || star.querySelector("[class*='front']");
+            const st = front?.getAttribute("style") || "";
+            const m = st.match(/width:\s*([0-9.]+)%/i);
+            const pct = m ? Number(m[1]) : 0;
+            sumPct += pct;
+          }
+          stars = Math.max(0, Math.min(5, Math.round(sumPct / 100)));
         }
-        // ex: 5 estrelas => 500%
-        const raw = sumPct / 100;
-        // arredonda para inteiro mais próximo e limita 0..5
-        stars = Math.max(0, Math.min(5, Math.round(raw)));
       }
 
-      // Comentário: tenta visible; se vazio, usa textContent e limpa "... Mais"
+      // 5. Comentário
       let comment = "";
-      const commentEl = cardRoot?.querySelector?.("div.break-all.whitespace-pre-wrap");
+      const commentEl = cardRoot.querySelector("div.break-all.whitespace-pre-wrap") || cardRoot.querySelector("div[style*='white-space: pre-wrap']");
       if (commentEl) comment = extractCommentText(commentEl);
 
       return { orderId, stars, productTitle, variation, comment };
-    } catch {
+    } catch (e) {
+      console.error("Erro extraindo contexto:", e);
       return { orderId: "", stars: 0, productTitle: "", variation: "", comment: "" };
     }
   }
@@ -697,14 +734,26 @@
   function cleanVisibleText(el) {
     try {
       const clone = el.cloneNode(true);
-      clone.querySelectorAll?.('[aria-hidden="true"]').forEach(n => n.remove());
-      const txt = (clone.innerText || "").replace(/\s+\n/g,"\n").trim();
-      // filtra ruídos muito comuns
-      if (!txt) return "";
-      if (txt.toLowerCase() === "mais") return "";
+      // Remove elementos explicitamente escondidos (Shopee usa aria-hidden e visibility: hidden para 'lg')
+      clone.querySelectorAll?.('[aria-hidden="true"], [style*="visibility: hidden"], [style*="display: none"]').forEach(n => n.remove());
+
+      let txt = (clone.innerText || "").replace(/\s+\n/g, "\n").trim();
+
+      // Se innerText falhar em esconder algo que contentContent pega:
+      if (!txt || txt === "lg") {
+        // Se o resultado for só "lg" ou vazio, verificamos se há algum nó de texto legítimo
+        txt = Array.from(clone.childNodes)
+          .filter(n => n.nodeType === Node.TEXT_NODE)
+          .map(n => n.textContent.trim())
+          .join(" ")
+          .trim();
+      }
+
+      // Filtros finais de ruído
+      if (!txt || txt.toLowerCase() === "mais" || txt.toLowerCase() === "lg") return "";
       return txt;
     } catch {
-      return (el?.innerText || "").trim();
+      return (el?.innerText || "").trim().replace(/^lg$/i, "");
     }
   }
 
@@ -722,29 +771,36 @@
   // Encontrar cards "Responder"
   // =========================
   function findReplyableCards() {
-    const responders = Array.from(document.querySelectorAll("button"))
-      .filter((b) => (b.innerText || "").trim() === "Responder" && !b.disabled);
+    // Nova estratégia: encontrar os containers de card primeiro.
+    // O seletor div.border-solid.rounded é o container EDS padrão para cada review.
+    const containers = Array.from(document.querySelectorAll('div.border-solid.border-\\[1px\\].border-\\[\\#e8e8e8\\].rounded'));
 
-    const cards = responders.map((btn, idx) => {
-      let root = closestWithAllClasses(btn, ["border-solid", "border-[1px]", "border-[#e8e8e8]", "rounded"], 12);
-      if (!root) root = btn.closest(".eds-react-rate")?.parentElement;
-      if (!root) root = btn.closest("div");
+    // Se não achar nada pelo seletor específico, tenta um fallback mais genérico que contenha "ID do pedido"
+    let cardContainers = containers;
+    if (!cardContainers.length) {
+      cardContainers = Array.from(document.querySelectorAll("div")).filter(el => {
+        // Deve ter o texto ID do pedido e o botão Responder dentro
+        return el.innerText.includes("ID do pedido") && Array.from(el.querySelectorAll("button")).some(b => b.innerText.includes("Responder"));
+      });
+    }
 
-      for (let i = 0; i < 8 && root; i++) {
-        const hasRate = root.querySelector?.(".eds-react-rate");
-        const hasId = root.querySelector?.("div.underline[id]");
-        if (hasRate || hasId) break;
-        root = root.parentElement;
-      }
+    const cards = cardContainers.map((root, idx) => {
+      // Tenta extrair ID do pedido para servir de chave única
+      const ctx = extractCardContext(root);
+      const orderId = ctx.orderId || `pseudo-${idx}-${Date.now()}`;
 
-      const orderIdEl = root?.querySelector?.("div.underline[id]") || root?.querySelector?.('[id^="25"]');
-      const orderId = orderIdEl?.getAttribute("id") || `tmp-${idx}-${Date.now()}`;
+      const responderBtn = Array.from(root.querySelectorAll("button")).find(b => (b.innerText || "").trim() === "Responder" && !b.disabled);
 
-      return { orderId, root: root || btn.closest("div") || document.body, responderBtn: btn };
-    });
+      if (!responderBtn) return null;
 
+      return { orderId, root, responderBtn };
+    }).filter(Boolean);
+
+    // Remove duplicados de OrderId (raro mas possível se o seletor capturar containers aninhados)
     const map = new Map();
-    for (const c of cards) if (!map.has(c.orderId)) map.set(c.orderId, c);
+    for (const c of cards) {
+      if (!map.has(c.orderId)) map.set(c.orderId, c);
+    }
     return Array.from(map.values());
   }
 
@@ -818,12 +874,15 @@
     while (STATE.running && !STATE.stopping) {
       try {
         await tick();
+        // Se tick terminou sem erro, resetamos contador de erros se tivéssemos um
       } catch (err) {
-        STATE.running = false;
-        STATE.stopping = true;
-        toast(`Loop abortado por erro: ${String(err?.message || err)}`, "bad", 8000);
-        log(`Loop abortado por erro: ${String(err?.message || err)}`);
-        break;
+        // Em vez de abortar o loop todo, logamos o erro e continuamos para a próxima tentativa
+        const errMsg = String(err?.message || err);
+        log(`Erro no processamento (tentarei novamente): ${errMsg}`);
+        toast(`Erro em uma avaliação: ${errMsg.slice(0, 50)}...`, "bad", 5000);
+
+        // Pequena pausa extra em caso de erro para não inundar em loop infinito de erro
+        await sleep(3000);
       }
       await sleep(CFG.scanIntervalMs);
     }
@@ -861,10 +920,25 @@
 
     const next = cards.find(c => !STATE.processedIds.has(c.orderId));
     if (!next) {
-      log("Página atual já processada (sessão).");
+      STATE.consecutiveProcessedScans++;
+
+      if (STATE.consecutiveProcessedScans % 5 === 0) {
+        log(`Aguardando Shopee esconder ${cards.length} cards já respondidos...`);
+      }
+
+      // Se ficar muito tempo preso na mesma página com cards que deveriam sumir
+      if (STATE.consecutiveProcessedScans > 30) {
+        log("Preso há muito tempo nos mesmos cards. Tentando recarregar a página...");
+        toast("Recarregando para atualizar lista...", "info");
+        location.reload();
+        return;
+      }
+
       await maybeGoToNextPage("página já processada");
       return;
     }
+
+    STATE.consecutiveProcessedScans = 0;
 
     STATE.busy = true;
     try {
@@ -877,10 +951,10 @@
       const hasComment = !!(ctx.comment || "").trim();
       const stars = ctx.stars || 0;
 
-      // segurança adicional: se stars vier 0, não inventa: pausa.
+      // segurança adicional: se stars vier 0, não inventa: pula.
       if (stars === 0) {
-        toast("Não consegui ler as estrelas com confiança (0). Pausando por segurança.", "warn", 8000);
-        stopLoop();
+        log(`Não consegui ler as estrelas para o pedido ${ctx.orderId || "desconhecido"}. Pulando por segurança.`);
+        STATE.processedIds.add(next.orderId);
         return;
       }
 
@@ -898,15 +972,16 @@
       if (mustClassify) {
         const verdict = await classifyComment(ctx);
         if (verdict.label === "bad") {
-          toast(`Comentário possivelmente RUIM detectado (${stars}⭐). Loop pausado.`, "bad", 8000);
-          if (CFG.pauseOnBad) { stopLoop(); return; }
+          toast(`Comentário RUIM detectado (${stars}⭐). Pulando avaliação.`, "bad", 5000);
+          STATE.processedIds.add(ctx.orderId);
+          return;
         }
       }
 
-      // 1⭐/2⭐ com comentário: sempre pausa
+      // 1⭐/2⭐ com comentário: pula
       if (stars <= 2 && hasComment) {
-        toast(`Avaliação ${stars}⭐ com comentário — por segurança, não respondo automaticamente.`, "warn", 8000);
-        stopLoop();
+        toast(`Avaliação ${stars}⭐ com comentário — ignorando automaticamente.`, "warn", 5000);
+        STATE.processedIds.add(ctx.orderId);
         return;
       }
 
@@ -916,13 +991,19 @@
 
       const safeAnswer = sanitizeAnswerWithContext(ctx, answer);
       if (!safeAnswer) {
-        toast("IA retornou resposta inválida/arriscada (não inseri). Veja console.", "bad", 8000);
+        toast("IA retornou resposta inválida/arriscada. Pulando.", "bad", 5000);
         console.log("[Shopee IA] Resposta bruta:", answer, "CTX:", ctx);
-        stopLoop();
+        STATE.processedIds.add(ctx.orderId);
         return;
       }
 
-      // Abrir modal (AUTO)
+      // Inserir Texto + Abrir modal (AUTO)
+      // VERIFICAÇÃO DE SINCRONIA: O card pode ter mudado durante a geração do prompt
+      const syncCheck = extractCardContext(next.root);
+      if (syncCheck.orderId !== ctx.orderId) {
+        throw new Error(`Conflito de contexto! O card mudou durante a geração (esperava ${ctx.orderId}, achei ${syncCheck.orderId}).`);
+      }
+
       STATE.lastManualClick = false;
       STATE.lastAutoOpen = true;
       STATE.lastContext = ctx;
@@ -945,9 +1026,12 @@
         if (STATE.stopping) return;
 
         const sendBtn = Array.from(modal.querySelectorAll("button"))
-          .find(b => (b.type === "submit" || b.className.includes("eds-react-button--primary"))
-            && ((b.innerText || b.textContent || "").toLowerCase().includes("enviar"))
-          );
+          .find(b => {
+            const txt = (b.innerText || b.textContent || "").toLowerCase();
+            // Botão primário geralmente tem classes específicas no EDS ou é submit
+            // Mas o texto "Enviar" é o mais confiável no contexto BR
+            return txt.includes("enviar") && !b.disabled;
+          });
         if (!sendBtn) throw new Error("Não achei o botão Enviar no modal.");
         sendBtn.click();
 
@@ -957,7 +1041,7 @@
       }
 
       STATE.processedIds.add(ctx.orderId);
-      log(`OK: ${ctx.orderId} (${stars}⭐) — comentário: "${(ctx.comment || "").slice(0,40)}"`);
+      log(`OK: ${ctx.orderId} (${stars}⭐) — comentário: "${(ctx.comment || "").slice(0, 40)}"`);
     } finally {
       STATE.busy = false;
     }
@@ -984,6 +1068,50 @@
       if (title && (title.innerText || "").trim() === "Responder") return c;
     }
     return null;
+  }
+
+  function extractContextFromModal(modal) {
+    try {
+      // Extrai estrelas do modal
+      let stars = 0;
+      const rateEl = modal.querySelector(".eds-react-rate");
+      if (rateEl) {
+        const starNodes = Array.from(rateEl.querySelectorAll(".eds-react-rate-star"));
+        if (starNodes.length > 0) {
+          let sumPct = 0;
+          for (const star of starNodes) {
+            const front = star.querySelector(".eds-react-rate-star__front");
+            const st = front?.getAttribute("style") || "";
+            const m = st.match(/width:\s*([0-9.]+)%/i);
+            const pct = m ? Number(m[1]) : 0;
+            sumPct += pct;
+          }
+          stars = Math.max(0, Math.min(5, Math.round(sumPct / 100)));
+        }
+      }
+
+      // Extrai comentário do modal
+      let comment = "";
+      const commentEls = Array.from(modal.querySelectorAll("div, p, span")).filter(el => {
+        const txt = (el.innerText || "").trim();
+        return txt.length > 20 && txt.length < 500 && !txt.includes("Responder") && !txt.includes("Cancelar");
+      });
+      if (commentEls.length > 0) {
+        comment = commentEls[0].innerText.trim();
+      }
+
+      // Tenta extrair título do produto
+      let productTitle = "";
+      const titleCandidates = Array.from(modal.querySelectorAll("div.font-medium, a[href*='product']"));
+      if (titleCandidates.length > 0) {
+        productTitle = (titleCandidates[0].innerText || "").trim();
+      }
+
+      return { stars, comment, productTitle, variation: "", orderId: "" };
+    } catch (e) {
+      console.error("Erro extraindo contexto do modal:", e);
+      return { stars: 5, comment: "", productTitle: "", variation: "", orderId: "" };
+    }
   }
 
   function injectManualTools(modal) {
@@ -1015,7 +1143,9 @@
         CFG = loadCfg();
         if (!CFG.openaiApiKey) { toast("Configure a API Key primeiro.", "warn"); return; }
 
-        const ctx = STATE.lastContext || { stars: 5, comment: "", productTitle: "", variation: "" };
+        // Extrai contexto fresco do modal
+        const ctx = extractContextFromModal(modal);
+        log("Contexto extraído do modal para 3 opções:", ctx);
         toast("Gerando 3 opções…", "info", 2500);
 
         const txt = await openaiGenerateText({
@@ -1059,7 +1189,9 @@
         const current = (textarea.value || "").trim();
         if (!current) { toast("Digite algo no campo antes de melhorar.", "warn"); return; }
 
-        const ctx = STATE.lastContext || { stars: 5, comment: "", productTitle: "", variation: "" };
+        // Extrai contexto fresco do modal
+        const ctx = extractContextFromModal(modal);
+        log("Contexto extraído do modal para melhorar:", ctx);
         toast("Melhorando sua resposta…", "info", 2500);
 
         const txt = await openaiGenerateText({
@@ -1095,10 +1227,18 @@
   function setTextareaValue(textarea, value) {
     const v = String(value || "").trim();
     if (!v) return;
-    textarea.focus();
-    textarea.value = v;
+
+    // Força o valor via setter nativo para que o React detecte a mudança
+    try {
+      const nativeValueSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
+      nativeValueSetter.call(textarea, v);
+    } catch (e) {
+      textarea.value = v;
+    }
+
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
     textarea.dispatchEvent(new Event("change", { bubbles: true }));
+    textarea.dispatchEvent(new Event("blur", { bubbles: true }));
   }
 
   // =========================
@@ -1108,7 +1248,7 @@
     const apiKey = CFG.openaiApiKey;
     if (!apiKey) throw new Error("OpenAI API Key ausente.");
 
-    const url = `${CFG.apiBase.replace(/\/$/,"")}/responses`;
+    const url = `${CFG.apiBase.replace(/\/$/, "")}/responses`;
     const input = [
       { role: "developer", content: system },
       { role: "user", content: user }
@@ -1216,13 +1356,21 @@
   // Prompts
   // =========================
   function baseSystemPrompt() {
+    const sizeDesc =
+      CFG.sizeGoal === "curta" ? "MUITO CURTO (máximo 1 frase objetiva)." :
+        CFG.sizeGoal === "média" ? "CURTO (2 a 3 frases simpáticas)." :
+          "COMPLETO e detalhado (porém sem enrolação).";
+
     return `
 Você é ${CFG.persona} do e-commerce "${CFG.brand}".
 
 Regras obrigatórias:
 - NUNCA mencione nome de usuário, nome da pessoa, nem @.
 - Não invente informações (prazo, garantia, troca, detalhes do pedido). Se precisar, seja genérica.
-- Tom: simpático, acolhedor, curto (1 a 3 frases), português do Brasil.
+- Tamanho: ${sizeDesc}
+- Emojis: Use no máximo ${CFG.maxEmojis || 0} emojis por resposta. Se o limite for 0, não use nenhum.
+- Produto: Se mencionar o produto, use apenas o nome comum/curto (ex: "fruteira" em vez de "Fruteira de Chão 4 Andares").
+- Tom: ${CFG.persona}, português do Brasil.
 - Sem markdown, sem listas longas.
 - Máximo 450 caracteres.
 `.trim();
@@ -1248,9 +1396,9 @@ Comentário: ${(ctx.comment || "").trim()}
 
     const caseDesc =
       stars === 5 ? "Avaliação 5 estrelas. Resposta deve ser de agradecimento e disponibilidade." :
-      stars === 4 ? "Avaliação 4 estrelas. Resposta deve agradecer e se colocar à disposição." :
-      stars === 3 ? "Avaliação 3 estrelas. Resposta deve agradecer e, se não houver queixa, perguntar com delicadeza o que melhorar." :
-      "Avaliação geral.";
+        stars === 4 ? "Avaliação 4 estrelas. Resposta deve agradecer e se colocar à disposição." :
+          stars === 3 ? "Avaliação 3 estrelas. Resposta deve agradecer e, se não houver queixa, perguntar com delicadeza o que melhorar." :
+            "Avaliação geral.";
 
     const noApologyRule = (stars >= 4 || (!comment && stars === 3))
       ? "PROIBIDO pedir desculpas (não use 'sinto muito', 'desculpe', 'não foi satisfatória')."
@@ -1258,6 +1406,7 @@ Comentário: ${(ctx.comment || "").trim()}
 
     return `
 Crie UMA resposta curta para avaliação na Shopee.
+Mencione o produto pelo nome comum (ex: "fruteira") de forma natural se fizer sentido.
 
 ${caseDesc}
 ${noApologyRule}
@@ -1265,6 +1414,7 @@ ${noApologyRule}
 Se o comentário for curto e positivo (ex: "lg", "legal", "top"), trate como elogio.
 Se não houver comentário, trate como avaliação positiva.
 
+Produto: ${ctx.productTitle || "[não identificado]"}
 Estrelas: ${stars}
 Comentário: ${comment || "[sem comentário]"}
 `.trim();
@@ -1289,12 +1439,14 @@ ${badText}
     return `
 Gere 3 opções diferentes de resposta curtas para avaliação da Shopee.
 Regras: sem nome do cliente, sem inventar detalhes, tom de atendente simpática, e sem pedir desculpas se ${ctx.stars}⭐ e sem reclamação.
+Mencione o produto pelo nome comum (ex: "fruteira") se fizer sentido.
 
 Formato EXATO:
 1) ...
 2) ...
 3) ...
 
+Produto: ${ctx.productTitle || "[não identificado]"}
 Estrelas: ${ctx.stars}
 Comentário: ${(ctx.comment || "").trim() || "[sem comentário]"}
 `.trim();
@@ -1305,6 +1457,7 @@ Comentário: ${(ctx.comment || "").trim() || "[sem comentário]"}
 Melhore o texto abaixo para soar mais simpático e profissional (atendente mulher), sem aumentar muito.
 Regras: não mencionar nome do cliente, não inventar detalhes, máximo 450 caracteres.
 Se ${ctx.stars}⭐ e não há reclamação, não peça desculpas.
+Foque no produto: ${ctx.productTitle || "[não identificado]"} (use apenas nome comum na resposta).
 
 Estrelas: ${ctx.stars}
 Comentário: ${(ctx.comment || "").trim() || "[sem comentário]"}
@@ -1358,8 +1511,8 @@ ${current}
       const m = l.match(/^(?:1|2|3)\)\s*(.+)$/);
       if (m && m[1]) opts.push(m[1].trim());
     }
-    if (opts.length >= 3) return opts.slice(0,3);
-    return lines.filter(l => l.length > 10).slice(0,3);
+    if (opts.length >= 3) return opts.slice(0, 3);
+    return lines.filter(l => l.length > 10).slice(0, 3);
   }
 
   // =========================
@@ -1439,7 +1592,7 @@ ${current}
 
     if (CFG.neverMentionUserName) {
       if (s.includes("@")) s = s.replace(/@\S+/g, "");
-      s = s.replace(/^(olá|oi)\s*,?\s*[A-ZÁÀÂÃÉÈÊÍÌÎÓÒÔÕÚÙÛÇ][^\n,!.]{1,20}[,!\.]\s*/i, (m)=> {
+      s = s.replace(/^(olá|oi)\s*,?\s*[A-ZÁÀÂÃÉÈÊÍÌÎÓÒÔÕÚÙÛÇ][^\n,!.]{1,20}[,!\.]\s*/i, (m) => {
         return m.toLowerCase().startsWith("oi") ? "Oi! " : "Olá! ";
       }).trim();
     }
@@ -1455,14 +1608,7 @@ ${current}
   // =========================
   // Open modal helpers
   // =========================
-  function setTextareaValue(textarea, value) {
-    const v = String(value || "").trim();
-    if (!v) return;
-    textarea.focus();
-    textarea.value = v;
-    textarea.dispatchEvent(new Event("input", { bubbles: true }));
-    textarea.dispatchEvent(new Event("change", { bubbles: true }));
-  }
+
 
   // =========================
   // Bootstrap
