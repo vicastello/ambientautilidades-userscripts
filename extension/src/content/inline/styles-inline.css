@@ -335,11 +335,10 @@
   color: #fff;
 }
 
-/* ===== Inline bubbles deck (chat-bubble continuation, above input) =========
-   The host is mounted as the stable sibling between Shopee's messages surface
-   and input footer. Runtime metrics copied from native Shopee bubbles keep
-   the background, gutter, color, and spacing aligned without touching the
-   virtualized message list.
+/* ===== Inline bubbles deck (chat-bubble continuation, inside native scroll) =
+   The host is mounted inside Shopee's ReactVirtualized message surface.
+   Runtime metrics copied from native Shopee bubbles keep the background,
+   gutter, color, and spacing aligned without creating a separate scroll area.
    Horizontal gutter and inter-message gap are sampled at runtime from a real
    seller bubble (see syncShopeeMetrics in index.tsx) and exposed as
    --vi-msg-pad-l/--vi-msg-pad-r/--vi-msg-gap on the host. */
@@ -524,8 +523,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  /* Match Shopee's inter-message gap (sampled at runtime). */
-  gap: var(--vi-msg-gap, 8px);
+  gap: 4px;
   margin: 0;
   /* Top: same gap as between two native messages so the first bubble sits
      where the next seller message would. Bottom: small breath before input. */
@@ -549,15 +547,16 @@
   gap: 0;
 }
 
-/* Floating controls — top-right corner, no visual barrier */
+/* Deck controls sit in normal flow above the first bubble. They used to be
+   absolutely positioned, which collided with right-aligned seller bubbles. */
 .vi-deck-floating-controls {
-  position: absolute;
-  top: 4px;
-  right: 8px;
+  position: relative;
+  align-self: flex-end;
   display: flex;
   gap: 4px;
-  z-index: 2;
-  opacity: 0.55;
+  width: max-content;
+  z-index: 1;
+  opacity: 0.68;
   transition: opacity 0.2s ease;
 }
 
