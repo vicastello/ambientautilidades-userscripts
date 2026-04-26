@@ -114,9 +114,70 @@ async function loadFewShotExamples(userId: string, buyerId: string): Promise<Mes
     .limit(5);
 }
 
+async function loadSuggestionTraining(userId: string): Promise<Message[]> {
+  return db
+    .select()
+    .from(messages)
+    .where(
+      and(
+        eq(messages.userId, userId),
+        eq(messages.role, 'assistant'),
+        inArray(messages.feedbackAction, ['accepted', 'edited', 'rejected']),
+      ),
+    )
+    .orderBy(desc(messages.createdAt))
+    .limit(10);
+}
+
 function exampleAssistantText(row: Message): string {
   if (row.feedbackAction === 'edited' && row.finalText) return row.finalText;
   return row.content;
+}
+
+function buildSuggestionTrainingMessages(rows: Message[]): ChatMessage[] {
+  const approved = rows
+    .filter((row) => row.feedbackAction === 'accepted' || row.feedbackAction === 'edited')
+    .slice(0, 3)
+    .map(exampleAssistantText)
+    .filter(Boolean);
+  const rejectedReasons = new Set(
+    rows
+      .filter((row) => row.feedbackAction === 'rejected')
+      .map((row) => row.model?.replace(/^volt-suggestion-feedback:/, '') ?? '')
+      .filter(Boolean),
+  );
+
+  const rules: string[] = [];
+  if (rejectedReasons.has('ignored_order_context')) {
+    rules.push(
+      'O vendedor marcou sugestões anteriores como ruins por ignorarem dados visíveis do pedido. Use cor, variação, quantidade, SKU e status quando aparecerem no contexto; não peça para confirmar dado já visível.',
+    );
+  }
+  if (rejectedReasons.has('asked_unnecessary_confirmation')) {
+    rules.push(
+      'O vendedor marcou sugestões anteriores como ruins por pedirem confirmação desnecessária. Antes de pedir confirmação, verifique se o comprador ou o pedido já deram essa informação.',
+    );
+  }
+  if (rejectedReasons.has('bad_response')) {
+    rules.push(
+      'O vendedor rejeitou sugestões genéricas. Prefira respostas específicas, curtas e diretamente conectadas à pergunta do comprador.',
+    );
+  }
+  if (approved.length > 0) {
+    rules.push(
+      `Exemplos recentes aprovados pelo vendedor para imitar em tom e objetividade:\n${approved
+        .map((text, index) => `${index + 1}. ${text.slice(0, 500)}`)
+        .join('\n')}`,
+    );
+  }
+
+  if (rules.length === 0) return [];
+  return [
+    {
+      role: 'user',
+      content: `PREFERÊNCIAS APRENDIDAS DESTE VENDEDOR:\n${rules.join('\n')}`,
+    },
+  ];
 }
 
 function resolveByokKey(user: User): string | null {
@@ -343,10 +404,12 @@ router.post(
 // Optimizations vs /chat/completions:
 //   1. Single user SELECT in PARALLEL with the (synchronous) prompt assembly
 //      — saves ~50-150ms on cold serverless invocations.
-//   2. NO loadHistory + NO loadFewShotExamples DB reads. The extension
+//   2. NO loadHistory DB read. The extension
 //      already sends the conversation turns it scraped from the Shopee DOM
 //      in `body.messages`; re-fetching them from our DB just duplicates
 //      data and adds a round-trip.
+//      We do load a tiny recent feedback sample so seller training can affect
+//      suggestions without fine-tuning.
 //   3. NO writes for user-side messages (they originate from the buyer in
 //      Shopee — they get persisted only when the seller ACCEPTS a suggestion
 //      via the existing conversations/feedback flow). Skipping the
@@ -444,6 +507,9 @@ router.post(
 
     // Trust the client's conversation turns wholesale — we explicitly do NOT
     // load DB history here (see optimization #2 above).
+    const trainingMessages = buildSuggestionTrainingMessages(
+      await loadSuggestionTraining(user.id),
+    );
     const incoming: ChatMessage[] = body.messages.map((m) => ({
       role: m.role,
       content: m.content,
@@ -451,6 +517,7 @@ router.post(
 
     const assembled: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
+      ...trainingMessages,
       ...incoming,
     ];
 

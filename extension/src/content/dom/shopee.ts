@@ -27,6 +27,17 @@ export interface ScrapedProduct {
 export interface ScrapedOrder {
   /** Best-effort scrape of the right sidebar PEDIDO/PRODUTO tab content. */
   text: string;
+  status?: string;
+  orderId?: string;
+  item?: {
+    title?: string;
+    variant?: string;
+    sku?: string;
+    quantity?: number;
+    price?: string;
+  };
+  /** Short factual statements safe to feed directly into the model. */
+  facts?: string[];
 }
 
 export interface ChatSnapshot {
@@ -195,6 +206,69 @@ function isBareProductCardText(text: string): boolean {
   );
 }
 
+function normalizeWhitespace(value: string): string {
+  return (value || '').replace(/\s+/g, ' ').trim();
+}
+
+function extractOrderFacts(text: string): Omit<ScrapedOrder, 'text'> {
+  const compact = normalizeWhitespace(text);
+  const status = compact.match(/\b(Conclu[ií]do|N[aã]o Pago|Para Enviar|A Caminho|Completo|Cancelad[oa])\b/i)?.[1];
+  const orderId = compact.match(/\b([0-9A-Z]{10,})\b/)?.[1];
+  const sku = compact.match(/SKU\s*(?:principal)?\s*:?\s*([A-Z0-9-]+)/i)?.[1];
+  const quantityRaw = compact.match(/\bx\s*(\d+)\b/i)?.[1];
+  const quantity = quantityRaw ? Number.parseInt(quantityRaw, 10) : undefined;
+  const price = compact.match(/R\$\s*[\d.,]+/)?.[0];
+
+  // In Shopee's order row the variation usually sits between the title/price
+  // and "SKU principal". Keep this conservative to avoid turning sidebar
+  // labels into fake variants.
+  let variant: string | undefined;
+  const beforeSku = compact.match(/(.{0,90})\s+SKU\s*(?:principal)?\s*:/i)?.[1];
+  if (beforeSku) {
+    const cleaned = beforeSku
+      .replace(/^.*R\$\s*[\d.,]+\s*/i, '')
+      .replace(/\bx\s*\d+\s*$/i, '')
+      .trim();
+    if (
+      cleaned &&
+      cleaned.length <= 40 &&
+      !/^(PRODUTO|PEDIDO|TODOS|Pagamento|Informa[cç][oõ]es|Entrega|Per[ií]odo)$/i.test(cleaned)
+    ) {
+      variant = cleaned;
+    }
+  }
+
+  let title: string | undefined;
+  const titleMatch = compact.match(/(?:Visualizar Detalhes\s*)?(Kit|Vaso|Floreira|Produto)[^$]{8,160}?(?=R\$\s*[\d.,]+)/i);
+  if (titleMatch) {
+    title = normalizeWhitespace(titleMatch[0])
+      .replace(/^Visualizar Detalhes\s*/i, '')
+      .slice(0, 160);
+  }
+
+  const facts: string[] = [];
+  if (status) facts.push(`Status do pedido: ${status}.`);
+  if (orderId) facts.push(`ID do pedido visível: ${orderId}.`);
+  if (title) facts.push(`Produto comprado: ${title}.`);
+  if (variant) facts.push(`Variação/cor confirmada no pedido: ${variant}.`);
+  if (quantity) facts.push(`Quantidade comprada: ${quantity}.`);
+  if (sku) facts.push(`SKU visível: ${sku}.`);
+  if (price) facts.push(`Valor do item/pedido visível: ${price}.`);
+
+  return {
+    ...(status ? { status } : {}),
+    ...(orderId ? { orderId } : {}),
+    item: {
+      ...(title ? { title } : {}),
+      ...(variant ? { variant } : {}),
+      ...(sku ? { sku } : {}),
+      ...(quantity ? { quantity } : {}),
+      ...(price ? { price } : {}),
+    },
+    ...(facts.length ? { facts } : {}),
+  };
+}
+
 function detectRole(node: Element): ScrapedRole {
   const cy = node.getAttribute('data-cy') || '';
   if (cy === 'webchat-message-send') return 'seller';
@@ -320,7 +394,8 @@ export function scrapeOrderSidebar(): ScrapedOrder | null {
     const t = el.textContent || '';
     if (!/PRODUTO|PEDIDO|Recomendado|Interesse do comprador/i.test(t)) continue;
     if (t.length > 4000) continue;
-    return { text: t.replace(/\s+/g, ' ').trim().slice(0, 1500) };
+    const text = normalizeWhitespace(t).slice(0, 1500);
+    return { text, ...extractOrderFacts(text) };
   }
   return null;
 }

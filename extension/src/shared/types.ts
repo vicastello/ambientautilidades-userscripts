@@ -109,6 +109,19 @@ export interface FeedbackBody {
   finalText?: string | null;
 }
 
+export type SuggestionFeedbackReason =
+  | 'accepted'
+  | 'bad_response'
+  | 'ignored_order_context'
+  | 'asked_unnecessary_confirmation';
+
+export interface SuggestionFeedbackBody {
+  generatedText: string;
+  action: 'accepted' | 'rejected';
+  reason?: SuggestionFeedbackReason | null;
+  finalText?: string | null;
+}
+
 export interface Conversation {
   buyerId: string;
   messages: Message[];

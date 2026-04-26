@@ -19,6 +19,8 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Logo } from '@/popup/components/Logo';
+import { sendMessage } from '@/shared/messages';
+import type { SuggestionFeedbackReason } from '@/shared/types';
 import { panelStore } from '../state/panelStore';
 import * as shopee from '../dom/shopee';
 import type { ScrapedMessage } from '../dom/shopee';
@@ -162,6 +164,32 @@ function sendNow(text: string, triggerShopeeContact?: boolean): boolean {
 export function SuggestionDeck() {
   const state = useSyncExternalStore(panelStore.subscribe, panelStore.getState);
   const [collapsed, setCollapsed] = useState(false);
+  const [feedbackByStance, setFeedbackByStance] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    setFeedbackByStance({});
+  }, [state.buyerId, state.suggestionsKey]);
+
+  function markFeedback(
+    stance: string,
+    text: string,
+    action: 'accepted' | 'rejected',
+    reason: SuggestionFeedbackReason,
+  ): void {
+    if (!state.buyerId) return;
+    setFeedbackByStance((prev) => ({ ...prev, [stance]: reason }));
+    void sendMessage({
+      type: 'conversation:suggestionFeedback',
+      payload: {
+        buyerId: state.buyerId,
+        generatedText: text,
+        action,
+        reason,
+      },
+    }).catch(() => {
+      setFeedbackByStance((prev) => ({ ...prev, [stance]: 'error' }));
+    });
+  }
 
   // Strict per-conversation auto-trigger. The dedupe key includes the buyer
   // and the latest conversation signature, preventing duplicate charges on
@@ -370,7 +398,11 @@ export function SuggestionDeck() {
                         <button
                           type="button"
                           className="vi-iconbtn vi-iconbtn-secondary"
-                          onClick={() => insertIntoTextarea(sug.text)}
+                          onClick={() => {
+                            if (insertIntoTextarea(sug.text)) {
+                              markFeedback(sug.stance, sug.text, 'accepted', 'accepted');
+                            }
+                          }}
                           title="Inserir no campo de mensagem (você revisa antes de enviar)"
                           aria-label="Inserir no campo"
                         >
@@ -380,8 +412,10 @@ export function SuggestionDeck() {
                           type="button"
                           className="vi-iconbtn vi-iconbtn-primary"
                           onClick={() => {
-                            sendNow(sug.text, sug.triggerShopeeContact);
-                            setCollapsed(true);
+                            if (sendNow(sug.text, sug.triggerShopeeContact)) {
+                              markFeedback(sug.stance, sug.text, 'accepted', 'accepted');
+                              setCollapsed(true);
+                            }
                           }}
                           title={
                             sug.triggerShopeeContact
@@ -391,6 +425,49 @@ export function SuggestionDeck() {
                           aria-label="Enviar agora"
                         >
                           <Send size={14} />
+                        </button>
+                      </div>
+                      <div className="vi-feedback-actions" aria-label="Feedback da sugestão">
+                        <button
+                          type="button"
+                          className="vi-feedback-btn"
+                          data-active={feedbackByStance[sug.stance] === 'accepted' ? 'true' : 'false'}
+                          onClick={() => markFeedback(sug.stance, sug.text, 'accepted', 'accepted')}
+                          title="Marcar como boa para a Volt aprender este padrão"
+                        >
+                          ✓ Boa
+                        </button>
+                        <button
+                          type="button"
+                          className="vi-feedback-btn"
+                          data-active={feedbackByStance[sug.stance] === 'ignored_order_context' ? 'true' : 'false'}
+                          onClick={() =>
+                            markFeedback(
+                              sug.stance,
+                              sug.text,
+                              'rejected',
+                              'ignored_order_context',
+                            )
+                          }
+                          title="A sugestão ignorou dados visíveis do pedido"
+                        >
+                          Pedido
+                        </button>
+                        <button
+                          type="button"
+                          className="vi-feedback-btn"
+                          data-active={feedbackByStance[sug.stance] === 'asked_unnecessary_confirmation' ? 'true' : 'false'}
+                          onClick={() =>
+                            markFeedback(
+                              sug.stance,
+                              sug.text,
+                              'rejected',
+                              'asked_unnecessary_confirmation',
+                            )
+                          }
+                          title="A sugestão pediu confirmação de algo que já estava claro"
+                        >
+                          Confirmação
                         </button>
                       </div>
                     </>

@@ -206,6 +206,40 @@ if (/vou verificar disponibilidade|peça uma foto curta|peça apenas o detalhe m
   console.error('FAIL seller-draft prompt still contains generic product_usage verification stance');
 }
 
+const orderContextPrompt = buildBatchPromptMessages({
+  scraped: usageMessages,
+  product: {
+    img: '',
+    title: 'Kit 3 Floreiras com Prato Anti-Dengue 5,6L Jardineiras Vasos Plásticos Retangulares Diversas Cores',
+    desc: '',
+  },
+  order: {
+    text: 'PEDIDO Concluído Kit 3 Floreiras com Prato Anti-Dengue R$60,90 Marrom SKU principal:2356X-3 x1',
+    status: 'Concluído',
+    item: { variant: 'Marrom', quantity: 1, sku: '2356X-3', price: 'R$60,90' },
+    facts: [
+      'Status do pedido: Concluído.',
+      'Variação/cor confirmada no pedido: Marrom.',
+      'Quantidade comprada: 1.',
+    ],
+  },
+  intent: 'product_usage',
+  stances: getStancesForIntent('product_usage'),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+
+if (!orderContextPrompt.includes('a variação/cor comprada é "Marrom"')) {
+  failed += 1;
+  console.error('FAIL order prompt did not mark visible variant as confirmed');
+}
+if (!orderContextPrompt.includes('NÃO peça para o comprador confirmar essa cor')) {
+  failed += 1;
+  console.error('FAIL order prompt missing no-confirmation guardrail');
+}
+
 if (failed > 0) {
   process.exit(1);
 }

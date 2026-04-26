@@ -16,6 +16,7 @@ import type {
   Conversation,
   FeedbackAction,
   Preferences,
+  SuggestionFeedbackBody,
   TermsDoc,
   User,
 } from './types';
@@ -32,6 +33,10 @@ export type VoltRequest =
         action: FeedbackAction;
         finalText?: string | null;
       };
+    }
+  | {
+      type: 'conversation:suggestionFeedback';
+      payload: { buyerId: string } & SuggestionFeedbackBody;
     }
   | { type: 'auth:getUser' }
   | { type: 'auth:refresh' }
@@ -54,6 +59,7 @@ export type VoltResponseFor<R extends VoltRequest> =
   R extends { type: 'chat:suggest' } ? ChatResponse :
   R extends { type: 'conversation:get' } ? Conversation :
   R extends { type: 'conversation:feedback' } ? { ok: true } :
+  R extends { type: 'conversation:suggestionFeedback' } ? { ok: true } :
   R extends { type: 'auth:getUser' } ? { user: User | null; authenticated: boolean } :
   R extends { type: 'auth:refresh' } ? { user: User | null } :
   R extends { type: 'auth:logout' } ? { ok: true } :

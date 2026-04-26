@@ -42,6 +42,13 @@ const feedbackSchema = z.object({
   finalText: z.string().optional().nullable(),
 });
 
+const suggestionFeedbackSchema = z.object({
+  generatedText: z.string().min(1, 'generatedText obrigatório.').max(4000),
+  action: z.enum(['accepted', 'rejected']),
+  reason: z.string().max(80).optional().nullable(),
+  finalText: z.string().max(4000).optional().nullable(),
+});
+
 router.post(
   '/:buyerId/feedback',
   requireAuth,
@@ -77,6 +84,32 @@ router.post(
       .update(messages)
       .set({ feedbackAction: body.action, wasEdited, finalText })
       .where(eq(messages.id, row.id));
+
+    res.json({ ok: true });
+  },
+);
+
+router.post(
+  '/:buyerId/suggestion-feedback',
+  requireAuth,
+  validateBody(suggestionFeedbackSchema),
+  async (req: AuthedRequest, res: Response) => {
+    const body = req.body as z.infer<typeof suggestionFeedbackSchema>;
+    const buyerId = req.params.buyerId;
+    const reason = body.reason?.trim();
+
+    await db.insert(messages).values({
+      userId: req.user!.id,
+      buyerId,
+      role: 'assistant',
+      content: body.generatedText,
+      model: reason
+        ? `volt-suggestion-feedback:${reason.slice(0, 64)}`
+        : 'volt-suggestion-feedback',
+      wasEdited: Boolean(body.finalText && body.finalText !== body.generatedText),
+      finalText: body.finalText ?? null,
+      feedbackAction: body.action,
+    });
 
     res.json({ ok: true });
   },

@@ -147,6 +147,12 @@ async function handle<R extends VoltRequest>(req: R): Promise<VoltResponseFor<R>
       return { ok: true } as VoltResponseFor<R>;
     }
 
+    case 'conversation:suggestionFeedback': {
+      const { buyerId, ...body } = req.payload;
+      await api.postSuggestionFeedback(buyerId, body);
+      return { ok: true } as VoltResponseFor<R>;
+    }
+
     case 'banner:get': {
       const banner = await api.getBanner();
       return banner as VoltResponseFor<R>;

@@ -440,6 +440,39 @@
   margin-top: 0;
 }
 
+.vi-feedback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.vi-feedback-btn {
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: rgba(255, 255, 255, 0.55);
+  color: var(--vi-seller-bubble-muted);
+  border-radius: var(--vi-radius-pill);
+  padding: 2px 7px;
+  font-size: 10px;
+  line-height: 1.5;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.vi-feedback-btn:hover {
+  border-color: var(--vi-orange);
+  color: var(--vi-orange);
+  background: var(--vi-orange-soft);
+}
+
+.vi-feedback-btn[data-active='true'] {
+  border-color: rgba(12, 148, 120, 0.36);
+  background: rgba(12, 148, 120, 0.12);
+  color: #047967;
+}
+
 .vi-iconbtn {
   display: inline-flex;
   align-items: center;

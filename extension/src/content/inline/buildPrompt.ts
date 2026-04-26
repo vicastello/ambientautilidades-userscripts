@@ -734,6 +734,19 @@ export function buildPromptMessages({
   if (order?.text) {
     factual.push(`Sidebar: ${order.text.slice(0, MAX_SIDEBAR)}`);
   }
+  if (order?.facts?.length) {
+    factual.push(`Fatos confirmados do pedido: ${order.facts.join(' ')}`);
+  }
+  if (order?.item?.variant) {
+    behaviour.push(
+      `DADO CONFIRMADO DO PEDIDO: a variação/cor comprada é "${order.item.variant}". NÃO peça para o comprador confirmar essa cor/variação novamente.`,
+    );
+  }
+  if (order?.item?.quantity) {
+    behaviour.push(
+      `DADO CONFIRMADO DO PEDIDO: quantidade comprada ${order.item.quantity}. NÃO peça para confirmar quantidade se a dúvida não exigir.`,
+    );
+  }
 
   if (behaviour.length > 0 || factual.length > 0) {
     out.push({

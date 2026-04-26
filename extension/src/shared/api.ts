@@ -30,6 +30,7 @@ import type {
   PortalSession,
   Preferences,
   RefreshResponse,
+  SuggestionFeedbackBody,
   TermsDoc,
   User,
 } from './types';
@@ -402,6 +403,13 @@ export const api = {
     return request<{ ok: true }>(
       `/conversations/${encodeURIComponent(buyerId)}/feedback`,
       { method: 'POST', body }
+    );
+  },
+
+  postSuggestionFeedback(buyerId: string, body: SuggestionFeedbackBody) {
+    return request<{ ok: true }>(
+      `/conversations/${encodeURIComponent(buyerId)}/suggestion-feedback`,
+      { method: 'POST', body },
     );
   },
 
