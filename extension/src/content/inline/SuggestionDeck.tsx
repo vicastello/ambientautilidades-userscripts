@@ -17,7 +17,7 @@
  *   - Respeita gênero do atendente (masculino/feminino/neutro) das settings
  */
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore, type SyntheticEvent } from 'react';
 import { Logo } from '@/popup/components/Logo';
 import { sendMessage } from '@/shared/messages';
 import type { SuggestionFeedbackReason, SuggestionTrainingContext } from '@/shared/types';
@@ -211,6 +211,12 @@ function sendNow(text: string, triggerShopeeContact?: boolean): boolean {
     }
   }, 60);
   return true;
+}
+
+function stopShopeeKeyboardCapture(
+  event: SyntheticEvent<HTMLElement>,
+): void {
+  event.stopPropagation();
 }
 
 export function SuggestionDeck() {
@@ -553,14 +559,24 @@ export function SuggestionDeck() {
                       {improvementOpen[sug.stance] && (
                         <form
                           className="vi-feedback-input-row"
+                          onClick={stopShopeeKeyboardCapture}
+                          onKeyDown={stopShopeeKeyboardCapture}
+                          onKeyUp={stopShopeeKeyboardCapture}
+                          onInput={stopShopeeKeyboardCapture}
                           onSubmit={(e) => {
                             e.preventDefault();
+                            e.stopPropagation();
                             submitImprovement(sug.stance, sug.text);
                           }}
                         >
                           <input
                             className="vi-feedback-input"
                             value={improvementText[sug.stance] ?? ''}
+                            onClick={stopShopeeKeyboardCapture}
+                            onFocus={stopShopeeKeyboardCapture}
+                            onKeyDown={stopShopeeKeyboardCapture}
+                            onKeyUp={stopShopeeKeyboardCapture}
+                            onInput={stopShopeeKeyboardCapture}
                             onChange={(e) =>
                               setImprovementText((prev) => ({
                                 ...prev,

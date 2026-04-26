@@ -300,16 +300,20 @@ function syncVirtualDeckPlacement(
 ): void {
   try {
     const previousReserve = Number(host.dataset.voltVirtualReserve ?? '0') || 0;
-    const baseFromInner = Math.max(
-      0,
-      numericStylePx(inner.style.height) - previousReserve,
-    );
-    const base = Math.max(baseFromInner, virtualRowsEnd(inner, host));
+    const previousBase = Number(host.dataset.voltVirtualBase ?? '0') || 0;
+    const rowsEnd = virtualRowsEnd(inner, host);
+    const base =
+      previousBase > 0
+        ? Math.max(previousBase, rowsEnd)
+        : Math.max(numericStylePx(inner.style.height), rowsEnd);
     const wasNearBottom =
       virtualList.scrollHeight -
         virtualList.scrollTop -
         virtualList.clientHeight <
       48;
+    const activeInsideDeck =
+      !!host.shadowRoot?.activeElement &&
+      host.shadowRoot.activeElement instanceof HTMLElement;
 
     host.style.position = 'absolute';
     host.style.left = '0px';
@@ -324,12 +328,17 @@ function syncVirtualDeckPlacement(
     const reserve = hostHeight > 0 ? hostHeight + 12 : 0;
     const nextHeight = Math.ceil(base + reserve);
 
+    host.dataset.voltVirtualBase = String(Math.ceil(base));
     host.dataset.voltVirtualReserve = String(reserve);
     inner.style.height = `${nextHeight}px`;
     inner.style.maxHeight = `${nextHeight}px`;
 
     const revealNewDeck = previousReserve === 0 && reserve > 0;
-    if ((wasNearBottom || revealNewDeck) && virtualList.clientHeight > 0) {
+    if (
+      !activeInsideDeck &&
+      (wasNearBottom || revealNewDeck) &&
+      virtualList.clientHeight > 0
+    ) {
       const targetScrollTop =
         reserve > virtualList.clientHeight
           ? base
