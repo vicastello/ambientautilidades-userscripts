@@ -12,22 +12,34 @@ export interface ProviderUsage {
   prompt_tokens: number;
   completion_tokens: number;
   total_tokens: number;
+  completion_tokens_details?: {
+    reasoning_tokens?: number;
+  };
 }
 
 export interface ProviderResponse {
   content: string;
   model: string;
   usage: ProviderUsage;
+  finishReason?: string | null;
 }
+
+export type ReasoningEffort =
+  | 'none'
+  | 'minimal'
+  | 'low'
+  | 'medium'
+  | 'high'
+  | 'xhigh';
 
 export interface CallOpenAIParams {
   apiKey: string;
   model?: string;
   messages: ChatMessage[];
   /**
-   * Cap output tokens. For batch-of-3 suggestions ~600 tokens is plenty
-   * (~80 words * 3 stances * 2.5 tok/word). Letting the model run unbounded
-   * adds 1-2s of useless tail latency.
+   * Cap output tokens. For GPT-5 models this includes invisible reasoning
+   * tokens, so latency-sensitive calls should pair this with low reasoning
+   * effort.
    */
   maxOutputTokens?: number;
   /**
@@ -42,10 +54,21 @@ export interface CallOpenAIParams {
    * branching).
    */
   temperature?: number;
+  /**
+   * GPT-5/o-series spend part of max_completion_tokens on invisible
+   * reasoning. Use minimal/low on latency-sensitive JSON tasks so the model
+   * leaves room for visible output.
+   */
+  reasoningEffort?: ReasoningEffort;
+  signal?: AbortSignal;
 }
 
 const DEFAULT_MODEL = 'gpt-5-nano';
 const ENDPOINT = 'https://api.openai.com/v1/chat/completions';
+
+function supportsReasoningEffort(model: string): boolean {
+  return /^(gpt-5|o\d|o-)/i.test(model);
+}
 
 export async function callOpenAI(params: CallOpenAIParams): Promise<ProviderResponse> {
   const model = params.model ?? DEFAULT_MODEL;
@@ -71,6 +94,9 @@ export async function callOpenAI(params: CallOpenAIParams): Promise<ProviderResp
   if (typeof params.temperature === 'number') {
     requestBody.temperature = params.temperature;
   }
+  if (params.reasoningEffort && supportsReasoningEffort(model)) {
+    requestBody.reasoning_effort = params.reasoningEffort;
+  }
 
   const res = await fetch(ENDPOINT, {
     method: 'POST',
@@ -79,6 +105,7 @@ export async function callOpenAI(params: CallOpenAIParams): Promise<ProviderResp
       Authorization: `Bearer ${params.apiKey}`,
     },
     body: JSON.stringify(requestBody),
+    signal: params.signal,
   });
 
   if (!res.ok) {
@@ -98,8 +125,15 @@ export async function callOpenAI(params: CallOpenAIParams): Promise<ProviderResp
 
   const responseBody = (await res.json()) as {
     model?: string;
-    choices?: Array<{ message?: { content?: string } }>;
-    usage?: Partial<ProviderUsage>;
+    choices?: Array<{
+      finish_reason?: string | null;
+      message?: { content?: string };
+    }>;
+    usage?: Partial<ProviderUsage> & {
+      completion_tokens_details?: {
+        reasoning_tokens?: number;
+      };
+    };
   };
 
   const content = responseBody.choices?.[0]?.message?.content ?? '';
@@ -107,12 +141,14 @@ export async function callOpenAI(params: CallOpenAIParams): Promise<ProviderResp
     prompt_tokens: responseBody.usage?.prompt_tokens ?? 0,
     completion_tokens: responseBody.usage?.completion_tokens ?? 0,
     total_tokens: responseBody.usage?.total_tokens ?? 0,
+    completion_tokens_details: responseBody.usage?.completion_tokens_details,
   };
 
   return {
     content,
     model: responseBody.model ?? model,
     usage,
+    finishReason: responseBody.choices?.[0]?.finish_reason ?? null,
   };
 }
 

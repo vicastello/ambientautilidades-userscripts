@@ -78,6 +78,8 @@ export interface VoltOkEnvelope<T> {
 
 export type VoltEnvelope<T> = VoltOkEnvelope<T> | VoltErrorEnvelope;
 
+const MESSAGE_TIMEOUT_MS = 30_000;
+
 /**
  * Send a typed message to the service worker and await the response.
  * Throws if the background replied with an error envelope.
@@ -85,9 +87,21 @@ export type VoltEnvelope<T> = VoltOkEnvelope<T> | VoltErrorEnvelope;
 export async function sendMessage<R extends VoltRequest>(
   req: R
 ): Promise<VoltResponseFor<R>> {
-  const envelope = (await chrome.runtime.sendMessage(req)) as
-    | VoltEnvelope<VoltResponseFor<R>>
-    | undefined;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  const timeout = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => {
+      const err = new Error('Tempo limite ao falar com a Volt. Tente gerar novamente.');
+      (err as Error & { code?: string }).code = 'timeout';
+      reject(err);
+    }, MESSAGE_TIMEOUT_MS);
+  });
+
+  const envelope = (await Promise.race([
+    chrome.runtime.sendMessage(req),
+    timeout,
+  ]).finally(() => {
+    if (timeoutId) clearTimeout(timeoutId);
+  })) as VoltEnvelope<VoltResponseFor<R>> | undefined;
 
   if (!envelope) {
     throw new Error('Background não respondeu.');

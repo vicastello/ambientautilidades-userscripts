@@ -139,6 +139,9 @@ async function callProvider(
 }
 
 const LOW_CREDITS_RATIO = 0.1;
+const SUGGEST_PROVIDER_TIMEOUT_MS = 25_000;
+const SUGGEST_MAX_OUTPUT_TOKENS = 1_600;
+const SUGGEST_RETRY_MAX_OUTPUT_TOKENS = 2_400;
 
 router.post(
   '/completions',
@@ -346,9 +349,9 @@ router.post(
 //   4. Credits debit + assistant-row insert run AFTER the response is
 //      flushed (fire-and-forget). Client sees a response as soon as OpenAI
 //      finishes generating; bookkeeping happens in the next tick.
-//   5. OpenAI call uses `response_format: json_object` + `max_completion_tokens`
-//      so the model commits to JSON immediately and stops at ~600 tokens
-//      instead of running the default tail.
+//   5. OpenAI call uses `response_format: json_object`, low reasoning effort,
+//      and a bounded `max_completion_tokens` budget so GPT-5 leaves room for
+//      visible JSON instead of spending the whole cap on reasoning.
 //
 // Net target: ~1.0-1.8s end-to-end on warm serverless (down from 3-5s).
 router.post(
@@ -451,13 +454,38 @@ router.post(
       // Fast-path provider call: cap output tokens, force JSON mode for OpenAI
       // (the buildBatchPromptMessages prompt already asks for JSON anyway).
       if (providerId === 'openai') {
+        const signal =
+          typeof AbortSignal.timeout === 'function'
+            ? AbortSignal.timeout(SUGGEST_PROVIDER_TIMEOUT_MS)
+            : undefined;
         providerRes = await callOpenAI({
           apiKey,
           model,
           messages: assembled,
-          maxOutputTokens: 700,
+          maxOutputTokens: SUGGEST_MAX_OUTPUT_TOKENS,
           jsonMode: true,
+          reasoningEffort: 'minimal',
+          signal,
         });
+        if (!providerRes.content.trim()) {
+          logger.warn(
+            {
+              model: providerRes.model,
+              finishReason: providerRes.finishReason,
+              usage: providerRes.usage,
+            },
+            'suggest: OpenAI returned empty content; retrying with larger output budget',
+          );
+          providerRes = await callOpenAI({
+            apiKey,
+            model,
+            messages: assembled,
+            maxOutputTokens: SUGGEST_RETRY_MAX_OUTPUT_TOKENS,
+            jsonMode: true,
+            reasoningEffort: 'minimal',
+            signal,
+          });
+        }
       } else {
         providerRes = await callAnthropic({ apiKey, model, messages: assembled });
       }
@@ -467,6 +495,22 @@ router.post(
       res.status(status && status >= 400 && status < 600 ? status : 400).json({
         error: 'provider_error',
         detail: message,
+      });
+      return;
+    }
+
+    if (!providerRes.content.trim()) {
+      logger.error(
+        {
+          model: providerRes.model,
+          finishReason: providerRes.finishReason,
+          usage: providerRes.usage,
+        },
+        'suggest: provider returned empty content after retry',
+      );
+      res.status(502).json({
+        error: 'provider_empty_response',
+        detail: 'A IA retornou uma resposta vazia. Tente gerar novamente.',
       });
       return;
     }

@@ -74,6 +74,15 @@ export class NetworkError extends Error {
   }
 }
 
+function networkErrorFrom(err: unknown): NetworkError {
+  if (err instanceof DOMException && err.name === 'AbortError') {
+    return new NetworkError('Tempo limite ao contactar a Volt. Tente gerar novamente.');
+  }
+  return new NetworkError(
+    err instanceof Error ? err.message : 'Falha de rede desconhecida.',
+  );
+}
+
 async function resolveBaseUrl(): Promise<string> {
   // Storage override wins (set via options page later)
   try {
@@ -98,6 +107,21 @@ interface RequestOpts {
   body?: unknown;
   auth?: boolean; // default true
   signal?: AbortSignal;
+}
+
+const CHAT_SUGGEST_TIMEOUT_MS = 25_000;
+
+async function withAbortTimeout<T>(
+  ms: number,
+  fn: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fn(controller.signal);
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 /**
@@ -169,9 +193,7 @@ async function request<T>(path: string, opts: RequestOpts = {}): Promise<T> {
   try {
     res = await rawRequest(base, path, method, opts.body, initialToken, opts.signal);
   } catch (err) {
-    throw new NetworkError(
-      err instanceof Error ? err.message : 'Falha de rede desconhecida.'
-    );
+    throw networkErrorFrom(err);
   }
 
   // Try refresh-once on 401 for authenticated requests.
@@ -187,9 +209,7 @@ async function request<T>(path: string, opts: RequestOpts = {}): Promise<T> {
       try {
         res = await rawRequest(base, path, method, opts.body, newToken, opts.signal);
       } catch (err) {
-        throw new NetworkError(
-          err instanceof Error ? err.message : 'Falha de rede desconhecida.'
-        );
+        throw networkErrorFrom(err);
       }
     } else {
       // Refresh failed — clear and force login.
@@ -342,18 +362,21 @@ export const api = {
   /**
    * Fast batch-suggestions endpoint. Same request shape as chatComplete but
    * the backend skips DB history loads, defers credit debit, and forces
-   * OpenAI into JSON mode + capped output tokens. ~1-1.5s warm vs ~3-5s for
-   * chatComplete.
+   * OpenAI into JSON mode + bounded low-reasoning output. ~1-2s warm vs
+   * ~3-5s for chatComplete.
    *
    * Falls back to /chat/completions on 404 so the extension still works
    * against older backend deploys.
    */
   async chatSuggest(req: ChatRequest): Promise<ChatResponse> {
     try {
-      return await request<ChatResponse>('/chat/suggest', {
-        method: 'POST',
-        body: req,
-      });
+      return await withAbortTimeout(CHAT_SUGGEST_TIMEOUT_MS, (signal) =>
+        request<ChatResponse>('/chat/suggest', {
+          method: 'POST',
+          body: req,
+          signal,
+        }),
+      );
     } catch (err) {
       // Backend doesn't have the new endpoint yet — fall back transparently.
       if (err instanceof ApiError && err.status === 404) {

@@ -231,6 +231,12 @@ export function SuggestionDeck() {
   }
 
   const hasSuggestions = state.suggestions.length > 0;
+  const hasRealSuggestions = state.suggestions.some((sug) =>
+    Boolean(sug.text.trim()),
+  );
+  const visibleSuggestions = state.suggestions.filter(
+    (sug) => sug.text.trim().length > 0,
+  );
   const shouldRenderDeck =
     hasSuggestions ||
     state.suggestionsLoading ||
@@ -243,48 +249,57 @@ export function SuggestionDeck() {
     <div className="vi-deck-inline" data-collapsed={collapsed ? 'true' : 'false'}>
       {/* Floating control toolbar (top-right corner) — discreet, doesn't
           break the visual conversation flow. */}
-      <div className="vi-deck-floating-controls" aria-label="Volt — controles">
-        {!collapsed && hasSuggestions && (
+      {(hasRealSuggestions ||
+        !!state.suggestionsError ||
+        state.suggestionsErrorCode === 'insufficient_credits') && (
+        <div
+          className="vi-deck-floating-controls"
+          aria-label="Volt — controles"
+        >
+          {!collapsed && hasRealSuggestions && (
+            <button
+              type="button"
+              className="vi-deck-iconbtn"
+              onClick={() => {
+                if (state.buyerId) {
+                  rememberAutoTriggerKey(
+                    getAutoTriggerKey(state.buyerId, state.scraped),
+                  );
+                }
+                void generateSuggestions({ force: true });
+              }}
+              disabled={state.suggestionsLoading}
+              title="Regenerar (3 créditos)"
+              aria-label="Regenerar sugestões"
+            >
+              {state.suggestionsLoading ? (
+                <span className="vi-spinner" />
+              ) : (
+                <RefreshCw size={12} />
+              )}
+            </button>
+          )}
           <button
             type="button"
             className="vi-deck-iconbtn"
-            onClick={() => {
-              if (state.buyerId) {
-                rememberAutoTriggerKey(getAutoTriggerKey(state.buyerId, state.scraped));
-              }
-              void generateSuggestions({ force: true });
-            }}
-            disabled={state.suggestionsLoading}
-            title="Regenerar (3 créditos)"
-            aria-label="Regenerar sugestões"
+            onClick={() => setCollapsed((c) => !c)}
+            title={
+              collapsed
+                ? 'Mostrar sugestões da Volt'
+                : 'Esconder sugestões da Volt'
+            }
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Mostrar Volt' : 'Esconder Volt'}
           >
-            {state.suggestionsLoading ? (
-              <span className="vi-spinner" />
-            ) : (
-              <RefreshCw size={12} />
-            )}
+            <Logo
+              variant="mark"
+              size={11}
+              markColor="currentColor"
+              title="Volt"
+            />
           </button>
-        )}
-        <button
-          type="button"
-          className="vi-deck-iconbtn"
-          onClick={() => setCollapsed((c) => !c)}
-          title={
-            collapsed
-              ? 'Mostrar sugestões da Volt'
-              : 'Esconder sugestões da Volt'
-          }
-          aria-expanded={!collapsed}
-          aria-label={collapsed ? 'Mostrar Volt' : 'Esconder Volt'}
-        >
-          <Logo
-            variant="mark"
-            size={11}
-            markColor="currentColor"
-            title="Volt"
-          />
-        </button>
-      </div>
+        </div>
+      )}
 
       {!collapsed && state.suggestionsErrorCode === 'insufficient_credits' && (
         <NoCreditsCard />
@@ -298,10 +313,8 @@ export function SuggestionDeck() {
 
       {!collapsed && state.suggestionsErrorCode !== 'insufficient_credits' && (
         <div className="vi-deck-inline-bubbles">
-          {(state.suggestions.length > 0
-            ? state.suggestions
-            : state.suggestionsLoading
-              ? getStancesForIntent(
+          {(state.suggestionsLoading
+            ? getStancesForIntent(
                 classifyIntent(state.scraped, !!state.product),
               ).map((st) => ({
                 stance: st.value,
@@ -312,9 +325,9 @@ export function SuggestionDeck() {
                 creditsRemaining: 0,
                 triggerShopeeContact: false,
               }))
-              : []
+            : visibleSuggestions
           ).map((sug) => {
-            const isLoading = !sug.text;
+            const isLoading = state.suggestionsLoading && !sug.text;
             return (
               <div
                 key={sug.stance}

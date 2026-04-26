@@ -50,6 +50,15 @@ const suggestCache = new Map<string, CachedSuggestions>();
 let suggestionRequestSeq = 0;
 const activeRequestBySignature = new Map<string, number>();
 
+function logSuggest(event: string, details?: Record<string, unknown>): void {
+  try {
+    // Avoid logging buyer ids or message text; timing/status is enough for diagnostics.
+    console.info('[Volt] suggest', event, details ?? {});
+  } catch {
+    /* swallow */
+  }
+}
+
 function cacheKey(
   buyerId: string,
   convKey: string,
@@ -84,6 +93,7 @@ function writeCache(key: string, data: Suggestion[]): void {
 export async function generateSuggestions(opts: GenerateOptions = {}): Promise<void> {
   const s = panelStore.getState();
   if (!s.buyerId) return;
+  const startedAt = Date.now();
 
   const targetBuyerId = s.buyerId;
   const key = conversationKey(s.scraped);
@@ -168,6 +178,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
     const cached = readCache(ck);
     if (cached) {
       if (!isCurrentConversation()) return;
+      logSuggest('cache_hit', { count: cached.length });
       panelStore.patch({
         suggestions: cached,
         suggestionsLoading: false,
@@ -183,6 +194,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
 
   const requestId = ++suggestionRequestSeq;
   activeRequestBySignature.set(targetSignature, requestId);
+  logSuggest('start', { requestId, force: Boolean(opts.force), intent });
 
   // Pre-allocate placeholder slots so the deck can render skeleton bubbles
   // with the correct labels for the detected intent — and fill them as
@@ -259,11 +271,21 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
         creditsRemaining: res.creditsRemaining,
         triggerShopeeContact: SHOPEE_TRIGGER_STANCES.has(stMeta.value),
       };
-    });
+    }).filter((sug) => sug.text.trim().length > 0);
+
+    if (final.length === 0) {
+      throw new Error('A Volt recebeu uma resposta vazia da IA. Tente gerar novamente.');
+    }
 
     panelStore.patch({
       suggestions: final,
       suggestionsLoading: false,
+    });
+    logSuggest('success', {
+      requestId,
+      count: final.length,
+      latencyMs: Date.now() - startedAt,
+      backendLatencyMs: (res as ChatResponse & { latencyMs?: number }).latencyMs,
     });
 
     // Cache the final triplet so re-opens / tab switches render instantly
@@ -279,7 +301,9 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
     if (!isCurrentConversation(requestId)) return;
     const message = err instanceof Error ? err.message : 'Falha ao gerar sugestões.';
     const code = (err as Error & { code?: string })?.code ?? null;
+    logSuggest('error', { requestId, code, latencyMs: Date.now() - startedAt, message });
     panelStore.patch({
+      suggestions: [],
       suggestionsLoading: false,
       suggestionsError: message,
       suggestionsErrorCode: code,
