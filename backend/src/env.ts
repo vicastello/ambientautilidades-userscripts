@@ -35,6 +35,7 @@ const envSchema = z.object({
 
   RESEND_API_KEY: z.string().optional().default(''),
   RESEND_FROM: z.string().optional().default('Volt <no-reply@voltbr.com>'),
+  ADMIN_FEEDBACK_EMAILS: z.string().optional().default(''),
 
   APP_URL: z.string().url().default('http://localhost:5173'),
   CORS_ORIGIN: z

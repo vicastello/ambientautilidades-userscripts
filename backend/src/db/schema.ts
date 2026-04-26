@@ -77,6 +77,40 @@ export const messages = pgTable(
 );
 
 // ---------------------------------------------------------------------------
+// ai_feedback_reviews — admin triage queue for suggestion improvements
+// ---------------------------------------------------------------------------
+export const aiFeedbackReviews = pgTable(
+  'ai_feedback_reviews',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    sourceMessageId: uuid('source_message_id').references(() => messages.id, {
+      onDelete: 'set null',
+    }),
+    source: text('source').notNull().default('extension_improvement_pill'),
+    rawNote: text('raw_note').notNull(),
+    sanitizedNote: text('sanitized_note').notNull(),
+    generatedText: text('generated_text').notNull(),
+    sanitizedGeneratedText: text('sanitized_generated_text').notNull(),
+    reason: text('reason'),
+    classification: text('classification').notNull(), // store_only | global_candidate | unclear
+    status: text('status').notNull().default('pending'), // pending | store_only | promoted | rejected | implemented
+    contextJson: jsonb('context_json'),
+    adminNotes: text('admin_notes'),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true, mode: 'date' }),
+    promotedAt: timestamp('promoted_at', { withTimezone: true, mode: 'date' }),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    statusCreatedIdx: index('ai_feedback_reviews_status_created_idx').on(t.status, t.createdAt),
+    classificationIdx: index('ai_feedback_reviews_classification_idx').on(t.classification),
+    userCreatedIdx: index('ai_feedback_reviews_user_created_idx').on(t.userId, t.createdAt),
+  }),
+);
+
+// ---------------------------------------------------------------------------
 // banners
 // ---------------------------------------------------------------------------
 export const banners = pgTable('banners', {
@@ -281,6 +315,8 @@ export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 export type Message = typeof messages.$inferSelect;
 export type NewMessage = typeof messages.$inferInsert;
+export type AiFeedbackReview = typeof aiFeedbackReviews.$inferSelect;
+export type NewAiFeedbackReview = typeof aiFeedbackReviews.$inferInsert;
 export type Banner = typeof banners.$inferSelect;
 export type Subscription = typeof subscriptions.$inferSelect;
 export type NewSubscription = typeof subscriptions.$inferInsert;

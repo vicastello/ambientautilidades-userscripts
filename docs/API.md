@@ -176,6 +176,68 @@ Registra ação do vendedor sobre uma resposta gerada.
 
 Respostas com `action: accepted|edited` viram "exemplos preferidos" usados como few-shot nas próximas gerações daquele buyer.
 
+### `POST /conversations/:buyerId/suggestion-feedback`
+
+Registra feedback sobre uma sugestão inline da extensão. Quando `reason` é
+`custom_improvement`, o texto de `finalText` é tratado como orientação escrita
+pelo vendedor no botão "Melhorar": continua salvo no histórico da loja e também
+entra numa fila administrativa sanitizada para revisão.
+
+```json
+// request
+{
+  "generatedText": "resposta sugerida pela Volt",
+  "action": "accepted" | "rejected",
+  "reason": "accepted" | "ignored_order_context" | "asked_unnecessary_confirmation" | "custom_improvement",
+  "finalText": "não peça para confirmar a cor quando a aba Pedido já mostra a variação",
+  "context": {
+    "version": 1,
+    "source": "shopee_seller_extension",
+    "messages": [{ "role": "user", "content": "..." }]
+  }
+}
+
+// 200
+{ "ok": true }
+```
+
+### `GET /admin/feedback-reviews`
+
+Fila administrativa para revisar melhorias enviadas pelo botão "Melhorar".
+Protegida por `X-Volt-Service-Token`; retorna somente campos sanitizados para
+evitar vazamento acidental de dados sensíveis do comprador.
+
+Query params opcionais: `status`, `classification`, `limit`.
+
+```json
+{
+  "reviews": [
+    {
+      "id": "uuid",
+      "userEmail": "loja@example.com",
+      "storeName": "Loja",
+      "sanitizedNote": "não peça confirmação de dado já visível",
+      "sanitizedGeneratedText": "texto sugerido",
+      "classification": "store_only" | "global_candidate" | "unclear",
+      "status": "pending" | "store_only" | "promoted" | "rejected" | "implemented",
+      "createdAt": "iso"
+    }
+  ]
+}
+```
+
+### `PATCH /admin/feedback-reviews/:id`
+
+Atualiza o status da revisão administrativa.
+
+```json
+// request
+{ "status": "promoted", "adminNotes": "Virou regra global: não pedir dado visível no pedido." }
+
+// 200
+{ "review": { "id": "uuid", "status": "promoted", "reviewedAt": "iso", "promotedAt": "iso" } }
+```
+
 ## Banner / Ads
 
 ### `GET /banner/current`

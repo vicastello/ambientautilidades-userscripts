@@ -5,6 +5,8 @@ import { db } from '../db/client.js';
 import { messages } from '../db/schema.js';
 import { requireAuth, type AuthedRequest } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
+import { createSuggestionFeedbackReview } from '../lib/feedbackReview.js';
+import { logger } from '../lib/logger.js';
 
 const router = Router();
 
@@ -143,19 +145,40 @@ router.post(
     const buyerId = req.params.buyerId;
     const reason = body.reason?.trim();
 
-    await db.insert(messages).values({
-      userId: req.user!.id,
-      buyerId,
-      role: 'assistant',
-      content: body.generatedText,
-      model: reason
-        ? `volt-suggestion-feedback:${reason.slice(0, 64)}`
-        : 'volt-suggestion-feedback',
-      wasEdited: Boolean(body.finalText && body.finalText !== body.generatedText),
-      finalText: body.finalText ?? null,
-      feedbackAction: body.action,
-      metadataJson: body.context ? { suggestionContext: body.context } : null,
-    });
+    const [inserted] = await db
+      .insert(messages)
+      .values({
+        userId: req.user!.id,
+        buyerId,
+        role: 'assistant',
+        content: body.generatedText,
+        model: reason
+          ? `volt-suggestion-feedback:${reason.slice(0, 64)}`
+          : 'volt-suggestion-feedback',
+        wasEdited: Boolean(body.finalText && body.finalText !== body.generatedText),
+        finalText: body.finalText ?? null,
+        feedbackAction: body.action,
+        metadataJson: body.context ? { suggestionContext: body.context } : null,
+      })
+      .returning({ id: messages.id });
+
+    if (reason === 'custom_improvement' && body.finalText?.trim()) {
+      try {
+        await createSuggestionFeedbackReview({
+          userId: req.user!.id,
+          sourceMessageId: inserted?.id ?? null,
+          generatedText: body.generatedText,
+          note: body.finalText,
+          reason,
+          context: body.context ?? null,
+        });
+      } catch (err) {
+        logger.warn(
+          { err, userId: req.user!.id, buyerId, messageId: inserted?.id },
+          'suggestion feedback review capture failed',
+        );
+      }
+    }
 
     res.json({ ok: true });
   },

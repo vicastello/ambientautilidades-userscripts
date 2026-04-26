@@ -29,6 +29,7 @@ import { plansRouter } from './routes/plans.js';
 import { legalRouter } from './routes/legal.js';
 import { billingRouter } from './routes/billing.js';
 import { oauthRouter } from './routes/oauth.js';
+import { adminRouter } from './routes/admin.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
 import { globalLimiter } from './middleware/rateLimit.js';
 
@@ -147,6 +148,7 @@ export function createApp(): Express {
   app.use('/plans', plansRouter);
   app.use('/legal', legalRouter);
   app.use('/billing', billingRouter);
+  app.use('/admin', adminRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

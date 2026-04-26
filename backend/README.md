@@ -72,6 +72,7 @@ See [`.env.example`](./.env.example) for the full list.
 | `STRIPE_WEBHOOK_SECRET` | yes | `whsec_...` from the Stripe webhook endpoint |
 | `STRIPE_PRICE_STARTER` / `_PRO` / `_SCALE` | recommended | Resolved via lookup keys if missing |
 | `RESEND_API_KEY` | yes | Empty in dev = log-only |
+| `ADMIN_FEEDBACK_EMAILS` | no | Comma-separated admin recipients for global-candidate suggestions from the extension's "Melhorar" flow |
 | `APP_URL` | yes | Used for email links and Stripe redirect URLs |
 | `CORS_ORIGIN` | yes | Comma-separated; supports `chrome-extension://*` glob |
 | `SKIP_MIGRATE` | no | Set to `true` for emergency rollback (skips `migrate` in `start`) |
@@ -137,6 +138,10 @@ CI workflow: `.github/workflows/backend.yml`.
 - **Email idempotency.** `email_log` records every send; the same
   template+recipient is suppressed within a 24h window unless `skipDedupe` is
   set (used for password resets).
+- **AI improvement review.** Custom notes submitted through the extension's
+  "Melhorar" action are stored in `ai_feedback_reviews`, sanitized for admin
+  review, classified as store-only/global/unclear, and exposed through
+  `/admin/feedback-reviews` with `X-Volt-Service-Token`.
 - **Logging.** Pino with redact paths covering `Authorization`, BYOK fields,
   Stripe / JWT / Resend keys. Request log spam from `/health` and `/ready` is
   silenced.

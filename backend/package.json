@@ -12,6 +12,7 @@
     "db:generate": "drizzle-kit generate",
     "db:studio": "drizzle-kit studio",
     "typecheck": "tsc --noEmit",
+    "check:feedback-review": "tsx src/scripts/checkFeedbackReview.ts",
     "fine-tune:export": "tsx src/scripts/exportFineTuneDataset.ts",
     "fine-tune:create": "tsx src/scripts/createFineTuneJob.ts"
   },

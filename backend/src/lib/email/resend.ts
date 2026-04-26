@@ -24,6 +24,10 @@ import {
   paymentFailedTemplate,
   type PaymentFailedData,
 } from './templates/payment-failed.js';
+import {
+  adminFeedbackReviewTemplate,
+  type AdminFeedbackReviewData,
+} from './templates/admin-feedback-review.js';
 
 /**
  * Type-safe email dispatch keyed by template id.
@@ -36,6 +40,7 @@ type EmailMap = {
   'subscription-active': SubscriptionActiveData;
   'subscription-canceled': SubscriptionCanceledData;
   'payment-failed': PaymentFailedData;
+  'admin-feedback-review': AdminFeedbackReviewData;
 };
 
 export type TemplateId = keyof EmailMap;
@@ -47,6 +52,7 @@ const TEMPLATES = {
   'subscription-active': subscriptionActiveTemplate,
   'subscription-canceled': subscriptionCanceledTemplate,
   'payment-failed': paymentFailedTemplate,
+  'admin-feedback-review': adminFeedbackReviewTemplate,
 } as const;
 
 let resendSingleton: Resend | null = null;
