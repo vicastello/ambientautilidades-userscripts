@@ -9,8 +9,17 @@ import { Button } from '@/popup/components/Button';
 import { Segmented } from '../components/Segmented';
 import { Slider } from '../components/Slider';
 import { sendMessage } from '@/shared/messages';
+import { storage } from '@/shared/storage';
 import { useToast } from '../components/Toast';
 import type { Length, Preferences, Tone, User } from '@/shared/types';
+
+type AttendantGender = 'neutro' | 'masculino' | 'feminino';
+
+const GENDER_OPTIONS: Array<{ value: AttendantGender; label: string }> = [
+  { value: 'neutro', label: 'Neutro' },
+  { value: 'masculino', label: 'Masculino' },
+  { value: 'feminino', label: 'Feminino' },
+];
 
 interface PreferencesSectionProps {
   user: User;
@@ -56,6 +65,8 @@ export function PreferencesSection({ user, onUserUpdated }: PreferencesSectionPr
   const [fidelity, setFidelity] = useState<number>(
     clampFidelity(saved.fidelityLevel),
   );
+  const [gender, setGender] = useState<AttendantGender>('neutro');
+  const [savedGender, setSavedGender] = useState<AttendantGender>('neutro');
   const [saving, setSaving] = useState(false);
   const toast = useToast();
 
@@ -66,15 +77,38 @@ export function PreferencesSection({ user, onUserUpdated }: PreferencesSectionPr
     setFidelity(clampFidelity(saved.fidelityLevel));
   }, [saved.defaultTone, saved.defaultLength, saved.fidelityLevel]);
 
+  // Load attendant gender from local storage on mount.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const stored = await storage.get('voltAttendantGender');
+      if (cancelled) return;
+      const g: AttendantGender =
+        stored === 'masculino' || stored === 'feminino' ? stored : 'neutro';
+      setGender(g);
+      setSavedGender(g);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const dirty =
     tone !== saved.defaultTone ||
     length !== saved.defaultLength ||
-    Math.abs(fidelity - clampFidelity(saved.fidelityLevel)) > 1e-6;
+    Math.abs(fidelity - clampFidelity(saved.fidelityLevel)) > 1e-6 ||
+    gender !== savedGender;
 
   async function onSave() {
     setSaving(true);
-    const before = { tone: saved.defaultTone, length: saved.defaultLength, fidelity: saved.fidelityLevel };
+    const before = {
+      tone: saved.defaultTone,
+      length: saved.defaultLength,
+      fidelity: saved.fidelityLevel,
+      gender: savedGender,
+    };
     try {
+      // Backend save (tone/length/fidelity)
       const updated = await sendMessage({
         type: 'me:patch',
         payload: {
@@ -86,11 +120,16 @@ export function PreferencesSection({ user, onUserUpdated }: PreferencesSectionPr
         },
       });
       onUserUpdated(updated);
+      // Local-only save (attendant gender — affects prompt construction in
+      // the content script, doesn't need backend persistence).
+      await storage.set('voltAttendantGender', gender);
+      setSavedGender(gender);
       toast.success('Preferências salvas.');
     } catch (err) {
       setTone(before.tone);
       setLength(before.length);
       setFidelity(clampFidelity(before.fidelity));
+      setGender(before.gender);
       toast.error(
         err instanceof Error ? err.message : 'Falha ao salvar preferências.',
       );
@@ -150,6 +189,13 @@ export function PreferencesSection({ user, onUserUpdated }: PreferencesSectionPr
           valueLabel={formatFidelity(fidelity)}
           endLabels={{ left: 'Mais criativo', right: 'Mais fiel' }}
           helperText="Quanto seguir à risca as respostas que você aprovou/editou em buyers parecidos."
+        />
+
+        <Segmented
+          label="Identidade do atendente"
+          options={GENDER_OPTIONS}
+          value={gender}
+          onChange={setGender}
         />
       </div>
     </Section>

@@ -7,11 +7,35 @@
  */
 
 import type { ChatResponse, Length, Tone, User } from '@/shared/types';
-import type { ScrapedMessage, ScrapedProduct } from '../dom/shopee';
+import type {
+  ScrapedMessage,
+  ScrapedOrder,
+  ScrapedProduct,
+} from '../dom/shopee';
 
 export interface PanelUiState {
   collapsed: boolean;
   position: { x: number; y: number } | null;
+}
+
+/**
+ * One generated suggestion card.
+ *
+ * `stance` is the per-intent stance key (e.g. "confirm_with_hook"). `label`,
+ * `subtitle`, `emoji` come from the stance metadata so the deck can render
+ * intent-aware headers ("Confirmar / Resolver / Detalhes" instead of always
+ * "Sim / Não / Alternativa").
+ */
+export interface Suggestion {
+  stance: string;
+  label: string;
+  subtitle: string;
+  emoji: string;
+  text: string;
+  creditsRemaining: number;
+  /** When true, "Enviar agora" should ALSO click Shopee's "Falar com a Shopee"
+   *  button after sending — used by shopee_redirect / refund stances. */
+  triggerShopeeContact?: boolean;
 }
 
 export interface PanelState {
@@ -24,20 +48,30 @@ export interface PanelState {
   buyerName: string;
   scraped: ScrapedMessage[];
   product: ScrapedProduct | null;
+  order: ScrapedOrder | null;
 
   // Controls
   tone: Tone;
   length: Length;
   fidelity: number;
   customInstruction: string;
+  useEmojis: boolean;
 
-  // Generation
+  // Generation (manual single-response)
   generating: boolean;
   lastResponse: ChatResponse | null;
-  responseDraft: string; // user-editable copy of the generated text
+  responseDraft: string;
   error: string | null;
   errorCode: string | null;
   feedbackSent: boolean;
+
+  // Suggestion deck (auto-gen 3 cards inline below last buyer msg)
+  suggestions: Suggestion[];
+  suggestionsBuyerId: string | null;
+  suggestionsKey: string | null; // signature of buyer + last msg, dedupe regen
+  suggestionsLoading: boolean;
+  suggestionsError: string | null;
+  suggestionsErrorCode: string | null;
 
   // UI
   ui: PanelUiState;
@@ -53,11 +87,13 @@ const DEFAULT_STATE: PanelState = {
   buyerName: 'cliente',
   scraped: [],
   product: null,
+  order: null,
 
   tone: 'amigavel',
   length: 'medio',
   fidelity: 0.7,
   customInstruction: '',
+  useEmojis: false,
 
   generating: false,
   lastResponse: null,
@@ -65,6 +101,13 @@ const DEFAULT_STATE: PanelState = {
   error: null,
   errorCode: null,
   feedbackSent: false,
+
+  suggestions: [],
+  suggestionsBuyerId: null,
+  suggestionsKey: null,
+  suggestionsLoading: false,
+  suggestionsError: null,
+  suggestionsErrorCode: null,
 
   ui: {
     collapsed: false,
@@ -115,6 +158,7 @@ class PanelStore {
     buyerName: string;
     scraped: ScrapedMessage[];
     product: ScrapedProduct | null;
+    order: ScrapedOrder | null;
   }): void {
     const prev = this.state;
     const buyerChanged = prev.buyerId !== params.buyerId;
@@ -124,6 +168,7 @@ class PanelStore {
       buyerName: params.buyerName,
       scraped: params.scraped,
       product: params.product,
+      order: params.order,
       ...(buyerChanged
         ? {
             lastResponse: null,
@@ -132,6 +177,12 @@ class PanelStore {
             errorCode: null,
             feedbackSent: false,
             customInstruction: '',
+            suggestions: [],
+            suggestionsBuyerId: null,
+            suggestionsKey: null,
+            suggestionsLoading: false,
+            suggestionsError: null,
+            suggestionsErrorCode: null,
           }
         : {}),
     };

@@ -109,6 +109,11 @@ async function handle<R extends VoltRequest>(req: R): Promise<VoltResponseFor<R>
       return res as VoltResponseFor<R>;
     }
 
+    case 'chat:suggest': {
+      const res = await api.chatSuggest(req.payload);
+      return res as VoltResponseFor<R>;
+    }
+
     case 'conversation:get': {
       const conv = await api.getConversation(req.payload.buyerId);
       return conv as VoltResponseFor<R>;

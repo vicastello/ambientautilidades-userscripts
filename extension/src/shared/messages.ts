@@ -22,6 +22,7 @@ import type {
 
 export type VoltRequest =
   | { type: 'chat:complete'; payload: ChatRequest }
+  | { type: 'chat:suggest'; payload: ChatRequest }
   | { type: 'conversation:get'; payload: { buyerId: string } }
   | {
       type: 'conversation:feedback';
@@ -49,6 +50,7 @@ export type VoltRequest =
 
 export type VoltResponseFor<R extends VoltRequest> =
   R extends { type: 'chat:complete' } ? ChatResponse :
+  R extends { type: 'chat:suggest' } ? ChatResponse :
   R extends { type: 'conversation:get' } ? Conversation :
   R extends { type: 'conversation:feedback' } ? { ok: true } :
   R extends { type: 'auth:getUser' } ? { user: User | null; authenticated: boolean } :

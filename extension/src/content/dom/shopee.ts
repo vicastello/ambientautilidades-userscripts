@@ -14,6 +14,8 @@ export type ScrapedRole = 'buyer' | 'seller';
 export interface ScrapedMessage {
   role: ScrapedRole;
   text: string;
+  /** Buyer-attached images (URLs). Inline-tagged as `[imagem: <url>]` in `text` too. */
+  images?: string[];
 }
 
 export interface ScrapedProduct {
@@ -22,14 +24,24 @@ export interface ScrapedProduct {
   desc: string;
 }
 
+export interface ScrapedOrder {
+  /** Best-effort scrape of the right sidebar PEDIDO/PRODUTO tab content. */
+  text: string;
+}
+
 export interface ChatSnapshot {
   buyerName: string;
   buyerId: string;
   messages: ScrapedMessage[];
   product: ScrapedProduct | null;
+  order: ScrapedOrder | null;
 }
 
 // -- Selectors -------------------------------------------------------------
+//
+// Stable Shopee selectors use [data-cy=…]. Anonymous CSS-module classes
+// (`.E2MWg3w8y6` etc.) come from Shopee's build hashing — they change every
+// deploy. We keep them ONLY as last-resort fallbacks behind data-cy probes.
 const SEL = {
   containerPrimary: '[data-cy="webchat-conversation-detail-message-container"]',
   containerFallback: '[data-cy="webchat-conversation-body"]',
@@ -38,13 +50,21 @@ const SEL = {
   activeBuyerName:
     '[data-cy="webchat-conversation-cell-root-current"] [data-cy="webchat-conversation-cell-name"]',
   buyerNameFallback: '[data-cy="webchat-conversation-cell-name"]',
-  productCard: '[data-cy="webchat-product-card"], [data-cy="chat-order-card"]',
-  productTitle: '[data-cy="webchat-product-card-title"]',
   textarea:
     'textarea[placeholder*="Insira uma mensagem"], textarea.E2MWg3w8y6, textarea[placeholder*="mensagem"]',
-  sendButton:
+  sendButtonLegacy:
     '[data-cy="webchat-send-button"], button[aria-label*="Enviar"], button[type="submit"]',
+  // Send icon in /new-webchat — `<i>` containing `svg.chat-icon` (paper-plane).
+  sendIconNew: 'i:has(svg.chat-icon), button:has(svg.chat-icon)',
 } as const;
+
+const CHAT_WATCH_SELECTOR = [
+  SEL.containerPrimary,
+  SEL.containerFallback,
+  SEL.activeBuyerName,
+  '[data-cy="webchat-conversation-cell-root-current"]',
+  '[data-cy="webchat-conversation-detail-chat"]',
+].join(',');
 
 // -- Query helpers ---------------------------------------------------------
 
@@ -148,6 +168,24 @@ function detectRole(node: Element): ScrapedRole {
   return who.includes('você') ? 'seller' : 'buyer';
 }
 
+/**
+ * Extract image URLs from a message bubble. Filters out emoji/sticker tiny
+ * images (< 60px) and the buyer avatar.
+ */
+function extractMessageImages(node: Element): string[] {
+  const imgs = Array.from(node.querySelectorAll<HTMLImageElement>('img'));
+  const out: string[] = [];
+  for (const img of imgs) {
+    const w = img.naturalWidth || img.width;
+    if (w && w < 60) continue;
+    const src = img.currentSrc || img.src;
+    if (!src) continue;
+    if (/avatar|emoji|sticker/i.test(src)) continue;
+    out.push(src);
+  }
+  return out;
+}
+
 export function scrapeConversation(): ScrapedMessage[] {
   const c = getChatContainer();
   if (!c) return [];
@@ -158,34 +196,202 @@ export function scrapeConversation(): ScrapedMessage[] {
   const out: ScrapedMessage[] = [];
   let lastKey = '';
   for (const node of nodes) {
-    const text = cleanMessageText(node.textContent || '');
-    if (!text) continue;
     const role = detectRole(node);
-    const key = `${role}|${text}`;
+    const text = cleanMessageText(node.textContent || '');
+    const images = extractMessageImages(node);
+    // A message that is purely text might still be valuable; one that's only
+    // images becomes "[imagem enviada]" text so the model knows context.
+    let finalText = text;
+    if (!finalText && images.length > 0) {
+      finalText = `[${images.length === 1 ? 'imagem enviada' : `${images.length} imagens enviadas`}]`;
+    }
+    if (!finalText) continue;
+    const key = `${role}|${finalText}|${images.join(',')}`;
     if (key === lastKey) continue;
     lastKey = key;
-    out.push({ role, text });
+    out.push({ role, text: finalText, ...(images.length ? { images } : {}) });
   }
   return out;
 }
 
+/**
+ * Returns the DOM node of the most recent buyer (receive) bubble — anchor
+ * for the SuggestionDeck mount. Returns null when no buyer message exists.
+ */
+export function getLastBuyerMessageNode(): HTMLElement | null {
+  const c = getChatContainer();
+  if (!c) return null;
+  const nodes = c.querySelectorAll<HTMLElement>(SEL.msgBuyer);
+  return nodes.length > 0 ? nodes[nodes.length - 1] : null;
+}
+
+/**
+ * Returns the DOM node of the most recent message bubble — buyer OR seller.
+ * Used to mount the deck at the BOTTOM of the conversation, after the last
+ * message regardless of role. As Shopee adds new messages (incl. seller
+ * auto-replies), the anchor moves down naturally.
+ */
+export function getLastMessageNode(): HTMLElement | null {
+  const c = getChatContainer();
+  if (!c) return null;
+  const nodes = c.querySelectorAll<HTMLElement>(`${SEL.msgBuyer},${SEL.msgSeller}`);
+  return nodes.length > 0 ? nodes[nodes.length - 1] : null;
+}
+
+/**
+ * Click the "Falar com a Shopee" button in the PEDIDO sidebar — Shopee
+ * automatically inserts a Shopee Support contact card in the chat. Used
+ * when our suggestion directs the buyer to Shopee support (refund,
+ * delivery, transport issues — all things we can't act on directly).
+ *
+ * Returns true if the button was found and clicked.
+ */
+export function clickFalarComShopee(): boolean {
+  const all = document.querySelectorAll<HTMLElement>('div, button, span, a');
+  for (const el of all) {
+    if (el.children.length > 3) continue;
+    const t = (el.textContent || '').trim();
+    if (t !== 'Falar com a Shopee') continue;
+    // Find the actual clickable element (might be the div itself or a parent button)
+    const clickable = el.closest('button, [role="button"], div[class*="btn"], div[onclick]') ?? el;
+    try {
+      (clickable as HTMLElement).click();
+      return true;
+    } catch {
+      continue;
+    }
+  }
+  return false;
+}
+
+/**
+ * Best-effort scrape of the right-side PEDIDO/PRODUTO/CUPOM tab.
+ *
+ * Shopee renders this column in `/new-webchat` when the buyer has shown
+ * interest in / bought a product. Selector is HEURISTIC — anything to the
+ * right of the chat detail container at >x=1240, with text including
+ * "PRODUTO" / "PEDIDO" / "Recomendado".
+ */
+export function scrapeOrderSidebar(): ScrapedOrder | null {
+  const candidates = document.querySelectorAll<HTMLElement>('div, aside, section');
+  for (const el of candidates) {
+    const r = el.getBoundingClientRect();
+    if (r.x < 1200) continue;
+    if (r.width < 200) continue;
+    const t = el.textContent || '';
+    if (!/PRODUTO|PEDIDO|Recomendado|Interesse do comprador/i.test(t)) continue;
+    if (t.length > 4000) continue;
+    return { text: t.replace(/\s+/g, ' ').trim().slice(0, 1500) };
+  }
+  return null;
+}
+
+/**
+ * Scrape product/order context from chat bubbles.
+ *
+ * /new-webchat embeds product/order cards INSIDE message bubbles. They
+ * appear in BOTH directions:
+ *   - seller bubbles (vendor sent product link via "Convite de Compra")
+ *   - buyer bubbles (buyer shared product they're interested in)
+ *
+ * Earlier version only scanned seller bubbles → when the buyer shared a
+ * product card, the prompt context was empty and the model hallucinated
+ * "infelizmente não temos esse item" (the bug from user screenshot).
+ *
+ * We walk ALL message bubbles back-to-front, returning the most recent one
+ * that has an image + price string.
+ */
 export function getProductContext(): ScrapedProduct | null {
-  const fb = $<HTMLElement>(SEL.productCard);
-  if (!fb) return null;
-  const img = fb.querySelector<HTMLImageElement>('img')?.src || '';
-  const title = (
-    fb.querySelector<HTMLElement>(SEL.productTitle)?.textContent ||
-    fb.textContent ||
-    ''
-  )
-    .trim()
-    .slice(0, 150);
-  const desc =
-    fb
-      .querySelector<HTMLElement>('div + div')
-      ?.textContent?.trim()
-      .slice(0, 120) || '';
-  return { img, title, desc };
+  const all = $$(`${SEL.msgBuyer},${SEL.msgSeller}`);
+  for (let i = all.length - 1; i >= 0; i--) {
+    const node = all[i];
+    const img = node.querySelector<HTMLImageElement>('img');
+    if (!img) continue;
+    const text = (node.textContent || '').replace(/\s+/g, ' ').trim();
+    // Must look like a product card — has price OR product-keyword markers
+    if (!/R\$\s*\d|item|kit|total|produto/i.test(text)) continue;
+    return {
+      img: img.src,
+      title: text.slice(0, 150),
+      desc: text.slice(150, 270),
+    };
+  }
+  return null;
+}
+
+// -- Anchor finders for inline integration ---------------------------------
+
+/**
+ * Find the OUTERMOST wrap that hosts the entire input footer (attachments
+ * row + textarea + send icon).
+ *
+ * Strategy: walk up from textarea, keep updating `best` while the ancestor
+ * still fits in the input-footer size envelope. Picking the outermost match
+ * (vs the innermost) ensures we mount toolbar/deck above the attachments
+ * row — not squeezed inside the textarea's direct wrap, which would
+ * collapse the textarea.
+ */
+export function getInputWrap(): HTMLElement | null {
+  const ta = getTextarea();
+  if (!ta) return null;
+  let n: HTMLElement | null = ta.parentElement;
+  let best: HTMLElement | null = null;
+  for (let i = 0; n && n !== document.body && i < 10; i++, n = n.parentElement) {
+    const r = n.getBoundingClientRect();
+    if (r.height >= 100 && r.height < 320 && r.width > 500) {
+      best = n;
+    }
+  }
+  return best;
+}
+
+/**
+ * Find the buyer info bar above the messages container — contains buyer
+ * name, city, rating, and "R$X (N pedidos)".
+ *
+ * Strategy: locate the messages container, then look for the previous
+ * sibling chain that contains "pedido)" or a 5★ rating. Heuristic but
+ * stable across Shopee deploys.
+ */
+export function getBuyerInfoBar(): HTMLElement | null {
+  const container = $<HTMLElement>(SEL.containerPrimary);
+  if (!container) return null;
+
+  // Walk up + check previous siblings for the buyer bar
+  let parent: HTMLElement | null = container.parentElement;
+  for (let i = 0; parent && i < 6; i++, parent = parent.parentElement) {
+    let prev: Element | null = parent.previousElementSibling;
+    while (prev) {
+      if (prev instanceof HTMLElement) {
+        const r = prev.getBoundingClientRect();
+        const t = prev.textContent || '';
+        if (
+          r.height > 30 &&
+          r.height < 120 &&
+          r.width > 400 &&
+          /pedido\)|R\$/.test(t) &&
+          t.length < 400
+        ) {
+          return prev;
+        }
+      }
+      prev = prev.previousElementSibling;
+    }
+  }
+  // Last resort: scan top-of-page divs for buyer-bar-like text
+  const candidates = document.querySelectorAll<HTMLElement>('div');
+  for (const div of candidates) {
+    const t = div.textContent || '';
+    if (
+      /pedido\)/.test(t) &&
+      t.length < 250 &&
+      div.children.length > 1 &&
+      div.getBoundingClientRect().y < 220
+    ) {
+      return div;
+    }
+  }
+  return null;
 }
 
 export function getSnapshot(): ChatSnapshot {
@@ -194,6 +400,7 @@ export function getSnapshot(): ChatSnapshot {
     buyerId: getBuyerId(),
     messages: scrapeConversation(),
     product: getProductContext(),
+    order: scrapeOrderSidebar(),
   };
 }
 
@@ -245,31 +452,34 @@ export function setTextareaValue(el: HTMLTextAreaElement, value: string): void {
 }
 
 /**
- * Find the send button nearest to the active textarea.
+ * Find the send element nearest to the active textarea.
  *
- * Strategy (order matches userscript observations):
- *  1. `[data-cy="webchat-send-button"]`
- *  2. `button[aria-label*="Enviar"]` inside the textarea's form-ish ancestor
- *  3. `button[type="submit"]`
+ * /new-webchat replaced the old `<button data-cy="webchat-send-button">` with
+ * an `<i>` containing `<svg class="chat-icon">` (paper-plane). We try
+ * legacy first, then the new icon, then anything aria-labelled "Enviar".
  *
- * Returns `null` when we can't pin one down — in which case the caller falls
- * back to submitting the surrounding form.
+ * Returns `null` when we can't pin one down — caller falls back to
+ * synthesizing a form submit.
  */
-export function findSendButton(): HTMLButtonElement | null {
-  const direct = $<HTMLButtonElement>('[data-cy="webchat-send-button"]');
+export function findSendButton(): HTMLElement | null {
+  const direct = $<HTMLElement>('[data-cy="webchat-send-button"]');
   if (direct) return direct;
 
   const ta = getTextarea();
-  const scope: ParentNode =
-    ta?.closest('form, [class*="chat-input"], [class*="MessageInput"]') ??
-    document;
-  const scoped = $<HTMLButtonElement>(
+  const wrap = getInputWrap() ?? ta?.parentElement?.parentElement ?? document;
+  // New icon: <i class="..."><svg class="chat-icon">...</svg></i>
+  const icons = (wrap as ParentNode).querySelectorAll<HTMLElement>('i, button, [role="button"]');
+  for (const el of icons) {
+    if (el.querySelector('svg.chat-icon')) return el;
+  }
+
+  const scoped = $<HTMLElement>(
     'button[aria-label*="Enviar"], button[type="submit"]',
-    scope
+    ta?.closest('form, [class*="chat-input"], [class*="MessageInput"]') ?? document
   );
   if (scoped) return scoped;
 
-  return $<HTMLButtonElement>('button[aria-label*="Enviar"]');
+  return $<HTMLElement>('button[aria-label*="Enviar"]');
 }
 
 /** Click send; returns true if something was clicked/submitted. */
@@ -309,6 +519,7 @@ export function watchChatChanges(
 ): () => void {
   let lastKey = '';
   let lastUrl = location.href;
+  let raf = 0;
 
   const emit = () => {
     const snap = getSnapshot();
@@ -318,14 +529,47 @@ export function watchChatChanges(
     cb(snap);
   };
 
+  const scheduleEmit = () => {
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      emit();
+    });
+  };
+
+  const nodeIsInsideChat = (node: Node): boolean => {
+    if (node instanceof Element) {
+      return node.matches(CHAT_WATCH_SELECTOR) ||
+        !!node.closest(CHAT_WATCH_SELECTOR);
+    }
+    return !!node.parentElement && !!node.parentElement.closest(CHAT_WATCH_SELECTOR);
+  };
+
+  const nodeContainsChat = (node: Node): boolean => {
+    if (!(node instanceof Element)) return nodeIsInsideChat(node);
+    return nodeIsInsideChat(node) || !!node.querySelector(CHAT_WATCH_SELECTOR);
+  };
+
+  const mutationTouchesChat = (mutation: MutationRecord): boolean => {
+    if (nodeIsInsideChat(mutation.target)) return true;
+    for (const node of mutation.addedNodes) {
+      if (nodeContainsChat(node)) return true;
+    }
+    for (const node of mutation.removedNodes) {
+      if (nodeContainsChat(node)) return true;
+    }
+    return false;
+  };
+
   emit();
 
-  const mo = new MutationObserver(() => {
+  const mo = new MutationObserver((mutations) => {
     if (location.href !== lastUrl) {
       lastUrl = location.href;
+      scheduleEmit();
+      return;
     }
-    // Debounce naturally via the key comparison
-    emit();
+    if (mutations.some(mutationTouchesChat)) scheduleEmit();
   });
 
   mo.observe(document.body, {
@@ -334,29 +578,16 @@ export function watchChatChanges(
     characterData: true,
   });
 
-  // SPA route hooks — patch pushState/replaceState so we get events.
+  // SPA route hooks — index.tsx owns the pushState/replaceState patch and
+  // dispatches this shared event. This watcher only listens, avoiding nested
+  // history wrappers when the content script initializes.
   const historyEvt = 'volt:locationchange';
-  const patchHistory = () => {
-    const origPush = history.pushState;
-    const origReplace = history.replaceState;
-    history.pushState = function (...args) {
-      const r = origPush.apply(this, args);
-      window.dispatchEvent(new Event(historyEvt));
-      return r;
-    };
-    history.replaceState = function (...args) {
-      const r = origReplace.apply(this, args);
-      window.dispatchEvent(new Event(historyEvt));
-      return r;
-    };
-  };
-  patchHistory();
-
-  const onRoute = () => emit();
+  const onRoute = () => scheduleEmit();
   window.addEventListener('popstate', onRoute);
   window.addEventListener(historyEvt, onRoute);
 
   return () => {
+    if (raf) cancelAnimationFrame(raf);
     mo.disconnect();
     window.removeEventListener('popstate', onRoute);
     window.removeEventListener(historyEvt, onRoute);

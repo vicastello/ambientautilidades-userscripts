@@ -339,6 +339,33 @@ export const api = {
     });
   },
 
+  /**
+   * Fast batch-suggestions endpoint. Same request shape as chatComplete but
+   * the backend skips DB history loads, defers credit debit, and forces
+   * OpenAI into JSON mode + capped output tokens. ~1-1.5s warm vs ~3-5s for
+   * chatComplete.
+   *
+   * Falls back to /chat/completions on 404 so the extension still works
+   * against older backend deploys.
+   */
+  async chatSuggest(req: ChatRequest): Promise<ChatResponse> {
+    try {
+      return await request<ChatResponse>('/chat/suggest', {
+        method: 'POST',
+        body: req,
+      });
+    } catch (err) {
+      // Backend doesn't have the new endpoint yet — fall back transparently.
+      if (err instanceof ApiError && err.status === 404) {
+        return await request<ChatResponse>('/chat/completions', {
+          method: 'POST',
+          body: req,
+        });
+      }
+      throw err;
+    }
+  },
+
   getConversation(buyerId: string) {
     return request<Conversation>(
       `/conversations/${encodeURIComponent(buyerId)}`

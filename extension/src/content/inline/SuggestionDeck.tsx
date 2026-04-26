@@ -1,0 +1,377 @@
+/**
+ * Volt — Suggestion Deck v2.
+ *
+ * 3 cards INLINE direto abaixo da última mensagem do comprador, sem container
+ * "caixote" — visual integrado ao fluxo do chat. Cada card representa uma
+ * STANCE diferente (Sim / Não / Alternativa), não tons. Tom + tamanho são
+ * controlados via Toolbar e aplicados igualmente nos 3 cards.
+ *
+ * Auto-gera quando:
+ *   - chat tem buyer + última msg do comprador
+ *   - signature da conversa mudou (dedupe via panelStore.suggestionsKey)
+ *
+ * Comportamento dos prompts:
+ *   - Saudação automática (bom dia / boa tarde / boa noite) só na 1ª resposta
+ *   - Não saúda novamente se já há mensagens da loja
+ *   - Não menciona nome do comprador
+ *   - Respeita gênero do atendente (masculino/feminino/neutro) das settings
+ */
+
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { Logo } from '@/popup/components/Logo';
+import { panelStore } from '../state/panelStore';
+import * as shopee from '../dom/shopee';
+import type { ScrapedMessage } from '../dom/shopee';
+import { ArrowDownToLine, RefreshCw, Send } from '../components/Icons';
+import {
+  classifyIntent,
+  conversationKey,
+  getStancesForIntent,
+} from './buildPrompt';
+import { generateSuggestions } from './suggestionsGen';
+
+/**
+ * Module-level dedup state (survives React remounts when Shopee re-renders).
+ * The key includes buyer + conversation signature, so returning to the same
+ * buyer can restore cached suggestions instantly while a new buyer message
+ * is still eligible for one automatic generation.
+ */
+const autoTriggeredKeys = new Set<string>();
+let pendingDebounce: ReturnType<typeof setTimeout> | null = null;
+const MAX_AUTO_TRIGGER_KEYS = 50;
+
+// 300ms is enough to coalesce React renders that fire in quick succession
+// when Shopee re-renders during chat load. Lower than the previous 1200ms
+// so the user sees skeletons + first generated card much sooner.
+const AUTO_TRIGGER_DEBOUNCE_MS = 300;
+
+function getAutoTriggerKey(buyerId: string, scraped: ScrapedMessage[]): string {
+  return `${buyerId}|${conversationKey(scraped)}`;
+}
+
+function rememberAutoTriggerKey(key: string): void {
+  if (autoTriggeredKeys.has(key)) return;
+  autoTriggeredKeys.add(key);
+  if (autoTriggeredKeys.size > MAX_AUTO_TRIGGER_KEYS) {
+    const oldest = autoTriggeredKeys.values().next().value;
+    if (oldest) autoTriggeredKeys.delete(oldest);
+  }
+}
+
+function openUpgrade(): void {
+  const url = 'https://app.voltbr.com/billing';
+  try {
+    if (chrome?.tabs?.create) {
+      chrome.tabs.create({ url });
+      return;
+    }
+  } catch {
+    /* fall through */
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+function openByokOptions(): void {
+  try {
+    if (chrome?.runtime?.openOptionsPage) {
+      chrome.runtime.openOptionsPage();
+    }
+  } catch {
+    /* swallow */
+  }
+}
+
+function NoCreditsCard() {
+  return (
+    <div className="vi-no-credits">
+      <div className="vi-no-credits-icon">⚡</div>
+      <div className="vi-no-credits-body">
+        <div className="vi-no-credits-title">Você ficou sem créditos Volt</div>
+        <div className="vi-no-credits-subtitle">
+          Faça upgrade pra continuar gerando sugestões com a IA da Volt, ou
+          configure sua própria chave OpenAI/Anthropic (BYOK) e gere ilimitado
+          pagando direto no provedor.
+        </div>
+        <div className="vi-no-credits-actions">
+          <button
+            type="button"
+            className="vi-btn-primary vi-btn-primary-lg"
+            onClick={openUpgrade}
+          >
+            Fazer upgrade
+          </button>
+          <button
+            type="button"
+            className="vi-btn-secondary"
+            onClick={openByokOptions}
+          >
+            Usar minha chave (BYOK)
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function insertIntoTextarea(text: string): boolean {
+  const ta = shopee.getTextarea();
+  if (!ta) return false;
+  shopee.setTextareaValue(ta, text);
+  return true;
+}
+
+function sendNow(text: string, triggerShopeeContact?: boolean): boolean {
+  if (!insertIntoTextarea(text)) return false;
+  setTimeout(() => {
+    try {
+      shopee.clickSend();
+    } catch {
+      /* swallow */
+    }
+    // After our message is sent, also trigger Shopee's "Falar com a Shopee"
+    // helper so they auto-insert the support contact card. Best-effort.
+    if (triggerShopeeContact) {
+      setTimeout(() => {
+        try {
+          shopee.clickFalarComShopee();
+        } catch {
+          /* swallow */
+        }
+      }, 350);
+    }
+  }, 60);
+  return true;
+}
+
+export function SuggestionDeck() {
+  const state = useSyncExternalStore(panelStore.subscribe, panelStore.getState);
+  const [collapsed, setCollapsed] = useState(false);
+
+  // Strict per-conversation auto-trigger. The dedupe key includes the buyer
+  // and the latest conversation signature, preventing duplicate charges on
+  // Shopee remounts while still allowing a fresh auto-run when the buyer sends
+  // a new message in the same thread.
+  useEffect(() => {
+    if (pendingDebounce) {
+      clearTimeout(pendingDebounce);
+      pendingDebounce = null;
+    }
+    if (!state.authChecked) return;
+    if (!state.user || !state.user.termsAcceptedAt) return;
+    if (!state.buyerId) return;
+    if (state.scraped.length === 0) return;
+    const last = state.scraped[state.scraped.length - 1];
+    if (last.role !== 'buyer') return;
+
+    const targetAutoKey = getAutoTriggerKey(state.buyerId, state.scraped);
+    const hasCurrentSuggestions =
+      state.suggestionsBuyerId === state.buyerId &&
+      state.suggestionsKey === conversationKey(state.scraped) &&
+      (state.suggestions.length > 0 || state.suggestionsLoading);
+
+    // Already auto-generated for this exact conversation. If suggestions were
+    // reset by a remount/chat switch, try a cache-only restore; never spend
+    // credits again from this branch.
+    if (autoTriggeredKeys.has(targetAutoKey)) {
+      if (!hasCurrentSuggestions) {
+        void generateSuggestions({ cacheOnly: true });
+      }
+      return;
+    }
+
+    const targetBuyerId = state.buyerId;
+    const targetConversationKey = conversationKey(state.scraped);
+    pendingDebounce = setTimeout(() => {
+      pendingDebounce = null;
+      const current = panelStore.getState();
+      if (!current.buyerId) return;
+      // Buyer changed during debounce → don't fire for stale buyer
+      if (current.buyerId !== targetBuyerId) return;
+      if (conversationKey(current.scraped) !== targetConversationKey) return;
+      const currentAutoKey = getAutoTriggerKey(current.buyerId, current.scraped);
+      if (autoTriggeredKeys.has(currentAutoKey)) {
+        void generateSuggestions({ cacheOnly: true });
+        return;
+      }
+      rememberAutoTriggerKey(currentAutoKey);
+      void generateSuggestions();
+    }, AUTO_TRIGGER_DEBOUNCE_MS);
+
+    return () => {
+      if (pendingDebounce) {
+        clearTimeout(pendingDebounce);
+        pendingDebounce = null;
+      }
+    };
+  }, [
+    state.authChecked,
+    state.user,
+    state.buyerId,
+    // CRITICAL: include scraped LENGTH + last buyer text in deps. Otherwise
+    // when buyer is set BEFORE Shopee finishes loading messages (common —
+    // setBuyer runs immediately on chat click but messages stream in), the
+    // first render bails on `scraped.length === 0` and we never re-fire when
+    // the messages eventually arrive.
+    state.scraped.length,
+    state.scraped[state.scraped.length - 1]?.text ?? '',
+    state.suggestionsBuyerId,
+    state.suggestionsKey,
+    state.suggestions.length,
+    state.suggestionsLoading,
+  ]);
+
+  if (!state.authChecked) return null;
+  if (!state.user || !state.user.termsAcceptedAt) return null;
+  if (!state.buyerId) return null;
+  if (state.scraped.length === 0) return null;
+
+  const lastIsBuyer = state.scraped[state.scraped.length - 1]?.role === 'buyer';
+  if (!lastIsBuyer && state.suggestions.length === 0 && !state.suggestionsLoading) {
+    return null;
+  }
+
+  const hasSuggestions = state.suggestions.length > 0;
+  const shouldRenderDeck =
+    hasSuggestions ||
+    state.suggestionsLoading ||
+    !!state.suggestionsError ||
+    state.suggestionsErrorCode === 'insufficient_credits';
+
+  if (!shouldRenderDeck) return null;
+
+  return (
+    <div className="vi-deck-inline" data-collapsed={collapsed ? 'true' : 'false'}>
+      {/* Floating control toolbar (top-right corner) — discreet, doesn't
+          break the visual conversation flow. */}
+      <div className="vi-deck-floating-controls" aria-label="Volt — controles">
+        {!collapsed && hasSuggestions && (
+          <button
+            type="button"
+            className="vi-deck-iconbtn"
+            onClick={() => {
+              if (state.buyerId) {
+                rememberAutoTriggerKey(getAutoTriggerKey(state.buyerId, state.scraped));
+              }
+              void generateSuggestions({ force: true });
+            }}
+            disabled={state.suggestionsLoading}
+            title="Regenerar (3 créditos)"
+            aria-label="Regenerar sugestões"
+          >
+            {state.suggestionsLoading ? (
+              <span className="vi-spinner" />
+            ) : (
+              <RefreshCw size={12} />
+            )}
+          </button>
+        )}
+        <button
+          type="button"
+          className="vi-deck-iconbtn"
+          onClick={() => setCollapsed((c) => !c)}
+          title={
+            collapsed
+              ? 'Mostrar sugestões da Volt'
+              : 'Esconder sugestões da Volt'
+          }
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? 'Mostrar Volt' : 'Esconder Volt'}
+        >
+          <Logo
+            variant="mark"
+            size={11}
+            markColor="currentColor"
+            title="Volt"
+          />
+        </button>
+      </div>
+
+      {!collapsed && state.suggestionsErrorCode === 'insufficient_credits' && (
+        <NoCreditsCard />
+      )}
+
+      {!collapsed &&
+        state.suggestionsError &&
+        state.suggestionsErrorCode !== 'insufficient_credits' && (
+          <div className="vi-error">{state.suggestionsError}</div>
+        )}
+
+      {!collapsed && state.suggestionsErrorCode !== 'insufficient_credits' && (
+        <div className="vi-deck-inline-bubbles">
+          {(state.suggestions.length > 0
+            ? state.suggestions
+            : state.suggestionsLoading
+              ? getStancesForIntent(
+                classifyIntent(state.scraped, !!state.product),
+              ).map((st) => ({
+                stance: st.value,
+                label: st.label,
+                subtitle: st.subtitle,
+                emoji: st.emoji,
+                text: '',
+                creditsRemaining: 0,
+                triggerShopeeContact: false,
+              }))
+              : []
+          ).map((sug) => {
+            const isLoading = !sug.text;
+            return (
+              <div
+                key={sug.stance}
+                className={
+                  isLoading ? 'vi-bubble vi-bubble-loading' : 'vi-bubble'
+                }
+              >
+                <div className="vi-bubble-body">
+                  <div className="vi-bubble-tag">
+                    <span className="vi-bubble-stance" title={sug.subtitle}>
+                      {sug.emoji} {sug.label}
+                    </span>
+                  </div>
+                  {isLoading ? (
+                    <div className="vi-bubble-skel">
+                      <div className="vi-skel" />
+                      <div className="vi-skel" />
+                      <div className="vi-skel vi-skel-short" />
+                    </div>
+                  ) : (
+                    <>
+                      <p className="vi-bubble-text">{sug.text}</p>
+                      <div className="vi-bubble-actions">
+                        <button
+                          type="button"
+                          className="vi-iconbtn vi-iconbtn-secondary"
+                          onClick={() => insertIntoTextarea(sug.text)}
+                          title="Inserir no campo de mensagem (você revisa antes de enviar)"
+                          aria-label="Inserir no campo"
+                        >
+                          <ArrowDownToLine size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="vi-iconbtn vi-iconbtn-primary"
+                          onClick={() => {
+                            sendNow(sug.text, sug.triggerShopeeContact);
+                            setCollapsed(true);
+                          }}
+                          title={
+                            sug.triggerShopeeContact
+                              ? 'Enviar + abrir contato com Shopee automaticamente'
+                              : 'Enviar agora pro comprador'
+                          }
+                          aria-label="Enviar agora"
+                        >
+                          <Send size={14} />
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

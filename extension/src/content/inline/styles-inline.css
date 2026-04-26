@@ -1,0 +1,824 @@
+/**
+ * Volt — Inline integration styles (Shopee chat).
+ * Shadow-DOM scoped, light theme to match Shopee's white surface.
+ * Tokens declared on :host (works inside shadow root).
+ */
+
+:host {
+  --vi-orange: #fb700b;
+  --vi-orange-hover: #e56200;
+  --vi-orange-soft: #fff4ed;
+  --vi-orange-glow: rgba(251, 112, 11, 0.18);
+  --vi-text: #1f2937;
+  --vi-text-dim: #6b7280;
+  --vi-border: #e5e7eb;
+  --vi-border-strong: #d1d5db;
+  --vi-bg: #ffffff;
+  --vi-bg-soft: #f9fafb;
+  --vi-danger: #b91c1c;
+  --vi-danger-bg: #fef2f2;
+  --vi-danger-border: #fecaca;
+  --vi-seller-bubble-bg: rgb(215, 247, 239);
+  --vi-seller-bubble-fg: rgb(33, 33, 33);
+  --vi-seller-bubble-muted: rgba(33, 33, 33, 0.58);
+  --vi-radius-sm: 6px;
+  --vi-radius-md: 8px;
+  --vi-radius-pill: 9999px;
+  --vi-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --vi-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+
+  display: block;
+  font-family: var(--vi-font);
+  color: var(--vi-text);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* ===== Toolbar (above textarea) ============================================ */
+
+.vi-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  background: linear-gradient(to right, var(--vi-orange-soft), #fff 70%);
+  border-top: 1px solid var(--vi-border);
+  border-bottom: 1px solid var(--vi-orange);
+  box-sizing: border-box;
+}
+
+.vi-toolbar-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.vi-toolbar-row-2 {
+  gap: 8px;
+}
+
+.vi-brand {
+  display: inline-flex;
+  align-items: center;
+  padding-right: 10px;
+  border-right: 1px solid var(--vi-border-strong);
+  /* color = currentColor for the wordmark "VOLT" letters (must be dark
+     text, NOT orange — the V mark gets its own orange via markColor). */
+  color: var(--vi-text);
+  flex-shrink: 0;
+  height: 22px;
+}
+
+.vi-credits {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--vi-text-dim);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.vi-credits[data-low='true'] {
+  color: var(--vi-danger);
+  font-weight: 600;
+}
+
+.vi-version {
+  font-size: 9px;
+  font-family: ui-monospace, 'SF Mono', monospace;
+  color: var(--vi-text-dim);
+  padding: 1px 4px;
+  border: 1px solid var(--vi-border);
+  border-radius: 3px;
+  margin-left: 6px;
+  letter-spacing: 0.02em;
+}
+
+.vi-toolbar-label {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--vi-text-dim);
+  font-weight: 600;
+  margin-right: 2px;
+}
+
+.vi-toolbar-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--vi-border-strong);
+  margin: 0 6px;
+}
+
+.vi-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  background: var(--vi-bg);
+  border: 1px solid var(--vi-border);
+  border-radius: var(--vi-radius-pill);
+  font: inherit;
+  font-size: 12px;
+  color: var(--vi-text);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.vi-chip:hover {
+  border-color: var(--vi-orange);
+  color: var(--vi-orange);
+  background: var(--vi-orange-soft);
+}
+
+.vi-chip[data-active='true'] {
+  background: var(--vi-orange-soft);
+  border-color: var(--vi-orange);
+  color: var(--vi-orange);
+  font-weight: 500;
+}
+
+.vi-input {
+  flex: 1 1 auto;
+  min-width: 240px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--vi-border);
+  border-radius: var(--vi-radius-pill);
+  background: var(--vi-bg);
+  font: inherit;
+  font-size: 13px;
+  color: var(--vi-text);
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  box-sizing: border-box;
+}
+
+.vi-input::placeholder {
+  color: var(--vi-text-dim);
+}
+
+.vi-input:focus {
+  border-color: var(--vi-orange);
+  box-shadow: 0 0 0 3px var(--vi-orange-glow);
+}
+
+.vi-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 14px;
+  background: var(--vi-orange);
+  color: #fff;
+  border: none;
+  border-radius: var(--vi-radius-pill);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.vi-btn-primary:hover:not(:disabled) {
+  background: var(--vi-orange-hover);
+}
+
+.vi-btn-primary:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.vi-btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.vi-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  background: var(--vi-bg);
+  border: 1px solid var(--vi-border);
+  border-radius: var(--vi-radius-pill);
+  font: inherit;
+  font-size: 12px;
+  color: var(--vi-text);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.vi-btn-secondary:hover {
+  border-color: var(--vi-orange);
+  color: var(--vi-orange);
+}
+
+.vi-error {
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 10px;
+  background: var(--vi-danger-bg);
+  border: 1px solid var(--vi-danger-border);
+  border-radius: var(--vi-radius-md);
+  font-size: 12px;
+  color: var(--vi-danger);
+  box-sizing: border-box;
+}
+
+/* ===== "No credits" upgrade card ========================================== */
+
+.vi-no-credits {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  background: linear-gradient(135deg, var(--vi-orange-soft) 0%, #fff 100%);
+  border: 1px solid var(--vi-orange);
+  border-radius: var(--vi-radius-md);
+  box-shadow: 0 2px 12px rgba(251, 112, 11, 0.08);
+  margin-top: 4px;
+}
+
+.vi-no-credits-icon {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--vi-orange);
+  color: #fff;
+  border-radius: var(--vi-radius-pill);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.vi-no-credits-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vi-no-credits-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--vi-text);
+  letter-spacing: -0.01em;
+}
+
+.vi-no-credits-subtitle {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--vi-text-dim);
+}
+
+.vi-no-credits-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+.vi-btn-primary-lg {
+  height: 34px;
+  padding: 0 18px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.vi-spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: vi-spin 0.7s linear infinite;
+}
+
+@keyframes vi-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ===== Buyer chip (in buyer info bar) ====================================== */
+
+.vi-buyer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  background: var(--vi-orange-soft);
+  border: 1px solid var(--vi-orange);
+  border-radius: var(--vi-radius-pill);
+  font: inherit;
+  font-size: 11px;
+  color: var(--vi-orange);
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.vi-buyer-chip:hover {
+  background: var(--vi-orange);
+  color: #fff;
+}
+
+/* ===== Inline bubbles deck (chat-bubble continuation, above input) =========
+   The host is mounted as the stable sibling between Shopee's messages surface
+   and input footer. Runtime metrics copied from native Shopee bubbles keep
+   the background, gutter, color, and spacing aligned without touching the
+   virtualized message list.
+   Horizontal gutter and inter-message gap are sampled at runtime from a real
+   seller bubble (see syncShopeeMetrics in index.tsx) and exposed as
+   --vi-msg-pad-l/--vi-msg-pad-r/--vi-msg-gap on the host. */
+
+.vi-deck-inline-bubbles {
+  display: flex;
+  flex-direction: column;
+  /* Same vertical rhythm Shopee uses between consecutive seller messages.
+     Falls back to 8px (matches observed Shopee builds). */
+  gap: var(--vi-msg-gap, 8px);
+}
+
+.vi-bubble {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0;
+  /* Cap matches Shopee's own bubble cap (~78% of message column). */
+  max-width: 78%;
+  align-self: flex-end; /* seller side — same as Shopee's seller bubbles */
+  animation: vi-bubble-in 0.25s ease-out;
+  position: relative;
+}
+
+@keyframes vi-bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.vi-bubble-tag {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 3px;
+}
+
+.vi-bubble-stance {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--vi-radius-pill);
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--vi-seller-bubble-muted);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+
+/* Match Shopee's exact seller-bubble styling — pale teal, sharp top-right
+   corner forming the "tail" pointing back to seller side. Buttons sit
+   flush bottom-right inside the bubble. */
+.vi-bubble-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 6px;
+  background: var(--vi-seller-bubble-bg);
+  border: none;
+  border-radius: 8px 0 8px 8px;
+  color: var(--vi-seller-bubble-fg);
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.vi-bubble-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--vi-seller-bubble-fg);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.vi-bubble-skel {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 4px 0 6px;
+  min-width: 220px;
+}
+
+/* Action bar inside bubble — horizontal row, bottom-right aligned */
+.vi-bubble-actions {
+  display: flex;
+  flex-direction: row;
+  gap: 4px;
+  align-self: flex-end;
+  margin-top: 0;
+}
+
+.vi-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: var(--vi-radius-pill);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  padding: 0;
+  background: transparent;
+  color: var(--vi-text-dim);
+}
+
+.vi-iconbtn-secondary {
+  background: var(--vi-bg);
+  border-color: var(--vi-border);
+  color: var(--vi-text-dim);
+}
+
+.vi-iconbtn-secondary:hover {
+  border-color: var(--vi-orange);
+  color: var(--vi-orange);
+  background: var(--vi-orange-soft);
+}
+
+.vi-iconbtn-primary {
+  background: var(--vi-orange);
+  color: #fff;
+  border-color: var(--vi-orange);
+}
+
+.vi-iconbtn-primary:hover:not(:disabled) {
+  background: var(--vi-orange-hover);
+}
+
+.vi-iconbtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.vi-bubble-loading .vi-bubble-body {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 200px;
+}
+
+.vi-deck-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  background: transparent;
+  border: 1px solid var(--vi-border);
+  border-radius: var(--vi-radius-pill);
+  font: inherit;
+  font-size: 10px;
+  color: var(--vi-text-dim);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  padding: 0;
+}
+
+.vi-deck-iconbtn:hover:not(:disabled) {
+  border-color: var(--vi-orange);
+  color: var(--vi-orange);
+  background: var(--vi-orange-soft);
+}
+
+.vi-deck-iconbtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ===== Inline suggestion deck (between messages and input) ================ */
+
+.vi-deck-inline {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  /* Match Shopee's inter-message gap (sampled at runtime). */
+  gap: var(--vi-msg-gap, 8px);
+  margin: 0;
+  /* Top: same gap as between two native messages so the first bubble sits
+     where the next seller message would. Bottom: small breath before input. */
+  padding:
+    var(--vi-msg-gap, 8px)
+    var(--vi-msg-pad-r, 16px)
+    8px
+    var(--vi-msg-pad-l, 16px);
+  /* Inherit the chat-surface background so there's no visible seam. */
+  background: var(--vi-msg-bg, transparent);
+  border: none;
+  box-sizing: border-box;
+  font-size: 13px;
+}
+
+/* Collapsed state: shrink to a thin strip so it doesn't reserve message-
+   column real estate when the user has hidden suggestions. */
+.vi-deck-inline[data-collapsed='true'] {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  gap: 0;
+}
+
+/* Floating controls — top-right corner, no visual barrier */
+.vi-deck-floating-controls {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  display: flex;
+  gap: 4px;
+  z-index: 2;
+  opacity: 0.55;
+  transition: opacity 0.2s ease;
+}
+
+.vi-deck-inline:hover .vi-deck-floating-controls,
+.vi-deck-floating-controls:focus-within {
+  opacity: 1;
+}
+
+.vi-deck-inline-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (max-width: 900px) {
+  .vi-deck-inline-cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+.vi-card-inline {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--vi-bg);
+  border: 1px solid var(--vi-orange);
+  border-radius: var(--vi-radius-sm);
+  transition: box-shadow 0.15s ease;
+  min-height: 0;
+}
+
+.vi-card-inline:hover {
+  box-shadow: 0 0 0 2px var(--vi-orange-glow);
+}
+
+.vi-card-inline[data-expanded='true'] .vi-card-text {
+  display: block;
+  -webkit-line-clamp: unset;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+/* Below this point the older `.vi-deck` rules remain for fallback / refresh
+   button + skeletons reused by the inline variant. */
+
+/* ===== Suggestion deck (3 cards compact, above input wrap — DEPRECATED) === */
+
+.vi-deck {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 14px 0;
+  padding: 8px 10px;
+  background: var(--vi-bg);
+  border: 1px solid var(--vi-orange);
+  border-radius: var(--vi-radius-md);
+  box-shadow: var(--vi-shadow);
+  box-sizing: border-box;
+}
+
+.vi-deck[data-collapsed='true'] {
+  padding: 4px 10px;
+}
+
+.vi-deck-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+}
+
+.vi-deck-subtitle {
+  font-size: 11px;
+  color: var(--vi-text-dim);
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vi-deck-toggle,
+.vi-deck-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  background: transparent;
+  border: 1px solid var(--vi-border);
+  border-radius: var(--vi-radius-pill);
+  font: inherit;
+  font-size: 11px;
+  color: var(--vi-text-dim);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  flex-shrink: 0;
+}
+
+.vi-deck-toggle:hover,
+.vi-deck-refresh:hover:not(:disabled) {
+  border-color: var(--vi-orange);
+  color: var(--vi-orange);
+  background: var(--vi-orange-soft);
+}
+
+.vi-deck-refresh:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.vi-deck-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (max-width: 900px) {
+  .vi-deck-cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+.vi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--vi-bg-soft);
+  border: 1px solid var(--vi-border);
+  border-radius: var(--vi-radius-sm);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  min-height: 0;
+}
+
+.vi-card:hover {
+  border-color: var(--vi-orange);
+}
+
+.vi-card-tone {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--vi-text-dim);
+}
+
+.vi-card-tone strong {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--vi-orange);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.vi-card-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--vi-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  /* 3 lines max with ellipsis; click "Ver completa" to expand */
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.vi-card[data-expanded='true'] .vi-card-text {
+  display: block;
+  -webkit-line-clamp: unset;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.vi-card-actions {
+  display: flex;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.vi-card-actions .vi-btn-primary,
+.vi-card-actions .vi-btn-secondary {
+  flex: 1;
+  height: 24px;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 0 6px;
+  gap: 3px;
+}
+
+.vi-card-loading {
+  opacity: 0.85;
+}
+
+.vi-skel {
+  height: 9px;
+  background: linear-gradient(90deg, rgba(33, 33, 33, 0.08) 0%, rgba(33, 33, 33, 0.16) 50%, rgba(33, 33, 33, 0.08) 100%);
+  background-size: 200% 100%;
+  border-radius: 4px;
+  animation: vi-shimmer 1.4s ease infinite;
+}
+
+.vi-skel-short {
+  width: 70%;
+}
+
+@keyframes vi-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* Collapsed deck — single-line summary chip */
+.vi-deck-collapsed-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--vi-text-dim);
+}
+
+.vi-deck-collapsed-summary strong {
+  color: var(--vi-orange);
+  font-weight: 600;
+}
+
+/* ===== Banner (auth/terms gate) ============================================ */
+
+.vi-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--vi-orange-soft);
+  border-top: 1px solid var(--vi-orange);
+  font-size: 13px;
+  color: #7c2d12;
+  box-sizing: border-box;
+}
+
+.vi-banner-text {
+  flex: 1;
+}
+
+.vi-banner-cta {
+  padding: 5px 12px;
+  background: var(--vi-orange);
+  color: #fff;
+  border: none;
+  border-radius: var(--vi-radius-pill);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+  flex-shrink: 0;
+}
+
+.vi-banner-cta:hover {
+  background: var(--vi-orange-hover);
+}
