@@ -49,6 +49,22 @@ const cases = [
     intent: 'complaint',
   },
   {
+    name: 'bare product card asks for buyer doubt',
+    messages: [
+      buyer('ProdutoKit 2 Vasos Redondos Pequeno 1,5L com Prato Anti-Dengue Plástico Resistente para Jardim e VarandaR$20,90 - R$21,90R$32,90'),
+    ],
+    hasProduct: true,
+    intent: 'product_card_only',
+  },
+  {
+    name: 'bare product card with no explicit question is product_card_only',
+    messages: [
+      buyer('ProdutoHastes 47cm para Vaso Cuia Suspenso com Gancho Reforçado 3 PontasR$11,90 - R$17,90R$32,90'),
+    ],
+    hasProduct: true,
+    intent: 'product_card_only',
+  },
+  {
     name: 'agency pickup and refund context redirects to Shopee',
     messages: [
       buyer('Meu pedido está pedindo para retirar na agência e não tenho como ir'),

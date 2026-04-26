@@ -43,6 +43,7 @@ export type AttendantGender = 'masculino' | 'feminino' | 'neutro';
 export type Intent =
   | 'greeting'
   | 'product_inquiry'
+  | 'product_card_only'
   | 'product_usage'
   | 'repeat_customer'
   | 'yes_no_question'
@@ -120,6 +121,17 @@ function normalizeIntentText(value: string): string {
     .toLowerCase();
 }
 
+function isProductCardOnlyText(text: string): boolean {
+  const compact = (text || '').replace(/\s+/g, ' ').trim();
+  if (!compact) return false;
+  if (!/^produto/i.test(compact)) return false;
+  if (!/R\$\s*\d/.test(compact)) return false;
+  const normalized = normalizeIntentText(compact);
+  const nonCardQuestion =
+    /(tem|possui|possuem|vende|serve|cabe|funciona|como|qual|quais|quando|porque|por que|pode|consegue|duvida|d[uú]vida|\?)/i;
+  return !nonCardQuestion.test(normalized);
+}
+
 // =============================================================================
 // Intent classification + stance catalog
 // =============================================================================
@@ -156,6 +168,7 @@ export function classifyIntent(
 
   // Image-only marker we inject ourselves
   if (/^\[\d* ?imagens? enviadas?\]$/i.test(text)) return 'image_only';
+  if (isProductCardOnlyText(text)) return 'product_card_only';
 
   // Confused: just "?" or "????" or short nonsense
   if (confusedSignal) {
@@ -282,6 +295,33 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       emoji: '🛒',
       instruction:
         'STANCE: confirme o produto e ofereça enviar opções compatíveis/complementares da loja. Só cite kit, combo ou item específico se esse produto apareceu no contexto; caso contrário, fale de forma genérica.',
+    },
+  ],
+
+  product_card_only: [
+    {
+      value: 'ask_product_question',
+      label: 'Perguntar',
+      subtitle: 'Descobre a dúvida',
+      emoji: '?',
+      instruction:
+        'STANCE: o comprador enviou apenas o card do produto, sem texto/pergunta. NÃO confirme disponibilidade, NÃO venda e NÃO invente diferencial. Pergunte de forma natural qual dúvida ele tem sobre esse produto.',
+    },
+    {
+      value: 'offer_product_help',
+      label: 'Ajudar',
+      subtitle: 'Oferece opções de ajuda',
+      emoji: '✓',
+      instruction:
+        'STANCE: reconheça o produto enviado e ofereça ajuda com informações comuns (medidas, variações, uso, envio ou compra), pedindo para ele dizer o que quer saber. Não cite detalhes que não estejam no contexto.',
+    },
+    {
+      value: 'clarify_intent',
+      label: 'Clarificar',
+      subtitle: 'Pergunta objetivo',
+      emoji: '🔎',
+      instruction:
+        'STANCE: pergunte se ele quer tirar dúvida, confirmar alguma característica ou ajuda para finalizar a compra. Resposta curta, sem afirmar nada sobre estoque, prazo ou benefício.',
     },
   ],
 
