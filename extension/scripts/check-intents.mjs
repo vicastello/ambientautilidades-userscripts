@@ -1,0 +1,103 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import vm from 'node:vm';
+import ts from 'typescript';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const sourcePath = path.resolve(__dirname, '../src/content/inline/buildPrompt.ts');
+const source = readFileSync(sourcePath, 'utf8');
+const { outputText } = ts.transpileModule(source, {
+  compilerOptions: {
+    module: ts.ModuleKind.CommonJS,
+    target: ts.ScriptTarget.ES2020,
+  },
+  fileName: sourcePath,
+});
+
+const module = { exports: {} };
+const context = {
+  module,
+  exports: module.exports,
+  require(id) {
+    throw new Error(`Unexpected runtime import in intent check: ${id}`);
+  },
+};
+vm.runInNewContext(outputText, context, { filename: 'buildPrompt.cjs' });
+
+const { classifyIntent } = module.exports;
+if (typeof classifyIntent !== 'function') {
+  throw new Error('classifyIntent was not exported');
+}
+
+const buyer = (text) => ({ role: 'buyer', text });
+const seller = (text) => ({ role: 'seller', text });
+
+const cases = [
+  {
+    name: 'usage and spare part question is not Shopee redirect',
+    messages: [
+      buyer('Comprei um kit com 3 floreiras. Não veio com furo. Vocês venderiam só o pratinho marrom? Eu estou usando certo?'),
+    ],
+    hasProduct: true,
+    intent: 'product_usage',
+  },
+  {
+    name: 'negative product feedback is complaint',
+    messages: [buyer('Produto não fecha direito. Não gostei. Não compraria de novo')],
+    hasProduct: true,
+    intent: 'complaint',
+  },
+  {
+    name: 'agency pickup and refund context redirects to Shopee',
+    messages: [
+      buyer('Meu pedido está pedindo para retirar na agência e não tenho como ir'),
+      buyer('Façam meu reembolso por favor'),
+      buyer('Eu n irei na agência retirar'),
+    ],
+    hasProduct: false,
+    intent: 'shopee_redirect',
+  },
+  {
+    name: 'confused follow-up after wrong-item complaint stays complaint',
+    messages: [
+      buyer('Veio seis vasos, dois grandes e quatro pequenos. Muito diferente do meu pedido'),
+      buyer('????'),
+    ],
+    hasProduct: true,
+    intent: 'complaint',
+  },
+  {
+    name: 'repeat customer is recognized as loyalty context',
+    messages: [seller('Aguardo seu retorno'), buyer('já é a terceira q compro c vcs')],
+    hasProduct: true,
+    intent: 'repeat_customer',
+  },
+  {
+    name: 'possui/possuem question is yes-no',
+    messages: [buyer('Oi. Possuem o braço para suspender essa floreira?')],
+    hasProduct: true,
+    intent: 'yes_no_question',
+  },
+  {
+    name: 'missing piece remains store-side complaint',
+    messages: [buyer('este faltou 8, para encaixar 2 cestas'), buyer('e veio faltando 1 desse')],
+    hasProduct: true,
+    intent: 'complaint',
+  },
+];
+
+let failed = 0;
+for (const item of cases) {
+  const actual = classifyIntent(item.messages, item.hasProduct);
+  if (actual !== item.intent) {
+    failed += 1;
+    console.error(`FAIL ${item.name}: expected ${item.intent}, got ${actual}`);
+  }
+}
+
+if (failed > 0) {
+  process.exit(1);
+}
+
+console.log(`Intent checks passed (${cases.length})`);

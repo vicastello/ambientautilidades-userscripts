@@ -144,6 +144,12 @@ function slugify(s: string): string {
 }
 
 function cleanMessageText(raw: string): string {
+  if (
+    /Resposta Autom[aá]tica/i.test(raw) ||
+    /A Shopee n[aã]o solicita pagamento|conte[uú]do compartilhado.*monitorado|Denunciar Usu[aá]rio|Pol[ií]tica de Privacidade da Shopee/i.test(raw)
+  ) {
+    return '';
+  }
   return raw
     .replace(/\d{1,2}:\d{2}(?:\s*(?:AM|PM))?/gi, '')
     .split('\n')

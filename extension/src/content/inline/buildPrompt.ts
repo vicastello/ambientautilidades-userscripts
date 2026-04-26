@@ -43,6 +43,8 @@ export type AttendantGender = 'masculino' | 'feminino' | 'neutro';
 export type Intent =
   | 'greeting'
   | 'product_inquiry'
+  | 'product_usage'
+  | 'repeat_customer'
   | 'yes_no_question'
   | 'specs_question'
   | 'image_only'
@@ -111,6 +113,13 @@ function isFirstSellerReply(scraped: ScrapedMessage[]): boolean {
   return scraped.every((m) => m.role !== 'seller');
 }
 
+function normalizeIntentText(value: string): string {
+  return (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
 // =============================================================================
 // Intent classification + stance catalog
 // =============================================================================
@@ -123,35 +132,59 @@ export function classifyIntent(
   scraped: ScrapedMessage[],
   hasProduct: boolean,
 ): Intent {
-  const lastBuyer = [...scraped].reverse().find((m) => m.role === 'buyer');
+  const buyerMessages = scraped.filter((m) => m.role === 'buyer');
+  const lastBuyer = buyerMessages[buyerMessages.length - 1];
   if (!lastBuyer) return 'fallback';
 
   const text = (lastBuyer.text ?? '').trim();
-  const lower = text.toLowerCase();
+  const lower = normalizeIntentText(text);
+  const recentBuyerText = buyerMessages
+    .slice(-4)
+    .map((m) => m.text)
+    .join(' ');
+  const recentLower = normalizeIntentText(recentBuyerText);
+  const hasQ = text.includes('?');
+  const confusedSignal = text.length <= 6 && /^[?!.\s]+$/.test(text);
+  const redirectSignal =
+    /(reembols|devolu[cç][aã]o|devolver|estorno|transport|frete|correios|atrasad|entrega|encomenda|extravia|sumiu|rastreio|agencia|retir|n[aã]o chegou|nao chegou|n[aã]o recebi|nao recebi|\bn\s+(vou|irei|consigo|tenho)|nao\s+(vou|irei|consigo|tenho)\s+(retirar|buscar|pegar))/i;
+  const complaintSignal =
+    /(falt(ou|ando)|veio faltando|n[aã]o fecha|nao fecha|n[aã]o gostei|nao gostei|n[aã]o compraria|nao compraria|quebrad|defeit|errad|trocar|troca\b|n[aã]o funciona|nao funciona|estragad|veio diferent|muito diferent|n[aã]o era|nao era|produto ruim|produto veio|pe[cç]a falt|peca falt)/i;
+  const usageOrPartSignal =
+    /(usando|usar|uso\b|como (plantar|montar|encaixar|usar)|furo|pratinho|pe[cç]a|peca|parte|avuls|vende(ria|m)? s[oó]|so o|so a|compativel|compat[ií]vel|serve|cabe)/i;
+  const repeatCustomerSignal =
+    /(segunda|terceir[ao]|quarta|quinta).{0,24}(compro|compra|comprando|vcs|voces|voc[eê]s|loja)|compro.{0,24}(sempre|de novo|novamente|vcs|voces|voc[eê]s)/i;
 
   // Image-only marker we inject ourselves
   if (/^\[\d* ?imagens? enviadas?\]$/i.test(text)) return 'image_only';
 
   // Confused: just "?" or "????" or short nonsense
-  if (text.length <= 6 && /^[?!.\s]+$/.test(text)) return 'confused';
+  if (confusedSignal) {
+    if (redirectSignal.test(recentLower)) return 'shopee_redirect';
+    if (complaintSignal.test(recentLower)) return 'complaint';
+    return 'confused';
+  }
 
-  // Complaint keywords (highest priority — overrides product/question detection)
+  // Questions about how to use a product, missing/avulsa parts, fit, or
+  // compatibility should be answered by the store first. Do not send these to
+  // Shopee support just because the text contains "não veio".
   if (
-    /(falt(ou|ando)|n[aã]o (chegou|recebi|veio)|quebrad|defeit|errad|atrasad|devolver|reembols|trocar|troca\b|faltand|n[aã]o funciona|estragad|veio diferent|n[aã]o era|extravia|sumi|perdi|sumiu|restituir)/i.test(
-      lower,
-    )
+    usageOrPartSignal.test(lower) &&
+    (hasQ || /furo|pratinho|pe[cç]a|peca|parte|avuls|vende(ria|m)? s[oó]|so o|so a/i.test(lower))
   ) {
-    // Refund / shipping issues → ALWAYS direct to Shopee support (we can't
-    // process refunds; transport tracking is out of seller's hands).
-    if (
-      /(reembols|devolver|devolu[cç][aã]o|restitui|transport|frete|correios|atrasad|entrega|encomenda|extravia|sumiu|n[aã]o (chegou|recebi|veio)|agencia|retir|onde est[aá]|rastreio)/i.test(
-        lower,
-      )
-    ) {
-      return 'shopee_redirect';
-    }
+    return 'product_usage';
+  }
+
+  // Refund / shipping issues → direct to Shopee support. Use recent buyer
+  // context, because the latest message is often short ("não vou retirar")
+  // while the previous one mentions refund/delivery.
+  if (redirectSignal.test(recentLower)) return 'shopee_redirect';
+
+  // Complaint keywords (high priority — overrides product-card detection).
+  if (complaintSignal.test(recentLower)) {
     return 'complaint';
   }
+
+  if (repeatCustomerSignal.test(lower)) return 'repeat_customer';
 
   // Product inquiry: buyer shared a product card OR text is empty/very short and product context exists
   const productCardSignal = /R\$\s*\d|kit\s|produto|prato anti-?dengue/i.test(text);
@@ -168,11 +201,10 @@ export function classifyIntent(
   }
 
   // Question handling
-  const hasQ = text.includes('?');
   if (hasQ) {
     // Yes/no shape: starts with verb of inquiry
     if (
-      /(^|\s)(tem|t[eê]m|vende|aceita|d[aá] pra|pode|consegue|posso|tem como|faz|cabe|serve|combina|funciona|chega|envia)\b/i.test(
+      /(^|\s)(tem|t[eê]m|possui|possuem|vende|aceita|d[aá] pra|pode|consegue|posso|tem como|faz|cabe|serve|combina|funciona|chega|envia)\b/i.test(
         lower,
       )
     ) {
@@ -222,7 +254,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Indica produto da loja',
       emoji: '✨',
       instruction:
-        'STANCE: cumprimente e indique brevemente algum produto popular da loja relacionado ao contexto, convidando-o a explorar.',
+        'STANCE: cumprimente e ofereça enviar opções da loja relacionadas ao que ele procura. NÃO invente nome de produto específico se ele não apareceu no contexto.',
     },
   ],
 
@@ -241,7 +273,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Pergunta qual variação',
       emoji: '📋',
       instruction:
-        'STANCE: confirme disponibilidade brevemente e PERGUNTE detalhes que ajudam a fechar a venda (tamanho desejado, quantidade, cor, CEP pra frete). NÃO peça código/foto do produto — ele JÁ enviou o card.',
+        'STANCE: confirme disponibilidade brevemente e pergunte só o próximo detalhe útil para fechar a venda. Se o card já mostra o produto, NÃO repita perguntas genéricas sobre tamanho/cor/CEP; pergunte variação/quantidade apenas se fizer sentido pelo anúncio, ou ofereça ajuda para finalizar.',
     },
     {
       value: 'suggest_related',
@@ -249,7 +281,61 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Oferece kit / similar',
       emoji: '🛒',
       instruction:
-        'STANCE: confirme o produto e SUGIRA um item complementar ou kit/combo da loja que combina com ele. Mantenha sutil, sem pressão.',
+        'STANCE: confirme o produto e ofereça enviar opções compatíveis/complementares da loja. Só cite kit, combo ou item específico se esse produto apareceu no contexto; caso contrário, fale de forma genérica.',
+    },
+  ],
+
+  product_usage: [
+    {
+      value: 'orient_usage',
+      label: 'Orientar',
+      subtitle: 'Explica uso com cuidado',
+      emoji: '✓',
+      instruction:
+        'STANCE: responda especificamente a dúvida de uso, montagem, compatibilidade ou peça do produto. Use só o que aparece no histórico/contexto; se não tiver certeza, diga que vai verificar com a equipe para orientar corretamente. NÃO direcione para Shopee, NÃO fale de reembolso e NÃO invente instruções técnicas.',
+    },
+    {
+      value: 'check_part',
+      label: 'Peça avulsa',
+      subtitle: 'Verifica reposição/peça',
+      emoji: '🔎',
+      instruction:
+        'STANCE: se o comprador perguntou sobre peça avulsa, peça faltante ou reposição, acolha e diga que vai verificar disponibilidade/reposição dessa peça. Se precisar, peça uma foto curta para confirmar a peça. NÃO peça código do pedido.',
+    },
+    {
+      value: 'confirm_detail',
+      label: 'Confirmar',
+      subtitle: 'Pede detalhe útil',
+      emoji: '?',
+      instruction:
+        'STANCE: peça apenas o detalhe mínimo necessário para responder com segurança (ex: foto da peça, cor, modelo, lado/encaixe). Mostre que entendeu a dúvida principal e evite resposta genérica.',
+    },
+  ],
+
+  repeat_customer: [
+    {
+      value: 'thank_loyalty',
+      label: 'Agradecer',
+      subtitle: 'Reconhece recorrência',
+      emoji: '💛',
+      instruction:
+        'STANCE: agradeça por comprar novamente com a loja e pergunte de forma objetiva em que pode ajudar agora. NÃO diga nada sobre "evitar compras repetidas".',
+    },
+    {
+      value: 'check_need',
+      label: 'Verificar',
+      subtitle: 'Investiga se há problema',
+      emoji: '🔎',
+      instruction:
+        'STANCE: reconheça que é uma compra recorrente e pergunte se há alguma dúvida, problema ou detalhe do produto/pedido que ela quer confirmar. Tom acolhedor e curto.',
+    },
+    {
+      value: 'offer_help',
+      label: 'Ajudar',
+      subtitle: 'Oferece próximo passo',
+      emoji: '✓',
+      instruction:
+        'STANCE: ofereça ajuda prática para acompanhar pedido, tirar dúvida do produto ou indicar opções compatíveis, sem inventar cupom, desconto ou item específico.',
     },
   ],
 
@@ -526,6 +612,15 @@ export function buildPromptMessages({
   behaviour.push(
     'NÃO peça número/código do pedido — temos acesso direto pelo painel da Shopee. Se precisar de info do pedido, consulte o contexto em vez de pedir.',
   );
+  const lastBuyer = [...scraped].reverse().find((m) => m.role === 'buyer');
+  if (lastBuyer?.text) {
+    behaviour.push(
+      `FOCO: responda especificamente à última mensagem real do comprador: "${lastBuyer.text.slice(0, 280)}". Se a resposta não tratar essa dúvida/problema principal, está errada.`,
+    );
+  }
+  behaviour.push(
+    'DADOS: use somente o histórico, produto e sidebar fornecidos. NÃO invente produto complementar, cupom, desconto, medida, material, peça avulsa, prazo ou disponibilidade. Quando faltar dado, diga que vai verificar ou peça só o detalhe mínimo necessário.',
+  );
 
   // Emoji policy
   if (useEmojis) {
@@ -641,6 +736,7 @@ export function buildBatchPromptMessages(
       'Responda APENAS com JSON válido (sem markdown, sem texto antes ou depois), no formato exato:',
       '{"stances":[{"key":"...","text":"..."},{"key":"...","text":"..."},{"key":"...","text":"..."}]}',
       'Cada "text" deve ser a mensagem completa pronta pra enviar pro comprador, respeitando todas as instruções acima.',
+      'Antes de finalizar, confira mentalmente: a resposta trata diretamente a última mensagem real do comprador? Se não, reescreva.',
     ].join('\n'),
   });
 

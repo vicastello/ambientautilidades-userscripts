@@ -36,9 +36,10 @@ import { generateSuggestions } from './suggestionsGen';
  * buyer can restore cached suggestions instantly while a new buyer message
  * is still eligible for one automatic generation.
  */
-const autoTriggeredKeys = new Set<string>();
+const autoTriggeredKeys = new Map<string, number>();
 let pendingDebounce: ReturnType<typeof setTimeout> | null = null;
 const MAX_AUTO_TRIGGER_KEYS = 50;
+const AUTO_TRIGGER_KEY_TTL_MS = 5 * 60 * 1000;
 
 // 300ms is enough to coalesce React renders that fire in quick succession
 // when Shopee re-renders during chat load. Lower than the previous 1200ms
@@ -51,11 +52,26 @@ function getAutoTriggerKey(buyerId: string, scraped: ScrapedMessage[]): string {
 
 function rememberAutoTriggerKey(key: string): void {
   if (autoTriggeredKeys.has(key)) return;
-  autoTriggeredKeys.add(key);
+  autoTriggeredKeys.set(key, Date.now());
   if (autoTriggeredKeys.size > MAX_AUTO_TRIGGER_KEYS) {
     const oldest = autoTriggeredKeys.values().next().value;
-    if (oldest) autoTriggeredKeys.delete(oldest);
+    for (const [candidateKey, candidateAt] of autoTriggeredKeys) {
+      if (candidateAt === oldest) {
+        autoTriggeredKeys.delete(candidateKey);
+        break;
+      }
+    }
   }
+}
+
+function hasFreshAutoTriggerKey(key: string): boolean {
+  const at = autoTriggeredKeys.get(key);
+  if (!at) return false;
+  if (Date.now() - at > AUTO_TRIGGER_KEY_TTL_MS) {
+    autoTriggeredKeys.delete(key);
+    return false;
+  }
+  return true;
 }
 
 function openUpgrade(): void {
@@ -172,7 +188,7 @@ export function SuggestionDeck() {
     // Already auto-generated for this exact conversation. If suggestions were
     // reset by a remount/chat switch, try a cache-only restore; never spend
     // credits again from this branch.
-    if (autoTriggeredKeys.has(targetAutoKey)) {
+    if (hasFreshAutoTriggerKey(targetAutoKey)) {
       if (!hasCurrentSuggestions) {
         void generateSuggestions({ cacheOnly: true });
       }
@@ -189,7 +205,7 @@ export function SuggestionDeck() {
       if (current.buyerId !== targetBuyerId) return;
       if (conversationKey(current.scraped) !== targetConversationKey) return;
       const currentAutoKey = getAutoTriggerKey(current.buyerId, current.scraped);
-      if (autoTriggeredKeys.has(currentAutoKey)) {
+      if (hasFreshAutoTriggerKey(currentAutoKey)) {
         void generateSuggestions({ cacheOnly: true });
         return;
       }
