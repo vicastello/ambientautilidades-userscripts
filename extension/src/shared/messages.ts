@@ -46,6 +46,7 @@ export type VoltRequest =
   | { type: 'terms:get' }
   | { type: 'terms:accept'; payload: { version: string } }
   | { type: 'ui:openPopup'; payload?: { view?: 'plans' | 'dashboard' } }
+  | { type: 'ui:reloadShopeeTabs' }
   | { type: 'ping' };
 
 export type VoltResponseFor<R extends VoltRequest> =
@@ -63,6 +64,7 @@ export type VoltResponseFor<R extends VoltRequest> =
   R extends { type: 'terms:get' } ? TermsDoc :
   R extends { type: 'terms:accept' } ? { ok: true; termsAcceptedAt: string } :
   R extends { type: 'ui:openPopup' } ? { ok: true; method: 'popup' | 'tab' } :
+  R extends { type: 'ui:reloadShopeeTabs' } ? { ok: true; count: number } :
   R extends { type: 'ping' } ? { pong: true; ts: number } :
   never;
 

@@ -30,8 +30,30 @@ chrome.runtime.onInstalled.addListener((details) => {
     chrome.runtime.openOptionsPage().catch(() => {
       /* options page may be disabled in tests */
     });
+    return;
+  }
+  if (details.reason === 'update') {
+    void reloadShopeeTabs();
   }
 });
+
+async function reloadShopeeTabs(): Promise<{ ok: true; count: number }> {
+  try {
+    const tabs = await chrome.tabs.query({
+      url: ['https://seller.shopee.com.br/*', 'https://*.shopee.com.br/*'],
+    });
+    await Promise.all(
+      tabs.map((tab) =>
+        typeof tab.id === 'number'
+          ? chrome.tabs.reload(tab.id).catch(() => undefined)
+          : Promise.resolve(),
+      ),
+    );
+    return { ok: true, count: tabs.length };
+  } catch {
+    return { ok: true, count: 0 };
+  }
+}
 
 /**
  * Serialize unknown errors into the standard envelope format.
@@ -191,6 +213,10 @@ async function handle<R extends VoltRequest>(req: R): Promise<VoltResponseFor<R>
         /* last resort: nothing */
       }
       return { ok: true, method: 'tab' } as VoltResponseFor<R>;
+    }
+
+    case 'ui:reloadShopeeTabs': {
+      return (await reloadShopeeTabs()) as VoltResponseFor<R>;
     }
   }
   // Exhaustiveness check

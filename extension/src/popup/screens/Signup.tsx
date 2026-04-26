@@ -9,6 +9,7 @@ import { Input } from '@/popup/components/Input';
 import { Screen } from '@/popup/components/Screen';
 import { api, ApiError, NetworkError } from '@/shared/api';
 import { setAuthTokens, setCachedUser } from '@/shared/auth';
+import { sendMessage } from '@/shared/messages';
 import type { User } from '@/shared/types';
 
 const schema = z
@@ -78,6 +79,9 @@ export function Signup({ onSuccess, onSwitchToLogin }: SignupProps) {
       );
       await setAuthTokens({ token, refreshToken });
       await setCachedUser(user);
+      void sendMessage({ type: 'ui:reloadShopeeTabs' }).catch(() => {
+        /* best-effort: open Shopee tabs will refresh on next update/focus */
+      });
       onSuccess(user);
     } catch (err) {
       if (err instanceof ApiError) {

@@ -31,6 +31,7 @@ interface MountSlot {
   /** MutationObserver tied to this mount — kept here so we can `.disconnect()`
    *  before creating a new one (prevents leak). */
   metricsObserver?: MutationObserver | null;
+  resizeObserver?: ResizeObserver | null;
 }
 
 // IDs versionados (v2) pra não colidir com hosts deixados por extensões
@@ -253,70 +254,148 @@ function normalizeBackground(value: string | undefined): string | null {
 }
 
 /**
- * Mount the SuggestionDeck as the stable sibling between Shopee's messages
- * surface and the input footer. This avoids ReactVirtualized culling and
- * scroll fights while runtime CSS metrics make the bubbles look native.
+ * Shopee renders chat messages in a ReactVirtualized scroll surface whose id
+ * is literally "#message-virtualized-list". The suggestion deck must live
+ * inside that scroll surface; mounting it as a sibling steals flex height from
+ * the native list and collapses message scrolling.
  */
+function getMessageVirtualList(
+  msgsContainer: HTMLElement,
+): { list: HTMLElement; inner: HTMLElement } | null {
+  const list = msgsContainer.querySelector<HTMLElement>(
+    '[id="#message-virtualized-list"]',
+  );
+  const inner = list?.querySelector<HTMLElement>(
+    '.ReactVirtualized__Grid__innerScrollContainer',
+  );
+  return list && inner ? { list, inner } : null;
+}
+
+function numericStylePx(value: string | null | undefined): number {
+  if (!value) return 0;
+  const n = parseFloat(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function virtualRowsEnd(inner: HTMLElement, host: HTMLElement): number {
+  let end = 0;
+  for (const child of Array.from(inner.children)) {
+    if (child === host || !(child instanceof HTMLElement)) continue;
+    const top =
+      numericStylePx(child.style.top) ||
+      Math.max(0, child.offsetTop);
+    const height =
+      numericStylePx(child.style.height) ||
+      child.getBoundingClientRect().height ||
+      child.offsetHeight;
+    end = Math.max(end, top + height);
+  }
+  return end;
+}
+
+function syncVirtualDeckPlacement(
+  host: HTMLElement,
+  virtualList: HTMLElement,
+  inner: HTMLElement,
+): void {
+  try {
+    const previousReserve = Number(host.dataset.voltVirtualReserve ?? '0') || 0;
+    const baseFromInner = Math.max(
+      0,
+      numericStylePx(inner.style.height) - previousReserve,
+    );
+    const base = Math.max(baseFromInner, virtualRowsEnd(inner, host));
+    const wasNearBottom =
+      virtualList.scrollHeight -
+        virtualList.scrollTop -
+        virtualList.clientHeight <
+      48;
+
+    host.style.position = 'absolute';
+    host.style.left = '0px';
+    host.style.top = `${base}px`;
+    host.style.width = '100%';
+    host.style.boxSizing = 'border-box';
+    host.style.zIndex = '1';
+
+    const hostHeight = Math.ceil(
+      host.getBoundingClientRect().height || host.scrollHeight || 0,
+    );
+    const reserve = hostHeight > 0 ? hostHeight + 12 : 0;
+    const nextHeight = Math.ceil(base + reserve);
+
+    host.dataset.voltVirtualReserve = String(reserve);
+    inner.style.height = `${nextHeight}px`;
+    inner.style.maxHeight = `${nextHeight}px`;
+
+    const revealNewDeck = previousReserve === 0 && reserve > 0;
+    if ((wasNearBottom || revealNewDeck) && virtualList.clientHeight > 0) {
+      const targetScrollTop =
+        reserve > virtualList.clientHeight
+          ? base
+          : Math.max(0, virtualList.scrollHeight - virtualList.clientHeight);
+      virtualList.scrollTop = targetScrollTop;
+      if (revealNewDeck) {
+        requestAnimationFrame(() => {
+          if (host.isConnected && virtualList.isConnected) {
+            virtualList.scrollTop = targetScrollTop;
+          }
+        });
+      }
+    }
+  } catch {
+    /* keep native Shopee scroll intact on placement failures */
+  }
+}
+
 function mountSuggestionDeck(): void {
   const msgsContainer = document.querySelector<HTMLElement>(
     '[data-cy="webchat-conversation-detail-message-container"]',
   );
-  if (!msgsContainer || !msgsContainer.parentElement) {
-    if (slots.deck.host) {
+  const virtual = msgsContainer ? getMessageVirtualList(msgsContainer) : null;
+  if (!msgsContainer || !virtual) {
+    const existing = document.getElementById(slots.deck.hostId);
+    if (slots.deck.host || existing) {
       slots.deck.root?.unmount();
-      slots.deck.host.remove();
+      (slots.deck.host ?? existing)?.remove();
       slots.deck.root = null;
       slots.deck.host = null;
+      try { slots.deck.metricsObserver?.disconnect(); } catch { /* swallow */ }
+      try { slots.deck.resizeObserver?.disconnect(); } catch { /* swallow */ }
+      slots.deck.metricsObserver = null;
+      slots.deck.resizeObserver = null;
     }
     return;
   }
 
-  // **Mount strategy (final):** sibling of messages container, BEFORE the
-  // input wrap. Inside the chat wrapper (`webchat-conversation-detail-chat`)
-  // the layout is `[messages-container][input]`. We insert as
-  // `[messages-container][deck][input]` so the deck pushes the input down
-  // — visually the deck sits at the bottom of the chat area, above the
-  // textarea, in normal layout flow.
-  //
-  // Why NOT inside messages-container:
-  //   - Shopee sets it to `overflow:visible` with FIXED height. Anything
-  //     we add inside renders BELOW the container's box bounds, into dead
-  //     space underneath the input wrap. (That's the bug from v0.1.29
-  //     where bubbles appeared at y=900+.)
-  //
-  // Why this WORKS:
-  //   - The chat wrapper is a flex column. Inserting between msgs and
-  //     input grows the wrapper naturally. Input slides down. Deck visible.
-  //   - No competition with Shopee's #message-virtualized-list scroll.
-  //   - Visual continuity is achieved via CSS: same background as the
-  //     messages container, zero gap above, sibling-of-messages padding.
-  const targetParent = msgsContainer.parentElement;
-  // Use nextElementSibling consistently (skips text/whitespace nodes that
-  // would otherwise make the equality check below fail spuriously and
-  // re-trigger pointless DOM moves on every ensureMounts cycle — M5).
-  const targetAnchor = msgsContainer.nextElementSibling;
+  const targetParent = virtual.inner;
+
+  if (slots.deck.host && !slots.deck.host.isConnected) {
+    try { slots.deck.root?.unmount(); } catch { /* swallow */ }
+    try { slots.deck.metricsObserver?.disconnect(); } catch { /* swallow */ }
+    try { slots.deck.resizeObserver?.disconnect(); } catch { /* swallow */ }
+    slots.deck.root = null;
+    slots.deck.host = null;
+    slots.deck.metricsObserver = null;
+    slots.deck.resizeObserver = null;
+  }
 
   const existing = document.getElementById(slots.deck.hostId);
   if (existing) {
-    // B3 FIX: if the parent changed (Shopee tore down + recreated the chat
-    // wrapper on buyer switch), unmount the React root so the new mount
-    // creates a FRESH component instance. Otherwise the old root keeps
-    // observing stale DOM/state.
     const parentChanged = existing.parentElement !== targetParent;
     if (parentChanged) {
       try { slots.deck.root?.unmount(); } catch { /* swallow */ }
       try { slots.deck.metricsObserver?.disconnect(); } catch { /* swallow */ }
+      try { slots.deck.resizeObserver?.disconnect(); } catch { /* swallow */ }
       try { existing.remove(); } catch { /* swallow */ }
       slots.deck.root = null;
       slots.deck.host = null;
       slots.deck.metricsObserver = null;
+      slots.deck.resizeObserver = null;
       // Fall through to fresh mount below.
     } else {
-      const correctAnchor = msgsContainer.nextElementSibling === existing;
-      if (!correctAnchor) {
-        targetParent.insertBefore(existing, targetAnchor);
-      }
       syncShopeeMetrics(existing, msgsContainer);
+      syncVirtualDeckPlacement(existing, virtual.list, virtual.inner);
       return;
     }
   }
@@ -324,7 +403,7 @@ function mountSuggestionDeck(): void {
   const { host, mountNode } = makeShadowHost(slots.deck.hostId);
   host.setAttribute('data-volt-keep', '1');
   host.setAttribute('data-cy', 'volt-suggestion-deck');
-  targetParent.insertBefore(host, targetAnchor);
+  targetParent.appendChild(host);
   slots.deck.host = host;
   slots.deck.root = createRoot(mountNode);
   slots.deck.root.render(
@@ -334,12 +413,17 @@ function mountSuggestionDeck(): void {
   );
 
   syncShopeeMetrics(host, msgsContainer);
+  requestAnimationFrame(() => {
+    if (!host.isConnected || !virtual.list.isConnected || !virtual.inner.isConnected) return;
+    syncVirtualDeckPlacement(host, virtual.list, virtual.inner);
+  });
 
   // B4 FIX: dispose any previous metrics observer before creating a new
   // one — previous version leaked an observer per mount, causing CSS-var
   // thrashing as the page lived longer.
   try {
     slots.deck.metricsObserver?.disconnect();
+    slots.deck.resizeObserver?.disconnect();
   } catch {
     /* swallow */
   }
@@ -350,7 +434,10 @@ function mountSuggestionDeck(): void {
       metricsRaf = requestAnimationFrame(() => {
         metricsRaf = 0;
         if (!host.isConnected || !msgsContainer.isConnected) return;
+        const currentVirtual = getMessageVirtualList(msgsContainer);
+        if (!currentVirtual || host.parentElement !== currentVirtual.inner) return;
         syncShopeeMetrics(host, msgsContainer);
+        syncVirtualDeckPlacement(host, currentVirtual.list, currentVirtual.inner);
       });
     };
     const obs = new MutationObserver(() => {
@@ -358,6 +445,11 @@ function mountSuggestionDeck(): void {
     });
     obs.observe(msgsContainer, { childList: true, subtree: true });
     slots.deck.metricsObserver = obs;
+    const resizeObs = new ResizeObserver(() => {
+      scheduleMetricsSync();
+    });
+    resizeObs.observe(host);
+    slots.deck.resizeObserver = resizeObs;
   } catch {
     /* swallow */
   }
@@ -383,12 +475,13 @@ function areMountsHealthy(): boolean {
   const banner = document.getElementById(slots.banner.hostId);
   const chip = document.getElementById(slots.chip.hostId);
   const deck = document.getElementById(slots.deck.hostId);
+  const virtual = msgsContainer ? getMessageVirtualList(msgsContainer) : null;
 
   if (!wrap || !toolbar || toolbar.parentElement !== wrap) return false;
   if (!banner || banner.nextElementSibling !== wrap) return false;
   if (!chip || !chip.isConnected) return false;
   if (!msgsContainer) return !deck;
-  return !!deck && deck.parentElement === msgsContainer.parentElement && msgsContainer.nextElementSibling === deck;
+  return !!deck && !!virtual && deck.parentElement === virtual.inner;
 }
 
 // ---------------------------------------------------------------------------
