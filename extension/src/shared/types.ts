@@ -113,7 +113,8 @@ export type SuggestionFeedbackReason =
   | 'accepted'
   | 'bad_response'
   | 'ignored_order_context'
-  | 'asked_unnecessary_confirmation';
+  | 'asked_unnecessary_confirmation'
+  | 'custom_improvement';
 
 export interface SuggestionFeedbackBody {
   generatedText: string;

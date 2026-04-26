@@ -148,6 +148,16 @@ for (const forbidden of ['ProdutoKit', 'Produto enviado', 'card do produto']) {
     console.error(`FAIL product-card-only prompt leaked unnatural phrase: ${forbidden}`);
   }
 }
+for (const required of [
+  'As 3 respostas precisam ser realmente diferentes',
+  'NÃO cumprimente se a loja já respondeu antes',
+  'sem repetir a pergunta genérica',
+]) {
+  if (!productOnlyPrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL product-card-only prompt missing diversity guardrail: ${required}`);
+  }
+}
 
 const polished = parseBatchResponse(
   '{"stances":[{"key":"offer_product_help","text":"Posso te ajudar com: medidas, variações, envio ou compra. Me fala qual é o que você quer saber."},{"key":"orient_usage","text":"Já vou te enviar o link da peça avulsa para você comprar p/ substituir."}]}',

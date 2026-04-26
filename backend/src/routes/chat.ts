@@ -146,6 +146,10 @@ function buildSuggestionTrainingMessages(rows: Message[]): ChatMessage[] {
       .map((row) => row.model?.replace(/^volt-suggestion-feedback:/, '') ?? '')
       .filter(Boolean),
   );
+  const freeformCorrections = rows
+    .filter((row) => row.feedbackAction === 'rejected' && row.finalText)
+    .slice(0, 5)
+    .map((row) => row.finalText!.slice(0, 400));
 
   const rules: string[] = [];
   if (rejectedReasons.has('ignored_order_context')) {
@@ -161,6 +165,13 @@ function buildSuggestionTrainingMessages(rows: Message[]): ChatMessage[] {
   if (rejectedReasons.has('bad_response')) {
     rules.push(
       'O vendedor rejeitou sugestões genéricas. Prefira respostas específicas, curtas e diretamente conectadas à pergunta do comprador.',
+    );
+  }
+  if (freeformCorrections.length > 0) {
+    rules.push(
+      `Correções livres recentes do vendedor que devem guiar próximas respostas:\n${freeformCorrections
+        .map((text, index) => `${index + 1}. ${text}`)
+        .join('\n')}`,
     );
   }
   if (approved.length > 0) {

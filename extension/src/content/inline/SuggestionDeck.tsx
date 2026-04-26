@@ -165,9 +165,13 @@ export function SuggestionDeck() {
   const state = useSyncExternalStore(panelStore.subscribe, panelStore.getState);
   const [collapsed, setCollapsed] = useState(false);
   const [feedbackByStance, setFeedbackByStance] = useState<Record<string, string>>({});
+  const [improvementOpen, setImprovementOpen] = useState<Record<string, boolean>>({});
+  const [improvementText, setImprovementText] = useState<Record<string, string>>({});
 
   useEffect(() => {
     setFeedbackByStance({});
+    setImprovementOpen({});
+    setImprovementText({});
   }, [state.buyerId, state.suggestionsKey]);
 
   function markFeedback(
@@ -175,6 +179,7 @@ export function SuggestionDeck() {
     text: string,
     action: 'accepted' | 'rejected',
     reason: SuggestionFeedbackReason,
+    finalText?: string | null,
   ): void {
     if (!state.buyerId) return;
     setFeedbackByStance((prev) => ({ ...prev, [stance]: reason }));
@@ -185,10 +190,18 @@ export function SuggestionDeck() {
         generatedText: text,
         action,
         reason,
+        finalText,
       },
     }).catch(() => {
       setFeedbackByStance((prev) => ({ ...prev, [stance]: 'error' }));
     });
+  }
+
+  function submitImprovement(stance: string, text: string): void {
+    const note = (improvementText[stance] ?? '').trim();
+    if (!note) return;
+    markFeedback(stance, text, 'rejected', 'custom_improvement', note);
+    setImprovementOpen((prev) => ({ ...prev, [stance]: false }));
   }
 
   // Strict per-conversation auto-trigger. The dedupe key includes the buyer
@@ -469,7 +482,50 @@ export function SuggestionDeck() {
                         >
                           Confirmação
                         </button>
+                        <button
+                          type="button"
+                          className="vi-feedback-btn"
+                          data-active={improvementOpen[sug.stance] ? 'true' : 'false'}
+                          onClick={() =>
+                            setImprovementOpen((prev) => ({
+                              ...prev,
+                              [sug.stance]: !prev[sug.stance],
+                            }))
+                          }
+                          title="Escrever uma orientação para a Volt aprender"
+                        >
+                          Melhorar
+                        </button>
                       </div>
+                      {improvementOpen[sug.stance] && (
+                        <form
+                          className="vi-feedback-input-row"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            submitImprovement(sug.stance, sug.text);
+                          }}
+                        >
+                          <input
+                            className="vi-feedback-input"
+                            value={improvementText[sug.stance] ?? ''}
+                            onChange={(e) =>
+                              setImprovementText((prev) => ({
+                                ...prev,
+                                [sug.stance]: e.currentTarget.value,
+                              }))
+                            }
+                            placeholder="Ex: não cumprimente de novo; ofereça medidas e link"
+                            aria-label="Sugestão de melhoria para treinar a Volt"
+                          />
+                          <button
+                            type="submit"
+                            className="vi-feedback-submit"
+                            disabled={!improvementText[sug.stance]?.trim()}
+                          >
+                            Treinar
+                          </button>
+                        </form>
+                      )}
                     </>
                   )}
                 </div>

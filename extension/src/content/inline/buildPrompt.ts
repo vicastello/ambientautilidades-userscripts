@@ -313,7 +313,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Descobre a dúvida',
       emoji: '?',
       instruction:
-        'STANCE: o comprador enviou apenas um produto, sem texto/pergunta. Responda como pessoa no chat: "Oi! Tudo bem? Me fala qual é sua dúvida sobre esse produto." ou variação natural. NÃO confirme disponibilidade, NÃO venda, NÃO cite o nome completo do produto e NÃO use a palavra "card".',
+        'STANCE: o comprador enviou apenas um produto, sem texto/pergunta. Pergunte de forma bem curta qual é a dúvida dele: "Me fala qual é sua dúvida sobre esse produto que te ajudo." ou variação natural. NÃO cumprimente se a loja já respondeu antes. NÃO confirme disponibilidade, NÃO venda, NÃO cite o nome completo do produto e NÃO use a palavra "card".',
     },
     {
       value: 'offer_product_help',
@@ -321,7 +321,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Oferece opções de ajuda',
       emoji: '✓',
       instruction:
-        'STANCE: ofereça ajuda de forma simples, em uma frase corrida, sem dois-pontos/lista: "Posso te ajudar com medidas, variações ou envio. Me fala o que você quer saber." ou variação parecida. Comece direto e natural, sem rótulos técnicos, sem nome completo do produto e sem linguagem interna.',
+        'STANCE: ofereça caminhos de ajuda sem perguntar a mesma coisa da stance Perguntar. Exemplo: "Posso te ajudar com medidas, detalhes do produto, envio ou compra." Sem dois-pontos/lista, sem nome completo do produto e sem linguagem interna.',
     },
     {
       value: 'clarify_intent',
@@ -329,7 +329,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Pergunta objetivo',
       emoji: '🔎',
       instruction:
-        'STANCE: pergunte de forma curta se ele quer saber alguma medida, confirmar uma característica ou ajuda para finalizar. Sem afirmar estoque, prazo ou benefício.',
+        'STANCE: puxe para ação de compra sem repetir a pergunta genérica. Exemplo: "Se quiser, também posso te orientar para escolher a opção certa e finalizar a compra." Sem afirmar estoque, prazo ou benefício.',
     },
   ],
 
@@ -836,6 +836,7 @@ export function buildBatchPromptMessages(
       'Responda APENAS com JSON válido (sem markdown, sem texto antes ou depois), no formato exato:',
       '{"stances":[{"key":"...","text":"..."},{"key":"...","text":"..."},{"key":"...","text":"..."}]}',
       'Cada "text" deve ser a mensagem completa pronta pra enviar pro comprador, respeitando todas as instruções acima.',
+      'As 3 respostas precisam ser realmente diferentes entre si. Não repita a mesma pergunta com outras palavras.',
       'Antes de finalizar, confira mentalmente: a resposta trata diretamente a última mensagem real do comprador? Se não, reescreva.',
     ].join('\n'),
   });

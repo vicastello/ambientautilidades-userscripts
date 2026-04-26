@@ -473,6 +473,48 @@
   color: #047967;
 }
 
+.vi-feedback-input-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+}
+
+.vi-feedback-input {
+  flex: 1;
+  min-width: 180px;
+  height: 28px;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  border-radius: var(--vi-radius-pill);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--vi-seller-bubble-fg);
+  padding: 0 10px;
+  font-size: 11px;
+  outline: none;
+}
+
+.vi-feedback-input:focus {
+  border-color: var(--vi-orange);
+  box-shadow: 0 0 0 2px var(--vi-orange-soft);
+}
+
+.vi-feedback-submit {
+  height: 28px;
+  border: 1px solid var(--vi-orange);
+  border-radius: var(--vi-radius-pill);
+  background: var(--vi-orange);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 10px;
+  cursor: pointer;
+}
+
+.vi-feedback-submit:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .vi-iconbtn {
   display: inline-flex;
   align-items: center;
