@@ -123,6 +123,7 @@ function normalizeIntentText(value: string): string {
 
 function isProductCardOnlyText(text: string): boolean {
   const compact = (text || '').replace(/\s+/g, ' ').trim();
+  if (/^\[produto enviado sem mensagem\]$/i.test(compact)) return true;
   if (!compact) return false;
   if (!/^produto/i.test(compact)) return false;
   if (!/R\$\s*\d/.test(compact)) return false;
@@ -130,6 +131,13 @@ function isProductCardOnlyText(text: string): boolean {
   const nonCardQuestion =
     /(tem|possui|possuem|vende|serve|cabe|funciona|como|qual|quais|quando|porque|por que|pode|consegue|duvida|d[uú]vida|\?)/i;
   return !nonCardQuestion.test(normalized);
+}
+
+function describeLastBuyerForPrompt(text: string): string {
+  if (isProductCardOnlyText(text)) {
+    return 'o comprador enviou apenas um produto, sem escrever pergunta. Pergunte qual é a dúvida dele de forma curta e natural.';
+  }
+  return `responda especificamente à última mensagem real do comprador: "${text.slice(0, 280)}"`;
 }
 
 // =============================================================================
@@ -305,7 +313,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Descobre a dúvida',
       emoji: '?',
       instruction:
-        'STANCE: o comprador enviou apenas o card do produto, sem texto/pergunta. NÃO confirme disponibilidade, NÃO venda e NÃO invente diferencial. Pergunte de forma natural qual dúvida ele tem sobre esse produto.',
+        'STANCE: o comprador enviou apenas um produto, sem texto/pergunta. Responda como pessoa no chat: "Oi! Tudo bem? Me fala qual é sua dúvida sobre esse produto." ou variação natural. NÃO confirme disponibilidade, NÃO venda, NÃO cite o nome completo do produto e NÃO use a palavra "card".',
     },
     {
       value: 'offer_product_help',
@@ -313,7 +321,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Oferece opções de ajuda',
       emoji: '✓',
       instruction:
-        'STANCE: reconheça o produto enviado e ofereça ajuda com informações comuns (medidas, variações, uso, envio ou compra), pedindo para ele dizer o que quer saber. Não cite detalhes que não estejam no contexto.',
+        'STANCE: ofereça ajuda de forma simples, em uma frase corrida, sem dois-pontos/lista: "Posso te ajudar com medidas, variações ou envio. Me fala o que você quer saber." ou variação parecida. Comece direto e natural, sem rótulos técnicos, sem nome completo do produto e sem linguagem interna.',
     },
     {
       value: 'clarify_intent',
@@ -321,7 +329,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Pergunta objetivo',
       emoji: '🔎',
       instruction:
-        'STANCE: pergunte se ele quer tirar dúvida, confirmar alguma característica ou ajuda para finalizar a compra. Resposta curta, sem afirmar nada sobre estoque, prazo ou benefício.',
+        'STANCE: pergunte de forma curta se ele quer saber alguma medida, confirmar uma característica ou ajuda para finalizar. Sem afirmar estoque, prazo ou benefício.',
     },
   ],
 
@@ -652,10 +660,13 @@ export function buildPromptMessages({
   behaviour.push(
     'NÃO peça número/código do pedido — temos acesso direto pelo painel da Shopee. Se precisar de info do pedido, consulte o contexto em vez de pedir.',
   );
+  behaviour.push(
+    'NATURALIDADE: escreva como atendente de chat, com frases simples e humanas. Evite termos internos como "card", rótulos técnicos sobre o item, "última mensagem", "contexto" ou nomes longos colados. Evite imperativos secos como "Diga", listas com dois-pontos e frases truncadas tipo "qual é o que"; prefira "me fala", "te ajudo" e perguntas diretas. Se precisar mencionar o item, use "esse produto" ou um nome curto.',
+  );
   const lastBuyer = [...scraped].reverse().find((m) => m.role === 'buyer');
   if (lastBuyer?.text) {
     behaviour.push(
-      `FOCO: responda especificamente à última mensagem real do comprador: "${lastBuyer.text.slice(0, 280)}". Se a resposta não tratar essa dúvida/problema principal, está errada.`,
+      `FOCO: ${describeLastBuyerForPrompt(lastBuyer.text)}. Se a resposta não tratar essa dúvida/problema principal, está errada.`,
     );
   }
   behaviour.push(
@@ -787,6 +798,16 @@ export function buildBatchPromptMessages(
  * Parse JSON output from buildBatchPromptMessages. Returns a Map of
  * stance key → text. Tolerant: accepts ```json fences, trailing text, etc.
  */
+function polishSuggestionText(text: string): string {
+  return text
+    .replace(/\bcom:\s+/gi, 'com ')
+    .replace(/\bMe fala qual é o que você quer saber\b/g, 'Me fala o que você quer saber')
+    .replace(/\bme fala qual é o que você quer saber\b/g, 'me fala o que você quer saber')
+    .replace(/\bqual é o que\b/gi, 'o que')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function parseBatchResponse(raw: string): Map<string, string> {
   const out = new Map<string, string>();
   // Strip code fences if present
@@ -799,7 +820,7 @@ export function parseBatchResponse(raw: string): Map<string, string> {
     const obj = JSON.parse(m[0]) as { stances?: Array<{ key?: string; text?: string }> };
     for (const s of obj.stances ?? []) {
       if (s.key && typeof s.text === 'string' && s.text.trim()) {
-        out.set(s.key, s.text.trim());
+        out.set(s.key, polishSuggestionText(s.text));
       }
     }
   } catch {

@@ -165,6 +165,36 @@ function cleanMessageText(raw: string): string {
     .trim();
 }
 
+function normalizeForIntent(value: string): string {
+  return (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function cleanProductTitleFromText(raw: string): string {
+  let text = (raw || '').replace(/\s+/g, ' ').trim();
+  text = text
+    .replace(/^O cliente está perguntando sobre (este|esse) produto\s*/i, '')
+    .replace(/^Você está perguntando sobre esse produto\s*/i, '')
+    .replace(/^Expandir\s*/i, '')
+    .replace(/^Produto\s*/i, '')
+    .replace(/^Produto(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9])/u, '');
+  const priceIndex = text.search(/R\$\s*\d/);
+  if (priceIndex > 0) text = text.slice(0, priceIndex);
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+function isBareProductCardText(text: string): boolean {
+  const cleaned = (text || '').replace(/\s+/g, ' ').trim();
+  if (!/^Produto/i.test(cleaned)) return false;
+  if (!/R\$\s*\d/.test(cleaned)) return false;
+  const normalized = normalizeForIntent(cleaned);
+  return !/(tem|possui|possuem|vende|serve|cabe|funciona|como|qual|quais|quando|porque|por que|pode|consegue|duvida|d[uú]vida|\?)/i.test(
+    normalized,
+  );
+}
+
 function detectRole(node: Element): ScrapedRole {
   const cy = node.getAttribute('data-cy') || '';
   if (cy === 'webchat-message-send') return 'seller';
@@ -208,6 +238,9 @@ export function scrapeConversation(): ScrapedMessage[] {
     // A message that is purely text might still be valuable; one that's only
     // images becomes "[imagem enviada]" text so the model knows context.
     let finalText = text;
+    if (isBareProductCardText(finalText)) {
+      finalText = '[produto enviado sem mensagem]';
+    }
     if (!finalText && images.length > 0) {
       finalText = `[${images.length === 1 ? 'imagem enviada' : `${images.length} imagens enviadas`}]`;
     }
@@ -316,10 +349,11 @@ export function getProductContext(): ScrapedProduct | null {
     const text = (node.textContent || '').replace(/\s+/g, ' ').trim();
     // Must look like a product card — has price OR product-keyword markers
     if (!/R\$\s*\d|item|kit|total|produto/i.test(text)) continue;
+    const title = cleanProductTitleFromText(text);
     return {
       img: img.src,
-      title: text.slice(0, 150),
-      desc: text.slice(150, 270),
+      title: title || text.slice(0, 150),
+      desc: title ? '' : text.slice(150, 270),
     };
   }
   return null;

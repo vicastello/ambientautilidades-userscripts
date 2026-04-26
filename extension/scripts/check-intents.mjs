@@ -25,9 +25,21 @@ const context = {
 };
 vm.runInNewContext(outputText, context, { filename: 'buildPrompt.cjs' });
 
-const { classifyIntent } = module.exports;
+const {
+  buildBatchPromptMessages,
+  classifyIntent,
+  getStancesForIntent,
+  parseBatchResponse,
+} = module.exports;
 if (typeof classifyIntent !== 'function') {
   throw new Error('classifyIntent was not exported');
+}
+if (
+  typeof buildBatchPromptMessages !== 'function' ||
+  typeof getStancesForIntent !== 'function' ||
+  typeof parseBatchResponse !== 'function'
+) {
+  throw new Error('Prompt helpers were not exported');
 }
 
 const buyer = (text) => ({ role: 'buyer', text });
@@ -110,6 +122,42 @@ for (const item of cases) {
     failed += 1;
     console.error(`FAIL ${item.name}: expected ${item.intent}, got ${actual}`);
   }
+}
+
+const productOnlyMessages = [buyer('[produto enviado sem mensagem]')];
+const productOnlyIntent = classifyIntent(productOnlyMessages, true);
+const productOnlyPrompt = buildBatchPromptMessages({
+  scraped: productOnlyMessages,
+  product: {
+    img: '',
+    title: 'Kit 2 Vasos Redondos Pequeno 1,5L com Prato Anti-Dengue Plástico Resistente para Jardim e Varanda',
+    desc: '',
+  },
+  order: null,
+  intent: productOnlyIntent,
+  stances: getStancesForIntent(productOnlyIntent),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+
+for (const forbidden of ['ProdutoKit', 'Produto enviado', 'card do produto']) {
+  if (productOnlyPrompt.includes(forbidden)) {
+    failed += 1;
+    console.error(`FAIL product-card-only prompt leaked unnatural phrase: ${forbidden}`);
+  }
+}
+
+const polished = parseBatchResponse(
+  '{"stances":[{"key":"offer_product_help","text":"Posso te ajudar com: medidas, variações, envio ou compra. Me fala qual é o que você quer saber."}]}',
+).get('offer_product_help');
+if (
+  polished !==
+  'Posso te ajudar com medidas, variações, envio ou compra. Me fala o que você quer saber.'
+) {
+  failed += 1;
+  console.error(`FAIL suggestion polishing produced: ${polished}`);
 }
 
 if (failed > 0) {

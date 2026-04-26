@@ -1,6 +1,6 @@
 import { Router, type Response } from 'express';
 import { z } from 'zod';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { messages, users, type Message, type User } from '../db/schema.js';
 import { calculateCreditCost, type ProviderId } from '../lib/credits.js';
@@ -142,6 +142,10 @@ const LOW_CREDITS_RATIO = 0.1;
 const SUGGEST_PROVIDER_TIMEOUT_MS = 25_000;
 const SUGGEST_MAX_OUTPUT_TOKENS = 1_600;
 const SUGGEST_RETRY_MAX_OUTPUT_TOKENS = 2_400;
+
+function decrementCreditsSql(amount: number) {
+  return sql<number>`greatest(0, ${users.credits} - ${amount})`;
+}
 
 router.post(
   '/completions',
@@ -297,11 +301,12 @@ router.post(
     let creditsRemaining = user.credits;
     if (!usedByok) {
       creditsUsed = calculateCreditCost(providerId, providerRes.usage, providerRes.model);
-      creditsRemaining = Math.max(0, user.credits - creditsUsed);
-      await db
+      const [updatedUser] = await db
         .update(users)
-        .set({ credits: creditsRemaining, updatedAt: new Date() })
-        .where(eq(users.id, user.id));
+        .set({ credits: decrementCreditsSql(creditsUsed), updatedAt: new Date() })
+        .where(eq(users.id, user.id))
+        .returning({ credits: users.credits });
+      creditsRemaining = updatedUser?.credits ?? Math.max(0, user.credits - creditsUsed);
 
       // Low-credits notification — fire-and-forget. dedupe is handled by email_log
       // (24h window per template+recipient).
@@ -547,7 +552,7 @@ router.post(
     if (!usedByok && creditsUsed > 0) {
       void db
         .update(users)
-        .set({ credits: creditsRemaining, updatedAt: new Date() })
+        .set({ credits: decrementCreditsSql(creditsUsed), updatedAt: new Date() })
         .where(eq(users.id, user.id))
         .catch((err) => logger.warn({ err }, 'suggest: deferred credit debit failed'));
 
