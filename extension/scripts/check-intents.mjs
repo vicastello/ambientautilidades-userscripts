@@ -150,7 +150,7 @@ for (const forbidden of ['ProdutoKit', 'Produto enviado', 'card do produto']) {
 }
 
 const polished = parseBatchResponse(
-  '{"stances":[{"key":"offer_product_help","text":"Posso te ajudar com: medidas, variações, envio ou compra. Me fala qual é o que você quer saber."}]}',
+  '{"stances":[{"key":"offer_product_help","text":"Posso te ajudar com: medidas, variações, envio ou compra. Me fala qual é o que você quer saber."},{"key":"orient_usage","text":"Já vou te enviar o link da peça avulsa para você comprar p/ substituir."}]}',
 ).get('offer_product_help');
 if (
   polished !==
@@ -158,6 +158,52 @@ if (
 ) {
   failed += 1;
   console.error(`FAIL suggestion polishing produced: ${polished}`);
+}
+const polishedUsage = parseBatchResponse(
+  '{"stances":[{"key":"orient_usage","text":"Já vou te enviar o link da peça avulsa para você comprar p/ substituir."}]}',
+).get('orient_usage');
+if (polishedUsage !== 'Já vou te enviar o link para comprar separado.') {
+  failed += 1;
+  console.error(`FAIL usage polishing produced: ${polishedUsage}`);
+}
+
+const usageMessages = [
+  buyer(
+    'Comprei um kit com 3 floreira anti dengue. Como não veio com furo, perguntei a IA como eu iria plantar. Vocês venderiam só o pratinho marrom? Eu estou usando certo, conforme a IA ensinou?',
+  ),
+];
+const sellerDraftPrompt = buildBatchPromptMessages({
+  scraped: usageMessages,
+  product: {
+    img: '',
+    title: 'Kit 3 Floreiras com Prato Anti-Dengue 5,6L Jardineiras Vasos Plásticos Retangulares Diversas Cores',
+    desc: '',
+  },
+  order: null,
+  intent: classifyIntent(usageMessages, true),
+  stances: getStancesForIntent('product_usage'),
+  length: 'curto',
+  useEmojis: false,
+  customInstruction:
+    'Os pratinhos deveriam ficar embaixo do vaso, não dentro dele. E temos os pratinhos avulsos para venda, vou te enviar o link',
+})
+  .map((m) => m.content)
+  .join('\n');
+
+for (const required of [
+  'fonte factual prioritária',
+  'NÃO transforme em "vou verificar"',
+  'NÃO invente links',
+  'não peça foto',
+]) {
+  if (!sellerDraftPrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL seller-draft prompt missing guardrail: ${required}`);
+  }
+}
+if (/vou verificar disponibilidade|peça uma foto curta|peça apenas o detalhe mínimo/i.test(sellerDraftPrompt)) {
+  failed += 1;
+  console.error('FAIL seller-draft prompt still contains generic product_usage verification stance');
 }
 
 if (failed > 0) {

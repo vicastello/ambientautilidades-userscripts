@@ -622,6 +622,29 @@ function genderInstruction(gender: AttendantGender): string {
   return '';
 }
 
+function hasSellerDraft(customInstruction?: string): boolean {
+  return !!customInstruction?.trim();
+}
+
+function sellerDraftInstruction(customInstruction: string): string {
+  return [
+    'INSTRUÇÃO DO VENDEDOR: trate o texto abaixo como fonte factual prioritária e como rascunho da resposta.',
+    'Preserve os fatos informados pelo vendedor. Se o vendedor afirma "temos", "fica", "deve" ou "vou enviar", NÃO transforme em "vou verificar", NÃO peça confirmação e NÃO enfraqueça a informação.',
+    'NÃO invente links, URLs ou identificadores de produto. Se o vendedor disse que vai enviar o link mas não colou uma URL, escreva apenas "vou te enviar o link" ou "já te envio o link".',
+    'Sua tarefa é só melhorar a naturalidade, clareza e tom de atendimento, mantendo a resposta pronta para enviar.',
+    `Rascunho do vendedor: "${customInstruction.trim()}"`,
+  ].join(' ');
+}
+
+function sellerDraftStanceInstruction(stance: StanceMeta, index: number): string {
+  const variants = [
+    'reescreva o rascunho em uma versão natural e completa, corrigindo a orientação e dizendo que vai enviar o link da peça avulsa.',
+    'reescreva o rascunho em uma versão curta e direta, preservando que o pratinho fica embaixo do vaso, que a peça avulsa está disponível e que o link será enviado.',
+    'reescreva o rascunho em uma versão mais acolhedora, validando a dúvida do comprador e encerrando que já vai enviar o link.',
+  ];
+  return `- key: "${stance.value}" — ${variants[index] ?? variants[0]} Não invente detalhes, não invente URL/link, não peça foto e não diga que vai verificar.`;
+}
+
 export function buildPromptMessages({
   scraped,
   product,
@@ -661,7 +684,10 @@ export function buildPromptMessages({
     'NÃO peça número/código do pedido — temos acesso direto pelo painel da Shopee. Se precisar de info do pedido, consulte o contexto em vez de pedir.',
   );
   behaviour.push(
-    'NATURALIDADE: escreva como atendente de chat, com frases simples e humanas. Evite termos internos como "card", rótulos técnicos sobre o item, "última mensagem", "contexto" ou nomes longos colados. Evite imperativos secos como "Diga", listas com dois-pontos e frases truncadas tipo "qual é o que"; prefira "me fala", "te ajudo" e perguntas diretas. Se precisar mencionar o item, use "esse produto" ou um nome curto.',
+    'LINKS: nunca invente URL, slug, código ou link de produto. Só inclua link literal se ele apareceu no contexto ou na instrução do vendedor.',
+  );
+  behaviour.push(
+    'NATURALIDADE: escreva como atendente de chat, com frases simples e humanas. Evite termos internos como "card", rótulos técnicos sobre o item, "última mensagem", "contexto" ou nomes longos colados. Evite imperativos secos como "Diga", listas com dois-pontos, abreviações tipo "p/" e frases truncadas tipo "qual é o que"; prefira "me fala", "te ajudo" e perguntas diretas. Se precisar mencionar o item, use "esse produto" ou um nome curto.',
   );
   const lastBuyer = [...scraped].reverse().find((m) => m.role === 'buyer');
   if (lastBuyer?.text) {
@@ -669,9 +695,15 @@ export function buildPromptMessages({
       `FOCO: ${describeLastBuyerForPrompt(lastBuyer.text)}. Se a resposta não tratar essa dúvida/problema principal, está errada.`,
     );
   }
-  behaviour.push(
-    'DADOS: use somente o histórico, produto e sidebar fornecidos. NÃO invente produto complementar, cupom, desconto, medida, material, peça avulsa, prazo ou disponibilidade. Quando faltar dado, diga que vai verificar ou peça só o detalhe mínimo necessário.',
-  );
+  if (hasSellerDraft(customInstruction)) {
+    behaviour.push(
+      'DADOS: use histórico, produto, sidebar e principalmente a instrução do vendedor. NÃO invente produto complementar, cupom, desconto, medida, material ou prazo. Fatos explicitamente informados pelo vendedor podem e devem ser afirmados.',
+    );
+  } else {
+    behaviour.push(
+      'DADOS: use somente o histórico, produto e sidebar fornecidos. NÃO invente produto complementar, cupom, desconto, medida, material, peça avulsa, prazo ou disponibilidade. Quando faltar dado, diga que vai verificar ou peça só o detalhe mínimo necessário.',
+    );
+  }
 
   // Emoji policy
   if (useEmojis) {
@@ -727,7 +759,7 @@ export function buildPromptMessages({
   if (customInstruction && customInstruction.trim()) {
     out.push({
       role: 'user',
-      content: `(instrução adicional do vendedor: ${customInstruction.trim()})`,
+      content: sellerDraftInstruction(customInstruction),
     });
   }
 
@@ -771,17 +803,21 @@ export function buildBatchPromptMessages(
 
   // Append a final user instruction listing the 3 stances with their
   // individual instructions, asking for JSON output.
+  const customMode = hasSellerDraft(args.customInstruction);
   const stanceBlock = args.stances
-    .map(
-      (s) =>
-        `- key: "${s.value}" — ${s.instruction.replace(/^STANCE:\s*/, '')}`,
+    .map((s, index) =>
+      customMode
+        ? sellerDraftStanceInstruction(s, index)
+        : `- key: "${s.value}" — ${s.instruction.replace(/^STANCE:\s*/, '')}`,
     )
     .join('\n');
 
   base.push({
     role: 'user',
     content: [
-      'Gere AGORA 3 respostas DISTINTAS pra essa conversa, uma por stance abaixo:',
+      customMode
+        ? 'Gere AGORA 3 versões naturais do rascunho do vendedor, uma por key abaixo. O rascunho é a fonte principal; não contradiga nem enfraqueça os fatos dele.'
+        : 'Gere AGORA 3 respostas DISTINTAS pra essa conversa, uma por stance abaixo:',
       stanceBlock,
       '',
       'Responda APENAS com JSON válido (sem markdown, sem texto antes ou depois), no formato exato:',
@@ -801,6 +837,11 @@ export function buildBatchPromptMessages(
 function polishSuggestionText(text: string): string {
   return text
     .replace(/\bcom:\s+/gi, 'com ')
+    .replace(/\bp\//gi, 'para')
+    .replace(
+      /\blink da peça avulsa para você comprar para substituir\b/gi,
+      'link para comprar separado',
+    )
     .replace(/\bMe fala qual é o que você quer saber\b/g, 'Me fala o que você quer saber')
     .replace(/\bme fala qual é o que você quer saber\b/g, 'me fala o que você quer saber')
     .replace(/\bqual é o que\b/gi, 'o que')
