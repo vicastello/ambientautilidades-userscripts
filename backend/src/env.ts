@@ -20,6 +20,7 @@ const envSchema = z.object({
   BYOK_ENCRYPTION_KEY: z.string().regex(/^[0-9a-fA-F]{64}$/, 'BYOK_ENCRYPTION_KEY must be 64 hex chars'),
 
   VOLT_OPENAI_KEY: z.string().optional().default(''),
+  VOLT_OPENAI_MODEL: z.string().optional().default(''),
   VOLT_ANTHROPIC_KEY: z.string().optional().default(''),
   SIGNUP_FREE_CREDITS: z.coerce.number().int().nonnegative().default(50),
 

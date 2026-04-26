@@ -116,11 +116,40 @@ export type SuggestionFeedbackReason =
   | 'asked_unnecessary_confirmation'
   | 'custom_improvement';
 
+export interface SuggestionTrainingContext {
+  version: 1;
+  source: 'shopee_seller_extension';
+  conversationKey?: string;
+  tone?: Tone;
+  length?: Length;
+  useEmojis?: boolean;
+  customInstruction?: string | null;
+  intent?: string;
+  selectedStance?: string;
+  messages: Array<{ role: MessageRole; content: string }>;
+  product?: {
+    title?: string;
+    desc?: string;
+  } | null;
+  order?: {
+    status?: string;
+    item?: {
+      title?: string;
+      variant?: string;
+      sku?: string;
+      quantity?: number;
+      price?: string;
+    };
+    facts?: string[];
+  } | null;
+}
+
 export interface SuggestionFeedbackBody {
   generatedText: string;
   action: 'accepted' | 'rejected';
   reason?: SuggestionFeedbackReason | null;
   finalText?: string | null;
+  context?: SuggestionTrainingContext | null;
 }
 
 export interface Conversation {

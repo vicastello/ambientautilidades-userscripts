@@ -141,8 +141,13 @@ const MODEL_CREDIT_COST: Record<string, number> = {
   'claude-sonnet-4-6': 15,
 };
 
-export function creditsForModel(model: string): number {
+function modelCatalogKey(model: string): string {
   const normalized = model.toLowerCase();
+  return normalized.startsWith('ft:') ? normalized.slice(3) : normalized;
+}
+
+export function creditsForModel(model: string): number {
+  const normalized = modelCatalogKey(model);
   if (MODEL_CREDIT_COST[normalized]) return MODEL_CREDIT_COST[normalized];
   // fallback: tenta por prefixo (gpt-5-nano-2026-xx-xx, etc.)
   for (const key of Object.keys(MODEL_CREDIT_COST)) {
@@ -174,7 +179,7 @@ const MODEL_TIER: Record<string, ModelTier> = {
 };
 
 export function tierForModel(model: string): ModelTier {
-  const normalized = model.toLowerCase();
+  const normalized = modelCatalogKey(model);
   if (MODEL_TIER[normalized]) return MODEL_TIER[normalized];
   for (const key of Object.keys(MODEL_TIER)) {
     if (normalized.startsWith(key)) return MODEL_TIER[key];

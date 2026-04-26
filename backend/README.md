@@ -67,6 +67,7 @@ See [`.env.example`](./.env.example) for the full list.
 | `JWT_SECRET` / `JWT_REFRESH_SECRET` | yes | Distinct values, ≥16 chars, base64 recommended |
 | `BYOK_ENCRYPTION_KEY` | yes | 64 hex chars (32 bytes); used for AES-256-GCM |
 | `VOLT_OPENAI_KEY` | yes | Backing OpenAI key for Volt-managed chat |
+| `VOLT_OPENAI_MODEL` | no | Optional model override for Volt-managed OpenAI chat, including a validated `ft:gpt-4.1-nano...` model |
 | `STRIPE_SECRET_KEY` | yes | `sk_live_...` |
 | `STRIPE_WEBHOOK_SECRET` | yes | `whsec_...` from the Stripe webhook endpoint |
 | `STRIPE_PRICE_STARTER` / `_PRO` / `_SCALE` | recommended | Resolved via lookup keys if missing |

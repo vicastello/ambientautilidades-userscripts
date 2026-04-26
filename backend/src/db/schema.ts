@@ -61,6 +61,7 @@ export const messages = pgTable(
     wasEdited: boolean('was_edited').notNull().default(false),
     finalText: text('final_text'),
     feedbackAction: text('feedback_action'), // 'accepted' | 'edited' | 'rejected'
+    metadataJson: jsonb('metadata_json'),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
       .notNull()
       .defaultNow(),

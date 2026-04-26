@@ -47,6 +47,51 @@ const suggestionFeedbackSchema = z.object({
   action: z.enum(['accepted', 'rejected']),
   reason: z.string().max(80).optional().nullable(),
   finalText: z.string().max(4000).optional().nullable(),
+  context: z
+    .object({
+      version: z.literal(1),
+      source: z.literal('shopee_seller_extension'),
+      conversationKey: z.string().max(300).optional(),
+      tone: z.string().max(40).optional(),
+      length: z.string().max(40).optional(),
+      useEmojis: z.boolean().optional(),
+      customInstruction: z.string().max(500).nullable().optional(),
+      intent: z.string().max(80).optional(),
+      selectedStance: z.string().max(120).optional(),
+      messages: z
+        .array(
+          z.object({
+            role: z.enum(['user', 'assistant', 'system']),
+            content: z.string().min(1).max(1000),
+          }),
+        )
+        .max(10),
+      product: z
+        .object({
+          title: z.string().max(240).optional(),
+          desc: z.string().max(320).optional(),
+        })
+        .nullable()
+        .optional(),
+      order: z
+        .object({
+          status: z.string().max(80).optional(),
+          item: z
+            .object({
+              title: z.string().max(240).optional(),
+              variant: z.string().max(120).optional(),
+              sku: z.string().max(80).optional(),
+              quantity: z.number().int().positive().optional(),
+              price: z.string().max(60).optional(),
+            })
+            .optional(),
+          facts: z.array(z.string().max(220)).max(12).optional(),
+        })
+        .nullable()
+        .optional(),
+    })
+    .nullable()
+    .optional(),
 });
 
 router.post(
@@ -109,6 +154,7 @@ router.post(
       wasEdited: Boolean(body.finalText && body.finalText !== body.generatedText),
       finalText: body.finalText ?? null,
       feedbackAction: body.action,
+      metadataJson: body.context ? { suggestionContext: body.context } : null,
     });
 
     res.json({ ok: true });

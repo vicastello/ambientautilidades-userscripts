@@ -215,6 +215,11 @@ const SUGGEST_PROVIDER_TIMEOUT_MS = 25_000;
 const SUGGEST_MAX_OUTPUT_TOKENS = 1_600;
 const SUGGEST_RETRY_MAX_OUTPUT_TOKENS = 2_400;
 
+function defaultModelForProvider(providerId: ProviderId): string {
+  if (providerId === 'anthropic') return ANTHROPIC_DEFAULT_MODEL;
+  return env.VOLT_OPENAI_MODEL || OPENAI_DEFAULT_MODEL;
+}
+
 function decrementCreditsSql(amount: number) {
   return sql<number>`greatest(0, ${users.credits} - ${amount})`;
 }
@@ -277,8 +282,7 @@ router.post(
       apiKey = voltKey;
     }
 
-    const defaultModel =
-      providerId === 'anthropic' ? ANTHROPIC_DEFAULT_MODEL : OPENAI_DEFAULT_MODEL;
+    const defaultModel = defaultModelForProvider(providerId);
     const model = modelOverride ?? defaultModel;
 
     if (!usedByok && !isModelAllowedForPlan(user.plan, model)) {
@@ -495,8 +499,7 @@ router.post(
       apiKey = voltKey;
     }
 
-    const defaultModel =
-      providerId === 'anthropic' ? ANTHROPIC_DEFAULT_MODEL : OPENAI_DEFAULT_MODEL;
+    const defaultModel = defaultModelForProvider(providerId);
     const model = modelOverride ?? defaultModel;
 
     if (!usedByok && !isModelAllowedForPlan(user.plan, model)) {

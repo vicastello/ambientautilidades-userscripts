@@ -11,7 +11,9 @@
     "migrate": "drizzle-kit migrate",
     "db:generate": "drizzle-kit generate",
     "db:studio": "drizzle-kit studio",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "fine-tune:export": "tsx src/scripts/exportFineTuneDataset.ts",
+    "fine-tune:create": "tsx src/scripts/createFineTuneJob.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4",
