@@ -188,7 +188,11 @@ function exampleAssistantText(row: Message): string {
   return row.content;
 }
 
-function buildSuggestionTrainingMessages(rows: Message[]): ChatMessage[] {
+function buildSuggestionTrainingMessages(
+  rows: Message[],
+  context: ReturnType<typeof inferSuggestionContextFromMessages>,
+): ChatMessage[] {
+  const hasSellerDraft = !!context?.customInstruction?.trim();
   const approved = rows
     .filter((row) => row.feedbackAction === 'accepted' || row.feedbackAction === 'edited')
     .slice(0, 3)
@@ -216,11 +220,16 @@ function buildSuggestionTrainingMessages(rows: Message[]): ChatMessage[] {
       'O vendedor rejeitou sugestões genéricas. Prefira respostas específicas, curtas e diretamente conectadas à pergunta do comprador.',
     );
   }
-  if (approved.length > 0) {
+  if (!hasSellerDraft && approved.length > 0) {
     rules.push(
       `Exemplos recentes aprovados pelo vendedor para imitar em tom e objetividade:\n${approved
         .map((text, index) => `${index + 1}. ${text.slice(0, 500)}`)
         .join('\n')}`,
+    );
+  }
+  if (hasSellerDraft) {
+    rules.push(
+      'Há um rascunho manual do vendedor nesta geração. Use aprendizados anteriores apenas como preferência de tom; não copie conteúdo, produto, peça, política, link ou solução de exemplos anteriores.',
     );
   }
 
@@ -574,7 +583,7 @@ router.post(
       loadRelevantResponseMemories({ userId: user.id, context: suggestionContext }),
     ]);
     const contextualMemoryMessages = buildResponseMemoryMessages(responseMemories);
-    const trainingMessages = buildSuggestionTrainingMessages(trainingRows);
+    const trainingMessages = buildSuggestionTrainingMessages(trainingRows, suggestionContext);
 
     const assembled: ChatMessage[] = [
       { role: 'system', content: systemPrompt },

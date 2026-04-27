@@ -28,6 +28,7 @@ vm.runInNewContext(outputText, context, { filename: 'buildPrompt.cjs' });
 const {
   buildBatchPromptMessages,
   classifyIntent,
+  getSellerDraftStances,
   getStancesForIntent,
   parseBatchResponse,
   productShortMention,
@@ -37,6 +38,7 @@ if (typeof classifyIntent !== 'function') {
 }
 if (
   typeof buildBatchPromptMessages !== 'function' ||
+  typeof getSellerDraftStances !== 'function' ||
   typeof getStancesForIntent !== 'function' ||
   typeof parseBatchResponse !== 'function' ||
   typeof productShortMention !== 'function'
@@ -301,10 +303,11 @@ const sellerDraftPrompt = buildBatchPromptMessages({
   .join('\n');
 
 for (const required of [
-  'fonte factual prioritária',
-  'NÃO transforme em "vou verificar"',
-  'NÃO invente links',
-  'não peça foto',
+  'RASCUNHO DO VENDEDOR',
+  'não transforme uma afirmação/oferta',
+  'PRESERVAÇÃO OBRIGATÓRIA',
+  'NÃO ACRESCENTE',
+  'não acrescente assunto externo',
 ]) {
   if (!sellerDraftPrompt.includes(required)) {
     failed += 1;
@@ -314,6 +317,83 @@ for (const required of [
 if (/vou verificar disponibilidade|peça uma foto curta|peça apenas o detalhe mínimo/i.test(sellerDraftPrompt)) {
   failed += 1;
   console.error('FAIL seller-draft prompt still contains generic product_usage verification stance');
+}
+if (/corrigindo a orientação|peça avulsa está disponível|link será enviado/i.test(sellerDraftPrompt)) {
+  failed += 1;
+  console.error('FAIL seller-draft prompt still contains old hardcoded spare-part rewrite instructions');
+}
+
+const draftStances = getSellerDraftStances();
+const draftLabels = draftStances.map((stance) => stance.label).join('|');
+if (draftLabels !== 'Natural|Curta|Acolhedora') {
+  failed += 1;
+  console.error(`FAIL seller-draft stances should use generic labels, got: ${draftLabels}`);
+}
+
+const couponDraftPrompt = buildBatchPromptMessages({
+  scraped: [
+    buyer('Vcs não tem um pezinho pra vender separado?'),
+    buyer('Na montagem acabou quebrando'),
+  ],
+  product: {
+    img: '',
+    title: 'Fruteira de Chão 4 Andares com Rodinhas',
+    desc: '',
+  },
+  order: null,
+  intent: 'product_usage',
+  stances: draftStances,
+  length: 'curto',
+  useEmojis: false,
+  customInstruction:
+    'Sentimos muito pelo pezinho quebrado, podemos gerar um cupom para resgatar um pezinho grátis, porém pode haver frete pela Shopee, o que acha?',
+})
+  .map((m) => m.content)
+  .join('\n');
+
+for (const required of [
+  'cupom',
+  'pezinho',
+  'gratuidade/sem custo',
+  'frete',
+  'Shopee',
+  'pergunta/validação com o comprador',
+]) {
+  if (!couponDraftPrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL coupon seller-draft prompt missing must-keep term: ${required}`);
+  }
+}
+
+const lunchboxDraftPrompt = buildBatchPromptMessages({
+  scraped: [buyer('Produto não fecha direito. Não gostei. Não compraria de novo')],
+  product: {
+    img: '',
+    title: 'Marmita Retangular Plástica com Tampa',
+    desc: '',
+  },
+  order: null,
+  intent: 'complaint',
+  stances: draftStances,
+  length: 'curto',
+  useEmojis: false,
+  customInstruction:
+    'Sentimos muito, você pode solicitar a devolução sem custos pelo app da Shopee',
+})
+  .map((m) => m.content)
+  .join('\n');
+
+for (const required of ['devolução sem custos', 'app da Shopee', 'RASCUNHO DO VENDEDOR']) {
+  if (!lunchboxDraftPrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL lunchbox seller-draft prompt missing draft fact: ${required}`);
+  }
+}
+for (const forbidden of ['pratinho', 'peça avulsa', 'floreira', 'vaso']) {
+  if (lunchboxDraftPrompt.toLowerCase().includes(forbidden)) {
+    failed += 1;
+    console.error(`FAIL lunchbox seller-draft prompt leaked unrelated product term: ${forbidden}`);
+  }
 }
 
 const orderContextPrompt = buildBatchPromptMessages({

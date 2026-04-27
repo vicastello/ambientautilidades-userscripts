@@ -136,7 +136,7 @@ export function Toolbar() {
         <input
           className="vi-input"
           type="text"
-          placeholder="Instrução opcional (ex: peça foto do defeito, confirme prazo de envio…)"
+          placeholder="Rascunho ou instrução opcional (ex: sinto muito, posso gerar um cupom...)"
           value={hint}
           onChange={(e) => setHint(e.target.value)}
           onKeyDown={(e) => {
@@ -166,7 +166,11 @@ export function Toolbar() {
                 markColor="currentColor"
                 title=""
               />{' '}
-              {state.suggestions.length > 0 ? 'Regenerar 3 sugestões' : 'Gerar 3 sugestões'}
+              {hint.trim()
+                ? 'Aprimorar em 3 versões'
+                : state.suggestions.length > 0
+                  ? 'Regenerar 3 sugestões'
+                  : 'Gerar 3 sugestões'}
             </>
           )}
         </button>
@@ -180,4 +184,3 @@ export function Toolbar() {
     </div>
   );
 }
-

@@ -19,6 +19,7 @@ import {
   classifyIntent,
   extractKnownBuyerFacts,
   getStancesForIntent,
+  getSellerDraftStances,
   parseBatchResponse,
   productShortMention,
   suggestionKey,
@@ -300,7 +301,8 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
 
   // Classify intent + pick stance triplet for this conversation type.
   const intent = classifyIntent(s.scraped, !!s.product);
-  const stances = getStancesForIntent(intent);
+  const hasCustomDraft = targetCustomInstruction.trim().length > 0;
+  const stances = hasCustomDraft ? getSellerDraftStances() : getStancesForIntent(intent);
   const shortProductName = productShortMention(s.product, s.order);
   const knownBuyerFacts = extractKnownBuyerFacts(s.scraped);
 

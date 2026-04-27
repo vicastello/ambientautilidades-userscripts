@@ -706,6 +706,34 @@ export function getStancesForIntent(intent: Intent): readonly StanceMeta[] {
   return STANCES_BY_INTENT[intent];
 }
 
+const SELLER_DRAFT_STANCES: readonly StanceMeta[] = [
+  {
+    value: 'draft_natural',
+    label: 'Natural',
+    subtitle: 'rascunho',
+    emoji: '✓',
+    instruction: 'STANCE: reescreva o rascunho com naturalidade, preservando todos os fatos.',
+  },
+  {
+    value: 'draft_short',
+    label: 'Curta',
+    subtitle: 'rascunho',
+    emoji: '✓',
+    instruction: 'STANCE: reescreva o rascunho de forma mais curta, preservando todos os fatos.',
+  },
+  {
+    value: 'draft_warm',
+    label: 'Acolhedora',
+    subtitle: 'rascunho',
+    emoji: '✓',
+    instruction: 'STANCE: reescreva o rascunho com mais acolhimento, preservando todos os fatos.',
+  },
+];
+
+export function getSellerDraftStances(): readonly StanceMeta[] {
+  return SELLER_DRAFT_STANCES;
+}
+
 function stanceInstruction(stanceMeta: StanceMeta): string {
   return stanceMeta.instruction;
 }
@@ -734,23 +762,51 @@ function hasSellerDraft(customInstruction?: string): boolean {
   return !!customInstruction?.trim();
 }
 
+function sellerDraftMustKeep(customInstruction: string): string {
+  const normalized = normalizeIntentText(customInstruction);
+  const terms: string[] = [];
+  const checks: Array<[RegExp, string]> = [
+    [/\bcupom\b/, 'cupom'],
+    [/\bpezinho\b/, 'pezinho'],
+    [/\bgratis\b|\bgratuito\b|\bgratuita\b|\bsem custos?\b/, 'gratuidade/sem custo'],
+    [/\bfrete\b/, 'frete'],
+    [/\bshopee\b/, 'Shopee'],
+    [/\bdevolucao\b/, 'devolução'],
+    [/\breembolso\b/, 'reembolso'],
+    [/\bapp\b|\baplicativo\b/, 'app/aplicativo'],
+    [/\bo que acha\b|\bpode ser\b|\btudo bem\b/, 'pergunta/validação com o comprador'],
+  ];
+  for (const [pattern, label] of checks) {
+    if (pattern.test(normalized)) terms.push(label);
+  }
+  return terms.length
+    ? `ITENS DO RASCUNHO QUE DEVEM PERMANECER: ${terms.join(', ')}.`
+    : '';
+}
+
 function sellerDraftInstruction(customInstruction: string): string {
+  const mustKeep = sellerDraftMustKeep(customInstruction);
   return [
-    'INSTRUÇÃO DO VENDEDOR: trate o texto abaixo como fonte factual prioritária e como rascunho da resposta.',
-    'Preserve os fatos informados pelo vendedor. Se o vendedor afirma "temos", "fica", "deve" ou "vou enviar", NÃO transforme em "vou verificar", NÃO peça confirmação e NÃO enfraqueça a informação.',
-    'NÃO invente links, URLs ou identificadores de produto. Se o vendedor disse que vai enviar o link mas não colou uma URL, escreva apenas "vou te enviar o link" ou "já te envio o link".',
-    'Sua tarefa é só melhorar a naturalidade, clareza e tom de atendimento, mantendo a resposta pronta para enviar.',
+    'RASCUNHO DO VENDEDOR: trate o texto abaixo como a fonte factual principal e como a resposta que deve ser aprimorada.',
+    'TAREFA: reescreva o rascunho para soar mais natural, claro e humano. NÃO crie uma resposta nova por conta própria.',
+    'PRESERVAÇÃO OBRIGATÓRIA: mantenha todos os fatos, condições, ofertas, avisos, limitações e perguntas do rascunho. Se o vendedor menciona cupom, gratuidade, frete pela Shopee, devolução sem custos, app da Shopee, disponibilidade ou pergunta "o que acha?", isso deve continuar na resposta.',
+    mustKeep,
+    'NÃO ENFRAQUEÇA: não transforme uma afirmação/oferta do vendedor em "vou verificar", não peça confirmação de algo que o rascunho já afirma e não troque uma proposta por outro caminho.',
+    'NÃO ACRESCENTE: não adicione produto, peça, item avulso, link, cupom, desconto, devolução, reembolso, frete, foto, prazo, disponibilidade ou orientação técnica que não esteja no rascunho ou no contexto visível.',
+    'LINKS: se o vendedor disse que vai enviar um link mas não colou uma URL, escreva só que vai enviar o link; nunca invente URL.',
     `Rascunho do vendedor: "${customInstruction.trim()}"`,
-  ].join(' ');
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 function sellerDraftStanceInstruction(stance: StanceMeta, index: number): string {
   const variants = [
-    'reescreva o rascunho em uma versão natural e completa, corrigindo a orientação e dizendo que vai enviar o link da peça avulsa.',
-    'reescreva o rascunho em uma versão curta e direta, preservando que o pratinho fica embaixo do vaso, que a peça avulsa está disponível e que o link será enviado.',
-    'reescreva o rascunho em uma versão mais acolhedora, validando a dúvida do comprador e encerrando que já vai enviar o link.',
+    'reescreva o rascunho em uma versão natural e completa, mantendo a mesma proposta e a mesma pergunta final quando houver.',
+    'reescreva o rascunho em uma versão mais curta e direta, sem remover nenhuma condição importante.',
+    'reescreva o rascunho em uma versão mais acolhedora, mantendo exatamente os mesmos fatos e próximo passo.',
   ];
-  return `- key: "${stance.value}" — ${variants[index] ?? variants[0]} Não invente detalhes, não invente URL/link, não peça foto e não diga que vai verificar.`;
+  return `- key: "${stance.value}" — ${variants[index] ?? variants[0]} Varie somente estilo, ordem e fluidez. Não altere o conteúdo factual do rascunho.`;
 }
 
 export function buildPromptMessages({
@@ -854,7 +910,7 @@ export function buildPromptMessages({
   }
   if (hasSellerDraft(customInstruction)) {
     behaviour.push(
-      'DADOS: use histórico, produto, sidebar e principalmente a instrução do vendedor. NÃO invente produto complementar, cupom, desconto, medida, material ou prazo. Fatos explicitamente informados pelo vendedor podem e devem ser afirmados.',
+      'DADOS: use histórico, produto, sidebar e principalmente o rascunho do vendedor. O rascunho é a fonte de fatos novos. NÃO importe assunto de outro produto/conversa e NÃO use exemplo aprendido para acrescentar conteúdo.',
     );
   } else {
     behaviour.push(
@@ -1012,7 +1068,13 @@ export function buildBatchPromptMessages(
   // individual instructions, asking for JSON output.
   const customMode = hasSellerDraft(args.customInstruction);
   const diversityGuardrail = customMode
-    ? ''
+    ? [
+        'MODO RASCUNHO:',
+        '- As 3 respostas devem ser reescritas do MESMO rascunho.',
+        '- Diferencie apenas estilo, fluidez e nível de acolhimento.',
+        '- Todas devem preservar as mesmas informações, condições e pergunta/proposta do vendedor.',
+        '- É erro grave adicionar item, peça, link, cupom, devolução, frete, foto, prazo ou orientação que o rascunho/contexto não trouxe.',
+      ].join('\n')
     : [
         'REGRA DE DIVERSIDADE CRÍTICA:',
         '- As 3 respostas devem ser substancialmente diferentes, não variações superficiais da mesma frase.',
@@ -1034,7 +1096,7 @@ export function buildBatchPromptMessages(
     role: 'user',
     content: [
       customMode
-        ? 'Gere AGORA 3 versões naturais do rascunho do vendedor, uma por key abaixo. O rascunho é a fonte principal; não contradiga nem enfraqueça os fatos dele.'
+        ? 'Gere AGORA 3 versões naturais do rascunho do vendedor, uma por key abaixo. O rascunho é a fonte principal; preserve todos os fatos e não acrescente assunto externo.'
         : 'Gere AGORA 3 respostas DISTINTAS pra essa conversa, uma por stance abaixo:',
       diversityGuardrail,
       stanceBlock,
@@ -1042,7 +1104,9 @@ export function buildBatchPromptMessages(
       'Responda APENAS com JSON válido (sem markdown, sem texto antes ou depois), no formato exato:',
       '{"stances":[{"key":"...","text":"..."},{"key":"...","text":"..."},{"key":"...","text":"..."}]}',
       'Cada "text" deve ser a mensagem completa pronta pra enviar pro comprador, respeitando todas as instruções acima.',
-      'As 3 respostas precisam ser realmente diferentes entre si. Não repita a mesma pergunta com outras palavras.',
+      customMode
+        ? 'As 3 respostas precisam ser diferentes só no estilo. O conteúdo factual deve permanecer o mesmo do rascunho.'
+        : 'As 3 respostas precisam ser realmente diferentes entre si. Não repita a mesma pergunta com outras palavras.',
       'Se houver "DADO INFORMADO PELO COMPRADOR" acima, é proibido pedir confirmação desse mesmo dado. Use o dado e pergunte somente o que ainda falta.',
       'Antes de finalizar, confira mentalmente: a resposta trata diretamente a última mensagem real do comprador? Se não, reescreva.',
     ].join('\n'),
