@@ -884,7 +884,8 @@ const SELLER_DRAFT_STANCES: readonly StanceMeta[] = [
     label: 'Clara',
     subtitle: 'rascunho',
     emoji: '✓',
-    instruction: 'STANCE: transforme o rascunho em uma resposta clara e objetiva, com próximo passo simples.',
+    instruction:
+      'STANCE: transforme o rascunho em uma resposta clara e objetiva. Se o assunto já estiver resolvido, faça fechamento simples; só mencione próximo passo quando ele existir no rascunho.',
   },
   {
     value: 'draft_warm',
@@ -950,15 +951,32 @@ function sellerDraftMustKeep(customInstruction: string): string {
     : '';
 }
 
+function sellerDraftClosingGuardrail(customInstruction: string): string {
+  const normalized = normalizeIntentText(customInstruction);
+  const couponReady =
+    /\bcupom\b/.test(normalized) &&
+    /\b(codigo|cod|criad[ao]?|criamos|criei|gerad[ao]?|geramos|resgatar|resgate)\b/.test(
+      normalized,
+    );
+  if (!couponReady) return '';
+  return [
+    'FECHAMENTO SIMPLES PARA CUPOM JÁ CRIADO: se o rascunho já confirma cupom/código/resgate, não invente acompanhamento ativo.',
+    'NÃO diga "te oriento no próximo passo", "ajudo com o próximo passo", "acompanho você", "usar direitinho" ou variações.',
+    'Termine apenas com disponibilidade curta, por exemplo: "Se precisar de mais alguma coisa, estamos à disposição."',
+  ].join(' ');
+}
+
 function sellerDraftInstruction(customInstruction: string): string {
   const mustKeep = sellerDraftMustKeep(customInstruction);
+  const closingGuardrail = sellerDraftClosingGuardrail(customInstruction);
   return [
     'RASCUNHO DO VENDEDOR: trate o texto abaixo como a fonte factual principal e como a resposta que deve ser aprimorada.',
     `DIRETRIZ DE FIDELIDADE AO RASCUNHO (${Math.round(SELLER_DRAFT_REWRITE_FIDELITY * 100)}/100): mantenha MÉDIA aderência. Use a sugestão como base factual, mas reescreva livremente para ficar natural como atendimento humano.`,
-    'TAREFA: aprimore de verdade a mensagem. Pode reorganizar, completar frases, corrigir português, suavizar tom, aumentar empatia, melhorar o pedido de desculpas, explicar o próximo passo e deixar a resposta mais humana. NÃO apenas copie ou parafraseie ao pé da letra.',
+    'TAREFA: aprimore de verdade a mensagem. Pode reorganizar, completar frases, corrigir português, suavizar tom, aumentar empatia, melhorar o pedido de desculpas, explicar um próximo passo real quando existir ou fechar com disponibilidade quando o rascunho já resolve o assunto. NÃO apenas copie ou parafraseie ao pé da letra.',
     'PRESERVAÇÃO OBRIGATÓRIA: mantenha a intenção, as condições e os fatos centrais do rascunho. Se o vendedor menciona cupom, gratuidade, frete pela Shopee, devolução sem custos, app da Shopee, disponibilidade ou pergunta "o que acha?", isso deve continuar na resposta.',
     'POLÍTICA DE DEVOLUÇÃO: nunca mencione "reembolso" nem "estorno" na resposta final. Se o rascunho ou o cliente usar essa palavra, converta para "pedido/solicitação de devolução pelo app da Shopee" ou "suporte da Shopee".',
     mustKeep,
+    closingGuardrail,
     'PODE MELHORAR: se o rascunho estiver seco, acrescente uma abertura natural, um pedido de desculpas melhor, reconhecimento específico do problema do cliente e uma frase de cuidado. Se houver erro da loja, assuma com cuidado e evite soar defensivo.',
     'NÃO PRESERVE RUÍDO: não copie estrutura ruim, vírgulas estranhas, frases duras ou começo robótico como "Vimos que..." se isso soar frio. Transforme em fala de atendente experiente.',
     'NÃO ENFRAQUEÇA: não transforme uma afirmação/oferta do vendedor em "vou verificar", não peça confirmação de algo que o rascunho já afirma e não troque a solução proposta por outro caminho.',
@@ -973,10 +991,10 @@ function sellerDraftInstruction(customInstruction: string): string {
 function sellerDraftStanceInstruction(stance: StanceMeta, index: number): string {
   const variants = [
     'faça uma versão natural e bem escrita, com abertura humana, reconhecimento do contexto e fluxo de conversa. Melhore além de trocar palavras.',
-    'faça uma versão clara e objetiva, corrigindo a frase e deixando o próximo passo fácil de entender. Pode ser curta, mas não seca.',
+    'faça uma versão clara e objetiva, corrigindo a frase e deixando o fechamento ou próximo passo real fácil de entender. Pode ser curta, mas não seca.',
     'faça uma versão mais acolhedora, com empatia/pedido de desculpas mais forte quando couber, validação do incômodo e tom próximo.',
   ];
-  return `- key: "${stance.value}" — ${variants[index] ?? variants[0]} Preserve intenção e fatos centrais, mas melhore tom, clareza e relacionamento.`;
+  return `- key: "${stance.value}" — ${variants[index] ?? variants[0]} Preserve intenção e fatos centrais, mas melhore tom, clareza e relacionamento. Não invente acompanhamento ou próximo passo que o rascunho não pediu.`;
 }
 
 function situationGuidance(intent: Intent | undefined, shortProductName: string): string[] {
@@ -1398,6 +1416,24 @@ function polishReturnSuggestionText(text: string): string {
   return out;
 }
 
+function polishSellerDraftText(text: string): string {
+  return text
+    .replace(
+      /\bSe (?:quiser|precisar),?\s+(?:j[aá]\s+)?(?:eu\s+)?(?:posso\s+)?(?:te\s+)?(?:orientar|oriento|ajudar|ajudo|auxiliar|auxilio)(?:\s+(?:com|no))?\s+(?:o\s+)?pr[oó]ximo\s+passo(?:\s+para\s+usar\s+(?:ele|o cupom)\s+direitinho)?\.?/gi,
+      'Se precisar de mais alguma coisa, estamos à disposição.',
+    )
+    .replace(
+      /\bSe (?:quiser|precisar),?\s+(?:eu\s+)?acompanho\s+voc[eê](?:\s+no\s+pr[oó]ximo\s+passo)?(?:\s+tamb[eé]m)?\.?/gi,
+      'Se precisar de mais alguma coisa, estamos à disposição.',
+    )
+    .replace(
+      /\b(?:eu\s+)?acompanho\s+voc[eê]\s+no\s+pr[oó]ximo\s+passo(?:\s+tamb[eé]m)?\.?/gi,
+      'Estamos à disposição se precisar de mais alguma coisa.',
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function polishSuggestionText(text: string, stanceKey?: string): string {
   const polished = text
     .replace(/\bProduto(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ])/gu, '')
@@ -1433,6 +1469,8 @@ function polishSuggestionText(text: string, stanceKey?: string): string {
     .trim();
   return stanceKey && RETURN_STANCE_KEYS.has(stanceKey)
     ? polishReturnSuggestionText(polished)
+    : stanceKey?.startsWith('draft_')
+      ? polishSellerDraftText(polished)
     : polished;
 }
 

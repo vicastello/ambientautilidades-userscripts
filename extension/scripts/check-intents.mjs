@@ -600,6 +600,54 @@ for (const required of [
   }
 }
 
+const couponReadyDraftPrompt = buildBatchPromptMessages({
+  scraped: [
+    seller(
+      'Podemos gerar um cupom para você resgatar dois pezinhos grátis. Porém, a Shopee pode cobrar o frete.',
+    ),
+    buyer('Olá vou querer mesmo assim, obrigada'),
+  ],
+  product: {
+    img: '',
+    title: 'Fruteira de Chão 4 Andares com Rodinhas',
+    desc: '',
+  },
+  order: null,
+  intent: 'product_usage',
+  stances: draftStances,
+  length: 'curto',
+  useEmojis: true,
+  customInstruction: 'Criamos o cupom para voce resgatar 2 rodinhas, o cupom é o AMBIH6RAS',
+})
+  .map((m) => m.content)
+  .join('\n');
+
+for (const required of [
+  'FECHAMENTO SIMPLES PARA CUPOM JÁ CRIADO',
+  'não invente acompanhamento ativo',
+  'NÃO diga "te oriento no próximo passo"',
+  'Se precisar de mais alguma coisa, estamos à disposição.',
+]) {
+  if (!couponReadyDraftPrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL coupon-ready draft prompt missing closing guardrail: ${required}`);
+  }
+}
+
+const polishedCouponReadyDraft = parseBatchResponse(
+  '{"stances":[{"key":"draft_natural","text":"Perfeito! Separei um cupom pra você resgatar 2 rodinhas 😊 O código é AMBIH6RAS. Se quiser, já posso te orientar no próximo passo para usar ele direitinho."},{"key":"draft_short","text":"Claro! Já criamos o cupom para você resgatar 2 rodinhas. O código é AMBIH6RAS. Se precisar, eu te ajudo com o próximo passo."},{"key":"draft_warm","text":"Fico feliz em te ajudar com isso 😊 Já deixei criado o cupom para você resgatar 2 rodinhas. O código é AMBIH6RAS. Se quiser, eu acompanho você no próximo passo também."}]}',
+);
+for (const [key, text] of polishedCouponReadyDraft) {
+  if (/pr[oó]ximo passo|usar ele direitinho|acompanho voc[eê]/i.test(text)) {
+    failed += 1;
+    console.error(`FAIL polished coupon-ready draft still has active follow-up for ${key}: ${text}`);
+  }
+  if (!/disposi[cç][aã]o|me chama/i.test(text)) {
+    failed += 1;
+    console.error(`FAIL polished coupon-ready draft missing simple availability for ${key}: ${text}`);
+  }
+}
+
 const lunchboxDraftPrompt = buildBatchPromptMessages({
   scraped: [buyer('Produto não fecha direito. Não gostei. Não compraria de novo')],
   product: {
