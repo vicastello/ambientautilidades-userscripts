@@ -13,6 +13,7 @@
     "db:studio": "drizzle-kit studio",
     "typecheck": "tsc --noEmit",
     "check:feedback-review": "tsx src/scripts/checkFeedbackReview.ts",
+    "check:response-memory": "tsx src/scripts/checkResponseMemory.ts",
     "fine-tune:export": "tsx src/scripts/exportFineTuneDataset.ts",
     "fine-tune:create": "tsx src/scripts/createFineTuneJob.ts"
   },

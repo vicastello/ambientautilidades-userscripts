@@ -6,6 +6,7 @@ import { messages } from '../db/schema.js';
 import { requireAuth, type AuthedRequest } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { createSuggestionFeedbackReview } from '../lib/feedbackReview.js';
+import { createResponseMemory } from '../lib/responseMemory.js';
 import { logger } from '../lib/logger.js';
 
 const router = Router();
@@ -162,9 +163,10 @@ router.post(
       })
       .returning({ id: messages.id });
 
+    let reviewId: string | null = null;
     if (reason === 'custom_improvement' && body.finalText?.trim()) {
       try {
-        await createSuggestionFeedbackReview({
+        const review = await createSuggestionFeedbackReview({
           userId: req.user!.id,
           sourceMessageId: inserted?.id ?? null,
           generatedText: body.generatedText,
@@ -172,10 +174,38 @@ router.post(
           reason,
           context: body.context ?? null,
         });
+        reviewId = review?.id ?? null;
       } catch (err) {
         logger.warn(
           { err, userId: req.user!.id, buyerId, messageId: inserted?.id },
           'suggestion feedback review capture failed',
+        );
+      }
+    }
+
+    const memoryNote =
+      reason === 'custom_improvement'
+        ? body.finalText?.trim()
+        : body.action === 'accepted'
+          ? body.context?.customInstruction?.trim()
+          : '';
+    if (memoryNote) {
+      try {
+        await createResponseMemory({
+          userId: req.user!.id,
+          sourceMessageId: inserted?.id ?? null,
+          sourceReviewId: reviewId,
+          source:
+            reason === 'custom_improvement'
+              ? 'custom_improvement'
+              : 'accepted_custom_instruction',
+          note: memoryNote,
+          context: body.context ?? null,
+        });
+      } catch (err) {
+        logger.warn(
+          { err, userId: req.user!.id, buyerId, messageId: inserted?.id },
+          'contextual response memory capture failed',
         );
       }
     }

@@ -22,6 +22,7 @@ import {
   parseBatchResponse,
   type AttendantGender,
 } from './buildPrompt';
+import { buildSuggestionTrainingContext } from './trainingContext';
 
 interface GenerateOptions {
   force?: boolean;
@@ -68,7 +69,7 @@ function cacheKey(
   gender: string,
   custom: string | undefined,
 ): string {
-  return [buyerId, convKey, tone, length, useEmojis ? 'e1' : 'e0', gender, (custom ?? '').slice(0, 40)].join('|');
+  return [buyerId, convKey, tone, length, useEmojis ? 'e1' : 'e0', gender, custom ?? ''].join('|');
 }
 
 function readCache(key: string): Suggestion[] | null {
@@ -253,6 +254,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
         tone: targetTone,
         length: targetLength,
         fidelity: targetFidelity,
+        suggestionContext: buildSuggestionTrainingContext('batch'),
       },
     })) as ChatResponse;
     if (!isCurrentConversation(requestId)) return;

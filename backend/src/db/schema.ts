@@ -111,6 +111,63 @@ export const aiFeedbackReviews = pgTable(
 );
 
 // ---------------------------------------------------------------------------
+// ai_response_memories — per-store contextual rules learned from feedback
+// ---------------------------------------------------------------------------
+export const aiResponseMemories = pgTable(
+  'ai_response_memories',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    sourceMessageId: uuid('source_message_id').references(() => messages.id, {
+      onDelete: 'set null',
+    }),
+    sourceReviewId: uuid('source_review_id').references(() => aiFeedbackReviews.id, {
+      onDelete: 'set null',
+    }),
+    source: text('source').notNull(), // custom_improvement | accepted_custom_instruction
+    memoryHash: text('memory_hash').notNull(),
+    memoryText: text('memory_text').notNull(),
+    intent: text('intent'),
+    productKey: text('product_key'),
+    productTitle: text('product_title'),
+    keywordsJson: jsonb('keywords_json').notNull().default(sql`'[]'::jsonb`),
+    contextJson: jsonb('context_json'),
+    status: text('status').notNull().default('active'), // active | disabled
+    weight: integer('weight').notNull().default(1),
+    lastMatchedAt: timestamp('last_matched_at', { withTimezone: true, mode: 'date' }),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    userHashUnique: uniqueIndex('ai_response_memories_user_hash_unique').on(
+      t.userId,
+      t.memoryHash,
+    ),
+    userStatusUpdatedIdx: index('ai_response_memories_user_status_updated_idx').on(
+      t.userId,
+      t.status,
+      t.updatedAt,
+    ),
+    userIntentStatusIdx: index('ai_response_memories_user_intent_status_idx').on(
+      t.userId,
+      t.intent,
+      t.status,
+    ),
+    userProductStatusIdx: index('ai_response_memories_user_product_status_idx').on(
+      t.userId,
+      t.productKey,
+      t.status,
+    ),
+  }),
+);
+
+// ---------------------------------------------------------------------------
 // banners
 // ---------------------------------------------------------------------------
 export const banners = pgTable('banners', {
@@ -317,6 +374,8 @@ export type Message = typeof messages.$inferSelect;
 export type NewMessage = typeof messages.$inferInsert;
 export type AiFeedbackReview = typeof aiFeedbackReviews.$inferSelect;
 export type NewAiFeedbackReview = typeof aiFeedbackReviews.$inferInsert;
+export type AiResponseMemory = typeof aiResponseMemories.$inferSelect;
+export type NewAiResponseMemory = typeof aiResponseMemories.$inferInsert;
 export type Banner = typeof banners.$inferSelect;
 export type Subscription = typeof subscriptions.$inferSelect;
 export type NewSubscription = typeof subscriptions.$inferInsert;

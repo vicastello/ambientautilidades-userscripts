@@ -2,7 +2,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { and, desc, eq, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { aiFeedbackReviews, users } from '../db/schema.js';
+import { aiFeedbackReviews, aiResponseMemories, users } from '../db/schema.js';
 import { env } from '../env.js';
 import { validateBody } from '../middleware/validate.js';
 import type {
@@ -44,6 +44,17 @@ const listQuerySchema = z.object({
 const patchSchema = z.object({
   status: z.enum(statusValues),
   adminNotes: z.string().max(4_000).optional().nullable(),
+});
+
+const memoryListQuerySchema = z.object({
+  status: z.enum(['active', 'disabled']).optional(),
+  userId: z.string().uuid().optional(),
+  intent: z.string().max(80).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+});
+
+const memoryPatchSchema = z.object({
+  status: z.enum(['active', 'disabled']),
 });
 
 router.use(requireServiceToken);
@@ -143,6 +154,94 @@ router.patch(
         status: updated.status,
         reviewedAt: updated.reviewedAt?.toISOString() ?? null,
         promotedAt: updated.promotedAt?.toISOString() ?? null,
+      },
+    });
+  },
+);
+
+router.get('/response-memories', async (req: Request, res: Response) => {
+  const parsed = memoryListQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: 'validation_error',
+      fields: Object.fromEntries(
+        parsed.error.issues.map((issue) => [
+          issue.path.join('.') || '_',
+          issue.message,
+        ]),
+      ),
+    });
+    return;
+  }
+
+  const conditions: SQL[] = [];
+  if (parsed.data.status) conditions.push(eq(aiResponseMemories.status, parsed.data.status));
+  if (parsed.data.userId) conditions.push(eq(aiResponseMemories.userId, parsed.data.userId));
+  if (parsed.data.intent) conditions.push(eq(aiResponseMemories.intent, parsed.data.intent));
+
+  const query = db
+    .select({
+      id: aiResponseMemories.id,
+      userId: aiResponseMemories.userId,
+      userEmail: users.email,
+      storeName: users.storeName,
+      sourceMessageId: aiResponseMemories.sourceMessageId,
+      sourceReviewId: aiResponseMemories.sourceReviewId,
+      source: aiResponseMemories.source,
+      memoryText: aiResponseMemories.memoryText,
+      intent: aiResponseMemories.intent,
+      productKey: aiResponseMemories.productKey,
+      productTitle: aiResponseMemories.productTitle,
+      keywordsJson: aiResponseMemories.keywordsJson,
+      status: aiResponseMemories.status,
+      weight: aiResponseMemories.weight,
+      lastMatchedAt: aiResponseMemories.lastMatchedAt,
+      createdAt: aiResponseMemories.createdAt,
+      updatedAt: aiResponseMemories.updatedAt,
+    })
+    .from(aiResponseMemories)
+    .leftJoin(users, eq(aiResponseMemories.userId, users.id));
+
+  const filtered = conditions.length ? query.where(and(...conditions)) : query;
+  const rows = await filtered
+    .orderBy(desc(aiResponseMemories.updatedAt))
+    .limit(parsed.data.limit);
+
+  res.json({
+    memories: rows.map((row) => ({
+      ...row,
+      lastMatchedAt: row.lastMatchedAt?.toISOString() ?? null,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    })),
+  });
+});
+
+router.patch(
+  '/response-memories/:id',
+  validateBody(memoryPatchSchema),
+  async (req: Request, res: Response) => {
+    const body = req.body as z.infer<typeof memoryPatchSchema>;
+    const [updated] = await db
+      .update(aiResponseMemories)
+      .set({ status: body.status, updatedAt: new Date() })
+      .where(eq(aiResponseMemories.id, req.params.id))
+      .returning({
+        id: aiResponseMemories.id,
+        status: aiResponseMemories.status,
+        updatedAt: aiResponseMemories.updatedAt,
+      });
+
+    if (!updated) {
+      res.status(404).json({ error: 'not_found', detail: 'Memória não encontrada.' });
+      return;
+    }
+
+    res.json({
+      memory: {
+        id: updated.id,
+        status: updated.status,
+        updatedAt: updated.updatedAt.toISOString(),
       },
     });
   },

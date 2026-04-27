@@ -61,6 +61,7 @@ Content script NUNCA chama `api.openai.com` direto. Tudo via service worker → 
 - `users` (id, email, password_hash, store_name, credits, plan, byok_provider, byok_key_encrypted, terms_accepted_at, preferences_json, created_at)
 - `messages` (id, user_id, buyer_id, role, content, created_at, was_edited, final_text, feedback_action)
 - `ai_feedback_reviews` (id, user_id, source_message_id, raw_note, sanitized_note, generated_text, sanitized_generated_text, classification, status, context_json, reviewed_at, promoted_at, created_at)
+- `ai_response_memories` (id, user_id, source_message_id, source_review_id, memory_text, intent, product_key, product_title, keywords_json, status, weight, last_matched_at, created_at, updated_at)
 - `banners` (id, title, subtitle, cta_text, cta_url, variant, active, created_at) — seed com 1-2
 
 **Providers suportados:** OpenAI e Anthropic. Cliente HTTP simples — recebe mensagens + config, chama provider, retorna texto.

@@ -24,6 +24,11 @@ import {
 } from '../lib/providers/openai.js';
 import { sendEmail } from '../lib/email/resend.js';
 import { logger } from '../lib/logger.js';
+import {
+  buildResponseMemoryMessages,
+  inferSuggestionContextFromMessages,
+  loadRelevantResponseMemories,
+} from '../lib/responseMemory.js';
 import { requireAuth, type AuthedRequest } from '../middleware/auth.js';
 import { chatLimiter } from '../middleware/rateLimit.js';
 import { validateBody } from '../middleware/validate.js';
@@ -31,6 +36,53 @@ import { parsePreferences } from '../types.js';
 import { env } from '../env.js';
 
 const router = Router();
+
+const suggestionContextSchema = z
+  .object({
+    version: z.literal(1).optional(),
+    source: z.string().max(80).optional(),
+    conversationKey: z.string().max(300).optional(),
+    tone: z.string().max(40).optional(),
+    length: z.string().max(40).optional(),
+    useEmojis: z.boolean().optional(),
+    customInstruction: z.string().max(500).nullable().optional(),
+    intent: z.string().max(80).optional(),
+    selectedStance: z.string().max(120).optional(),
+    messages: z
+      .array(
+        z.object({
+          role: z.enum(['user', 'assistant', 'system']).optional(),
+          content: z.string().min(1).max(1000).optional(),
+        }),
+      )
+      .max(10)
+      .optional(),
+    product: z
+      .object({
+        title: z.string().max(240).optional(),
+        desc: z.string().max(320).optional(),
+      })
+      .nullable()
+      .optional(),
+    order: z
+      .object({
+        status: z.string().max(80).optional(),
+        item: z
+          .object({
+            title: z.string().max(240).optional(),
+            variant: z.string().max(120).optional(),
+            sku: z.string().max(80).optional(),
+            quantity: z.number().int().positive().optional(),
+            price: z.string().max(60).optional(),
+          })
+          .optional(),
+        facts: z.array(z.string().max(220)).max(12).optional(),
+      })
+      .nullable()
+      .optional(),
+  })
+  .nullable()
+  .optional();
 
 const chatSchema = z.object({
   buyerId: z.string().min(1, 'buyerId é obrigatório.'),
@@ -46,6 +98,7 @@ const chatSchema = z.object({
   length: z.string().min(1).optional(),
   fidelity: z.number().min(0).max(1).optional(),
   model: z.string().optional(),
+  suggestionContext: suggestionContextSchema,
 });
 
 /**
@@ -146,11 +199,6 @@ function buildSuggestionTrainingMessages(rows: Message[]): ChatMessage[] {
       .map((row) => row.model?.replace(/^volt-suggestion-feedback:/, '') ?? '')
       .filter(Boolean),
   );
-  const freeformCorrections = rows
-    .filter((row) => row.feedbackAction === 'rejected' && row.finalText)
-    .slice(0, 5)
-    .map((row) => row.finalText!.slice(0, 400));
-
   const rules: string[] = [];
   if (rejectedReasons.has('ignored_order_context')) {
     rules.push(
@@ -165,13 +213,6 @@ function buildSuggestionTrainingMessages(rows: Message[]): ChatMessage[] {
   if (rejectedReasons.has('bad_response')) {
     rules.push(
       'O vendedor rejeitou sugestões genéricas. Prefira respostas específicas, curtas e diretamente conectadas à pergunta do comprador.',
-    );
-  }
-  if (freeformCorrections.length > 0) {
-    rules.push(
-      `Correções livres recentes do vendedor que devem guiar próximas respostas:\n${freeformCorrections
-        .map((text, index) => `${index + 1}. ${text}`)
-        .join('\n')}`,
     );
   }
   if (approved.length > 0) {
@@ -521,16 +562,22 @@ router.post(
 
     // Trust the client's conversation turns wholesale — we explicitly do NOT
     // load DB history here (see optimization #2 above).
-    const trainingMessages = buildSuggestionTrainingMessages(
-      await loadSuggestionTraining(user.id),
-    );
     const incoming: ChatMessage[] = body.messages.map((m) => ({
       role: m.role,
       content: m.content,
     }));
+    const suggestionContext =
+      body.suggestionContext ?? inferSuggestionContextFromMessages(incoming);
+    const [trainingRows, responseMemories] = await Promise.all([
+      loadSuggestionTraining(user.id),
+      loadRelevantResponseMemories({ userId: user.id, context: suggestionContext }),
+    ]);
+    const contextualMemoryMessages = buildResponseMemoryMessages(responseMemories);
+    const trainingMessages = buildSuggestionTrainingMessages(trainingRows);
 
     const assembled: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
+      ...contextualMemoryMessages,
       ...trainingMessages,
       ...incoming,
     ];

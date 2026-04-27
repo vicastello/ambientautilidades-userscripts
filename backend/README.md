@@ -142,6 +142,11 @@ CI workflow: `.github/workflows/backend.yml`.
   "Melhorar" action are stored in `ai_feedback_reviews`, sanitized for admin
   review, classified as store-only/global/unclear, and exposed through
   `/admin/feedback-reviews` with `X-Volt-Service-Token`.
+- **Contextual response memories.** Accepted suggestions with an optional
+  seller instruction and custom "Melhorar" notes create per-store memories in
+  `ai_response_memories`. `/chat/suggest` retrieves only memories matching the
+  current intent/product/keywords, avoiding cross-contamination between
+  unrelated buyer questions.
 - **Logging.** Pino with redact paths covering `Authorization`, BYOK fields,
   Stripe / JWT / Resend keys. Request log spam from `/health` and `/ready` is
   silenced.

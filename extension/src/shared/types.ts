@@ -77,6 +77,7 @@ export interface ChatRequest {
   length?: Length;
   fidelity?: number;
   model?: string;
+  suggestionContext?: SuggestionTrainingContext | null;
 }
 
 export interface ChatResponse {

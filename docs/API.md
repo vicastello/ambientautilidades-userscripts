@@ -103,7 +103,15 @@ Endpoint principal. Relay pra OpenAI/Anthropic (se modo Volt) ou executa com a c
   "tone": "amigavel",
   "length": "medio",
   "fidelity": 0.7,
-  "model": "gpt-5-nano"                // opcional; se omitido usa default (gpt-5-nano)
+  "model": "gpt-5-nano",               // opcional; se omitido usa default (gpt-5-nano)
+  "suggestionContext": {               // opcional; usado em /chat/suggest para recuperar memórias contextuais
+    "version": 1,
+    "source": "shopee_seller_extension",
+    "intent": "product_usage",
+    "product": { "title": "Kit 3 Floreiras..." },
+    "order": { "item": { "variant": "Marrom" } },
+    "messages": [{ "role": "user", "content": "Vocês vendem só o pratinho?" }]
+  }
 }
 
 // 200 — resposta completa (sem streaming na v1)
@@ -236,6 +244,43 @@ Atualiza o status da revisão administrativa.
 
 // 200
 { "review": { "id": "uuid", "status": "promoted", "reviewedAt": "iso", "promotedAt": "iso" } }
+```
+
+### `GET /admin/response-memories`
+
+Lista memórias contextuais por loja. Essas memórias são criadas quando o
+vendedor aceita uma sugestão feita com "Instrução opcional" ou envia uma
+correção pelo botão "Melhorar". Protegida por `X-Volt-Service-Token`.
+
+Query params opcionais: `status=active|disabled`, `userId`, `intent`, `limit`.
+
+```json
+{
+  "memories": [
+    {
+      "id": "uuid",
+      "userEmail": "loja@example.com",
+      "memoryText": "Os pratinhos ficam embaixo do vaso, não dentro dele.",
+      "intent": "product_usage",
+      "productTitle": "Kit 3 Floreiras...",
+      "keywordsJson": ["pratinho", "vaso", "marrom"],
+      "status": "active",
+      "weight": 2
+    }
+  ]
+}
+```
+
+### `PATCH /admin/response-memories/:id`
+
+Ativa ou desativa uma memória contextual.
+
+```json
+// request
+{ "status": "disabled" }
+
+// 200
+{ "memory": { "id": "uuid", "status": "disabled", "updatedAt": "iso" } }
 ```
 
 ## Banner / Ads
