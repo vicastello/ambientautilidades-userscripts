@@ -56,6 +56,12 @@ const LEGACY_IDS = [
   'volt-inline-suggestion-deck',
 ] as const;
 
+const VOLT_EMPTY_STATE_STYLE_ID = 'volt-shopee-ai-empty-state-style';
+const SHOPEE_AI_EMPTY_TITLE_RE = /AI helps with faster and better response/i;
+const SHOPEE_AI_EMPTY_SUBTITLE_RE =
+  /Chat AI Assistant provides 24\/7 pre-sales and post-sales customer support/i;
+const SHOPEE_AI_EMPTY_BUTTON_RE = /Enable Chat AI Assistant/i;
+
 function purgeLegacyHosts(): void {
   for (const id of LEGACY_IDS) {
     const el = document.getElementById(id);
@@ -251,6 +257,134 @@ function normalizeBackground(value: string | undefined): string | null {
   const v = value.trim();
   if (!v || v === 'transparent' || v === 'rgba(0, 0, 0, 0)') return null;
   return v;
+}
+
+function ensureVoltEmptyStateStyle(): void {
+  if (document.getElementById(VOLT_EMPTY_STATE_STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = VOLT_EMPTY_STATE_STYLE_ID;
+  style.textContent = `
+    .volt-shopee-ai-empty-state {
+      display: flex !important;
+      flex-direction: column !important;
+      align-items: center !important;
+      justify-content: center !important;
+      gap: 12px !important;
+      min-height: 360px !important;
+      padding: 44px 24px !important;
+      box-sizing: border-box !important;
+      color: #20242c !important;
+      text-align: center !important;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif !important;
+    }
+    .volt-shopee-ai-empty-state__mark {
+      width: 92px !important;
+      height: 92px !important;
+      border-radius: 24px !important;
+      display: grid !important;
+      place-items: center !important;
+      background: linear-gradient(145deg, rgba(251, 112, 11, 0.14), rgba(251, 112, 11, 0.04)) !important;
+      border: 1px solid rgba(251, 112, 11, 0.22) !important;
+      box-shadow: 0 16px 42px rgba(251, 112, 11, 0.12) !important;
+    }
+    .volt-shopee-ai-empty-state__logo {
+      display: flex !important;
+      align-items: center !important;
+      gap: 10px !important;
+      font-size: 28px !important;
+      line-height: 1 !important;
+      font-weight: 800 !important;
+      letter-spacing: 0.02em !important;
+      color: #20242c !important;
+    }
+    .volt-shopee-ai-empty-state__logo svg {
+      flex: none !important;
+      width: 38px !important;
+      height: 38px !important;
+      color: #fb700b !important;
+    }
+    .volt-shopee-ai-empty-state__title {
+      margin: 2px 0 0 !important;
+      font-size: 20px !important;
+      line-height: 1.35 !important;
+      font-weight: 700 !important;
+      color: #20242c !important;
+    }
+    .volt-shopee-ai-empty-state__copy {
+      max-width: 460px !important;
+      margin: 0 !important;
+      font-size: 14px !important;
+      line-height: 1.55 !important;
+      font-weight: 400 !important;
+      color: #626977 !important;
+    }
+    .volt-shopee-ai-empty-state__pill {
+      margin-top: 4px !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 8px !important;
+      height: 34px !important;
+      padding: 0 14px !important;
+      border-radius: 999px !important;
+      border: 1px solid rgba(251, 112, 11, 0.42) !important;
+      background: #fff7f0 !important;
+      color: #fb700b !important;
+      font-size: 13px !important;
+      font-weight: 700 !important;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+function findShopeeAiEmptyStateRoot(): HTMLElement | null {
+  const candidates = Array.from(
+    document.querySelectorAll<HTMLElement>('div, span, p, h1, h2, h3'),
+  );
+  const title = candidates.find((el) => {
+    const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    return text.length < 80 && SHOPEE_AI_EMPTY_TITLE_RE.test(text);
+  });
+  if (!title) return null;
+
+  let root: HTMLElement | null = title.parentElement;
+  for (let depth = 0; root && depth < 6; depth += 1, root = root.parentElement) {
+    const text = (root.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (
+      text.length < 600 &&
+      SHOPEE_AI_EMPTY_TITLE_RE.test(text) &&
+      SHOPEE_AI_EMPTY_SUBTITLE_RE.test(text) &&
+      SHOPEE_AI_EMPTY_BUTTON_RE.test(text)
+    ) {
+      return root;
+    }
+  }
+  return null;
+}
+
+function replaceShopeeAiEmptyState(): void {
+  const root = findShopeeAiEmptyStateRoot();
+  if (!root || root.dataset.voltEmptyState === VOLT_VERSION) return;
+
+  ensureVoltEmptyStateStyle();
+  root.dataset.voltEmptyState = VOLT_VERSION;
+  root.classList.add('volt-shopee-ai-empty-state');
+  root.innerHTML = `
+    <div class="volt-shopee-ai-empty-state__mark" aria-hidden="true">
+      <div class="volt-shopee-ai-empty-state__logo">
+        <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" focusable="false">
+          <path fill="currentColor" d="M5 9h12.9l6.4 15.4L31.1 9H43L29.4 39H18.9L5 9Z"/>
+          <path fill="#20242c" d="M14.4 9h7.9l2.1 5.1-3.9 8.7L14.4 9Z" opacity=".22"/>
+        </svg>
+        <span>VOLT</span>
+      </div>
+    </div>
+    <h2 class="volt-shopee-ai-empty-state__title">Volt ajuda a responder melhor e mais rápido</h2>
+    <p class="volt-shopee-ai-empty-state__copy">
+      Selecione uma conversa e a Volt gera 3 sugestões com contexto do produto,
+      pedido e histórico do cliente para você revisar, inserir ou enviar.
+    </p>
+    <div class="volt-shopee-ai-empty-state__pill" role="status">Volt ativo nesta página</div>
+  `;
 }
 
 /**
@@ -469,6 +603,7 @@ function mountSuggestionDeck(): void {
 
 function ensureMounts(): void {
   if (!shouldRun()) return;
+  replaceShopeeAiEmptyState();
   mountToolbar();
   mountBanner();
   mountBuyerChip();
