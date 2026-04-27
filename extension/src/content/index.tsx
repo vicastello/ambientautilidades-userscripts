@@ -271,190 +271,565 @@ function ensureVoltEmptyStateStyle(): void {
   if (document.getElementById(VOLT_EMPTY_STATE_STYLE_ID)) return;
   const style = document.createElement('style');
   style.id = VOLT_EMPTY_STATE_STYLE_ID;
+  // v3 — editorial / restrained, aligned with voltbr.com:
+  // flat surfaces, single accent, generous whitespace, numbered process,
+  // window-chrome product mockup, "antes/com Volt" comparison.
   style.textContent = `
     .volt-shopee-ai-empty-state {
+      --vx-bg: #ffffff;
+      --vx-bg-warm: #faf7f3;
+      --vx-ink: #0d1117;
+      --vx-ink-2: #1a1f2c;
+      --vx-body: #4b5563;
+      --vx-muted: #8b95a5;
+      --vx-line: #ececec;
+      --vx-line-2: #e2e2e2;
+      --vx-accent: #fb700b;
+      --vx-accent-ink: #c2570a;
+      --vx-accent-soft: #fff5eb;
+      --vx-radius-sm: 6px;
+      --vx-radius-md: 10px;
+      --vx-radius-lg: 14px;
+      --vx-radius-xl: 20px;
+
       display: flex !important;
       flex-direction: column !important;
       align-items: center !important;
-      justify-content: center !important;
+      justify-content: flex-start !important;
       min-height: 430px !important;
-      padding: 30px 28px !important;
+      padding: 36px 28px 32px !important;
       box-sizing: border-box !important;
-      color: #20242c !important;
-      text-align: center !important;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif !important;
+      color: var(--vx-ink) !important;
+      text-align: left !important;
+      background: var(--vx-bg) !important;
+      font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI Variable", "Segoe UI", Roboto, system-ui, sans-serif !important;
+      font-feature-settings: "ss01", "cv11" !important;
     }
     .volt-shopee-ai-empty-state__panel {
-      width: min(100%, 620px) !important;
+      width: min(100%, 720px) !important;
       display: flex !important;
       flex-direction: column !important;
-      align-items: center !important;
-      gap: 13px !important;
+      align-items: stretch !important;
+      gap: 28px !important;
     }
-    .volt-shopee-ai-empty-state__topline {
+
+    /* === Top bar === */
+    .volt-shopee-ai-empty-state__topbar {
       display: flex !important;
       align-items: center !important;
-      justify-content: center !important;
+      justify-content: space-between !important;
       gap: 12px !important;
-      flex-wrap: wrap !important;
+      padding-bottom: 16px !important;
+      border-bottom: 1px solid var(--vx-line) !important;
     }
     .volt-shopee-ai-empty-state__brand {
       display: inline-flex !important;
-      align-items: center !important;
-      justify-content: center !important;
-      color: #20242c !important;
+      align-items: baseline !important;
+      gap: 10px !important;
+      color: var(--vx-ink) !important;
     }
     .volt-shopee-ai-empty-state__brand svg {
-      width: 138px !important;
+      width: 92px !important;
       height: auto !important;
       display: block !important;
     }
-    .volt-shopee-ai-empty-state__badge {
+    .volt-shopee-ai-empty-state__brand-rule {
+      display: inline-block !important;
+      width: 1px !important;
+      height: 14px !important;
+      background: var(--vx-line-2) !important;
+      transform: translateY(2px) !important;
+    }
+    .volt-shopee-ai-empty-state__brand-tag {
+      font-size: 11px !important;
+      font-weight: 600 !important;
+      color: var(--vx-muted) !important;
+      letter-spacing: 0.02em !important;
+      transform: translateY(2px) !important;
+    }
+    .volt-shopee-ai-empty-state__topmeta {
       display: inline-flex !important;
       align-items: center !important;
-      height: 28px !important;
-      padding: 0 11px !important;
-      border-radius: 999px !important;
-      background: #fff7f0 !important;
-      border: 1px solid rgba(251, 112, 11, 0.28) !important;
-      color: #fb700b !important;
-      font-size: 12px !important;
-      line-height: 1 !important;
-      font-weight: 800 !important;
-      white-space: nowrap !important;
+      gap: 10px !important;
+      color: var(--vx-muted) !important;
+      font-size: 11px !important;
+      font-weight: 600 !important;
+      letter-spacing: 0.04em !important;
     }
-    .volt-shopee-ai-empty-state__title {
-      margin: 2px 0 0 !important;
-      max-width: 580px !important;
-      font-size: 26px !important;
-      line-height: 1.16 !important;
-      font-weight: 800 !important;
-      color: #20242c !important;
-      letter-spacing: 0 !important;
+    .volt-shopee-ai-empty-state__topmeta-dot {
+      width: 6px !important;
+      height: 6px !important;
+      border-radius: 50% !important;
+      background: var(--vx-accent) !important;
     }
-    .volt-shopee-ai-empty-state__copy {
-      max-width: 560px !important;
-      margin: 0 !important;
-      font-size: 15px !important;
-      line-height: 1.55 !important;
-      font-weight: 400 !important;
-      color: #626977 !important;
+
+    /* === Editorial headline block === */
+    .volt-shopee-ai-empty-state__hero {
+      display: flex !important;
+      flex-direction: column !important;
+      gap: 14px !important;
     }
-    .volt-shopee-ai-empty-state__banner {
-      width: 100% !important;
-      box-sizing: border-box !important;
-      margin-top: 2px !important;
-      padding: 18px 20px !important;
-      border-radius: 20px !important;
-      border: 1px solid rgba(251, 112, 11, 0.26) !important;
-      background:
-        radial-gradient(circle at 12% 18%, rgba(251, 112, 11, 0.18), transparent 34%),
-        linear-gradient(135deg, rgba(255, 247, 240, 0.96), rgba(255, 255, 255, 0.98) 54%, rgba(32, 36, 44, 0.045)) !important;
-      box-shadow: 0 16px 44px rgba(251, 112, 11, 0.11) !important;
-      text-align: left !important;
-    }
-    .volt-shopee-ai-empty-state__banner-kicker {
-      margin: 0 0 5px !important;
-      color: #fb700b !important;
-      font-size: 12px !important;
-      line-height: 1.2 !important;
-      font-weight: 800 !important;
-      letter-spacing: 0.08em !important;
+    .volt-shopee-ai-empty-state__eyebrow {
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 8px !important;
+      align-self: flex-start !important;
+      color: var(--vx-accent) !important;
+      font-size: 11px !important;
+      font-weight: 700 !important;
+      letter-spacing: 0.16em !important;
       text-transform: uppercase !important;
     }
-    .volt-shopee-ai-empty-state__banner-title {
+    .volt-shopee-ai-empty-state__eyebrow::before {
+      content: "" !important;
+      width: 18px !important;
+      height: 1px !important;
+      background: var(--vx-accent) !important;
+    }
+    .volt-shopee-ai-empty-state__title {
       margin: 0 !important;
-      color: #20242c !important;
-      font-size: 18px !important;
-      line-height: 1.28 !important;
+      max-width: 600px !important;
+      font-size: 34px !important;
+      line-height: 1.04 !important;
       font-weight: 800 !important;
+      color: var(--vx-ink) !important;
+      letter-spacing: -0.025em !important;
     }
-    .volt-shopee-ai-empty-state__banner-copy {
-      margin: 7px 0 0 !important;
-      color: #5b6270 !important;
-      font-size: 13px !important;
-      line-height: 1.48 !important;
-      font-weight: 500 !important;
+    .volt-shopee-ai-empty-state__title em {
+      font-style: normal !important;
+      color: var(--vx-accent) !important;
     }
-    .volt-shopee-ai-empty-state__features {
-      display: flex !important;
-      flex-wrap: wrap !important;
-      justify-content: center !important;
-      gap: 8px !important;
-      margin: 1px 0 0 !important;
+    .volt-shopee-ai-empty-state__lede {
+      max-width: 580px !important;
+      margin: 0 !important;
+      font-size: 15px !important;
+      line-height: 1.6 !important;
+      color: var(--vx-body) !important;
+    }
+
+    /* === Numbered process (Volt-signature) === */
+    .volt-shopee-ai-empty-state__steps {
+      display: grid !important;
+      grid-template-columns: repeat(3, 1fr) !important;
+      gap: 0 !important;
       padding: 0 !important;
+      margin: 0 !important;
       list-style: none !important;
+      border-top: 1px solid var(--vx-line) !important;
+      border-bottom: 1px solid var(--vx-line) !important;
     }
-    .volt-shopee-ai-empty-state__features li {
+    .volt-shopee-ai-empty-state__step {
+      display: flex !important;
+      flex-direction: column !important;
+      gap: 8px !important;
+      padding: 18px 18px 18px 0 !important;
+      border-right: 1px solid var(--vx-line) !important;
+    }
+    .volt-shopee-ai-empty-state__step:nth-child(1) { padding-right: 18px !important; }
+    .volt-shopee-ai-empty-state__step:nth-child(n+2) { padding-left: 18px !important; }
+    .volt-shopee-ai-empty-state__step:last-child { border-right: 0 !important; padding-right: 0 !important; }
+    .volt-shopee-ai-empty-state__step-num {
+      font-size: 11px !important;
+      font-weight: 700 !important;
+      color: var(--vx-accent) !important;
+      letter-spacing: 0.16em !important;
+      font-feature-settings: "tnum" !important;
+    }
+    .volt-shopee-ai-empty-state__step-title {
+      font-size: 14px !important;
+      font-weight: 700 !important;
+      color: var(--vx-ink) !important;
+      line-height: 1.25 !important;
+      letter-spacing: -0.01em !important;
+    }
+    .volt-shopee-ai-empty-state__step-desc {
+      font-size: 12.5px !important;
+      font-weight: 400 !important;
+      color: var(--vx-body) !important;
+      line-height: 1.5 !important;
+    }
+
+    /* === Window-chrome product mockup === */
+    .volt-shopee-ai-empty-state__mockup {
+      width: 100% !important;
+      box-sizing: border-box !important;
+      border-radius: var(--vx-radius-lg) !important;
+      border: 1px solid var(--vx-line-2) !important;
+      background: var(--vx-bg-warm) !important;
+      overflow: hidden !important;
+      box-shadow: 0 1px 0 rgba(13,17,23,0.02), 0 18px 40px -28px rgba(13,17,23,0.18) !important;
+    }
+    .volt-shopee-ai-empty-state__mockup-bar {
+      display: flex !important;
+      align-items: center !important;
+      gap: 10px !important;
+      padding: 10px 14px !important;
+      background: #fff !important;
+      border-bottom: 1px solid var(--vx-line) !important;
+    }
+    .volt-shopee-ai-empty-state__mockup-dots {
+      display: inline-flex !important;
+      gap: 5px !important;
+    }
+    .volt-shopee-ai-empty-state__mockup-dot {
+      width: 9px !important;
+      height: 9px !important;
+      border-radius: 50% !important;
+      background: #e2e2e2 !important;
+    }
+    .volt-shopee-ai-empty-state__mockup-dot:nth-child(1) { background: #ff5f57 !important; }
+    .volt-shopee-ai-empty-state__mockup-dot:nth-child(2) { background: #febc2e !important; }
+    .volt-shopee-ai-empty-state__mockup-dot:nth-child(3) { background: #28c840 !important; }
+    .volt-shopee-ai-empty-state__mockup-title {
+      flex: 1 !important;
+      text-align: center !important;
+      font-size: 11px !important;
+      font-weight: 600 !important;
+      color: var(--vx-muted) !important;
+      letter-spacing: 0.02em !important;
+    }
+    .volt-shopee-ai-empty-state__mockup-tag {
       display: inline-flex !important;
       align-items: center !important;
-      height: 30px !important;
-      padding: 0 11px !important;
-      border-radius: 999px !important;
-      border: 1px solid #e5e7eb !important;
+      height: 20px !important;
+      padding: 0 8px !important;
+      border-radius: 4px !important;
+      background: var(--vx-bg-warm) !important;
+      color: var(--vx-muted) !important;
+      font-size: 10px !important;
+      font-weight: 700 !important;
+      letter-spacing: 0.04em !important;
+      text-transform: uppercase !important;
+    }
+    .volt-shopee-ai-empty-state__mockup-body {
+      padding: 18px !important;
+      display: flex !important;
+      flex-direction: column !important;
+      gap: 14px !important;
+    }
+    .volt-shopee-ai-empty-state__bubble {
+      align-self: flex-start !important;
+      max-width: 78% !important;
+      padding: 10px 14px !important;
+      border-radius: 14px 14px 14px 4px !important;
       background: #fff !important;
-      color: #4b5563 !important;
+      border: 1px solid var(--vx-line) !important;
+      color: var(--vx-ink-2) !important;
+      font-size: 13.5px !important;
+      line-height: 1.45 !important;
+    }
+    .volt-shopee-ai-empty-state__bubble-meta {
+      display: block !important;
+      font-size: 10.5px !important;
+      font-weight: 600 !important;
+      color: var(--vx-muted) !important;
+      letter-spacing: 0.02em !important;
+      margin-bottom: 4px !important;
+    }
+    .volt-shopee-ai-empty-state__suggestion {
+      align-self: stretch !important;
+      padding: 16px !important;
+      border-radius: 12px !important;
+      background: #fff !important;
+      border: 1px solid var(--vx-line-2) !important;
+      box-shadow: 0 1px 0 rgba(13,17,23,0.02) !important;
+      display: flex !important;
+      flex-direction: column !important;
+      gap: 12px !important;
+      position: relative !important;
+    }
+    .volt-shopee-ai-empty-state__suggestion::before {
+      content: "" !important;
+      position: absolute !important;
+      left: 0 !important;
+      top: 14px !important;
+      bottom: 14px !important;
+      width: 3px !important;
+      border-radius: 0 3px 3px 0 !important;
+      background: var(--vx-accent) !important;
+    }
+    .volt-shopee-ai-empty-state__suggestion-head {
+      display: flex !important;
+      align-items: center !important;
+      gap: 10px !important;
+    }
+    .volt-shopee-ai-empty-state__suggestion-mark {
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      width: 18px !important;
+      height: 18px !important;
+      flex-shrink: 0 !important;
+    }
+    .volt-shopee-ai-empty-state__suggestion-mark svg {
+      width: 18px !important;
+      height: auto !important;
+      display: block !important;
+    }
+    .volt-shopee-ai-empty-state__suggestion-author {
       font-size: 12px !important;
       font-weight: 700 !important;
-      white-space: nowrap !important;
+      color: var(--vx-ink) !important;
+      letter-spacing: -0.005em !important;
     }
-    .volt-shopee-ai-empty-state__features li strong {
-      color: #20242c !important;
-      font-weight: 800 !important;
+    .volt-shopee-ai-empty-state__suggestion-author span {
+      color: var(--vx-muted) !important;
+      font-weight: 500 !important;
+      margin-left: 6px !important;
     }
+    .volt-shopee-ai-empty-state__suggestion-latency {
+      margin-left: auto !important;
+      font-size: 11px !important;
+      font-weight: 600 !important;
+      color: var(--vx-muted) !important;
+      font-feature-settings: "tnum" !important;
+    }
+    .volt-shopee-ai-empty-state__suggestion-text {
+      margin: 0 !important;
+      color: var(--vx-ink-2) !important;
+      font-size: 14px !important;
+      line-height: 1.55 !important;
+      font-weight: 400 !important;
+    }
+    .volt-shopee-ai-empty-state__suggestion-foot {
+      display: flex !important;
+      align-items: center !important;
+      justify-content: space-between !important;
+      gap: 12px !important;
+      padding-top: 10px !important;
+      border-top: 1px solid var(--vx-line) !important;
+    }
+    .volt-shopee-ai-empty-state__suggestion-tags {
+      display: inline-flex !important;
+      gap: 14px !important;
+      flex-wrap: wrap !important;
+    }
+    .volt-shopee-ai-empty-state__suggestion-tag {
+      font-size: 11px !important;
+      font-weight: 500 !important;
+      color: var(--vx-body) !important;
+      letter-spacing: 0.01em !important;
+    }
+    .volt-shopee-ai-empty-state__suggestion-tag strong {
+      color: var(--vx-muted) !important;
+      font-weight: 600 !important;
+      margin-right: 4px !important;
+    }
+    .volt-shopee-ai-empty-state__suggestion-cta {
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 6px !important;
+      color: var(--vx-accent) !important;
+      font-size: 12px !important;
+      font-weight: 700 !important;
+      letter-spacing: -0.005em !important;
+    }
+    .volt-shopee-ai-empty-state__suggestion-cta svg {
+      width: 11px !important;
+      height: 11px !important;
+    }
+
+    /* === Antes / Com Volt comparison === */
+    .volt-shopee-ai-empty-state__compare {
+      display: grid !important;
+      grid-template-columns: 1fr 1fr !important;
+      gap: 0 !important;
+    }
+    .volt-shopee-ai-empty-state__compare-col {
+      display: flex !important;
+      flex-direction: column !important;
+      gap: 10px !important;
+      padding: 4px 20px !important;
+    }
+    .volt-shopee-ai-empty-state__compare-col + .volt-shopee-ai-empty-state__compare-col {
+      border-left: 1px solid var(--vx-line) !important;
+    }
+    .volt-shopee-ai-empty-state__compare-label {
+      font-size: 10.5px !important;
+      font-weight: 700 !important;
+      color: var(--vx-muted) !important;
+      letter-spacing: 0.16em !important;
+      text-transform: uppercase !important;
+      margin-bottom: 4px !important;
+    }
+    .volt-shopee-ai-empty-state__compare-col--volt .volt-shopee-ai-empty-state__compare-label {
+      color: var(--vx-accent) !important;
+    }
+    .volt-shopee-ai-empty-state__compare-row {
+      display: flex !important;
+      align-items: flex-start !important;
+      gap: 10px !important;
+      font-size: 13px !important;
+      line-height: 1.45 !important;
+      color: var(--vx-body) !important;
+    }
+    .volt-shopee-ai-empty-state__compare-row strong {
+      color: var(--vx-ink) !important;
+      font-weight: 700 !important;
+    }
+    .volt-shopee-ai-empty-state__compare-icon {
+      flex-shrink: 0 !important;
+      width: 14px !important;
+      height: 14px !important;
+      margin-top: 3px !important;
+      color: var(--vx-muted) !important;
+    }
+    .volt-shopee-ai-empty-state__compare-col--volt .volt-shopee-ai-empty-state__compare-icon {
+      color: var(--vx-accent) !important;
+    }
+    .volt-shopee-ai-empty-state__compare-icon svg {
+      width: 100% !important;
+      height: 100% !important;
+      display: block !important;
+    }
+
+    /* === Actions === */
     .volt-shopee-ai-empty-state__actions {
       display: flex !important;
-      justify-content: center !important;
-      gap: 10px !important;
-      margin-top: 2px !important;
+      align-items: center !important;
+      justify-content: flex-start !important;
+      gap: 14px !important;
       flex-wrap: wrap !important;
     }
     .volt-shopee-ai-empty-state__button {
-      height: 40px !important;
-      border-radius: 999px !important;
-      padding: 0 18px !important;
+      height: 44px !important;
+      border-radius: var(--vx-radius-md) !important;
+      padding: 0 20px !important;
       border: 1px solid transparent !important;
-      font-size: 13px !important;
-      font-weight: 800 !important;
+      font-size: 13.5px !important;
+      font-weight: 700 !important;
       font-family: inherit !important;
+      letter-spacing: -0.005em !important;
       cursor: pointer !important;
-      transition: transform .12s ease, box-shadow .12s ease, background .12s ease !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 10px !important;
+      transition: background .15s ease, border-color .15s ease, color .15s ease, transform .15s ease !important;
     }
-    .volt-shopee-ai-empty-state__button:hover {
-      transform: translateY(-1px) !important;
+    .volt-shopee-ai-empty-state__button svg {
+      width: 14px !important;
+      height: 14px !important;
     }
     .volt-shopee-ai-empty-state__button:focus-visible {
-      outline: 3px solid rgba(251, 112, 11, 0.24) !important;
+      outline: 2px solid var(--vx-accent) !important;
       outline-offset: 2px !important;
     }
     .volt-shopee-ai-empty-state__button--primary {
-      background: #fb700b !important;
+      background: var(--vx-accent) !important;
       color: #fff !important;
-      box-shadow: 0 10px 22px rgba(251, 112, 11, 0.24) !important;
+      box-shadow: 0 1px 2px rgba(13,17,23,0.10), 0 8px 20px -10px rgba(251,112,11,0.45) !important;
+    }
+    .volt-shopee-ai-empty-state__button--primary:hover {
+      background: #e36105 !important;
     }
     .volt-shopee-ai-empty-state__button--secondary {
       background: #fff !important;
-      color: #20242c !important;
-      border-color: #dfe3ea !important;
+      color: var(--vx-ink) !important;
+      border-color: var(--vx-line-2) !important;
     }
-    .volt-shopee-ai-empty-state__footnote {
-      margin: 0 !important;
-      color: #7b8190 !important;
-      font-size: 12px !important;
-      line-height: 1.4 !important;
+    .volt-shopee-ai-empty-state__button--secondary:hover {
+      border-color: var(--vx-ink) !important;
     }
+    .volt-shopee-ai-empty-state__link {
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 6px !important;
+      background: none !important;
+      border: 0 !important;
+      padding: 6px 2px !important;
+      color: var(--vx-body) !important;
+      font-size: 12.5px !important;
+      font-weight: 600 !important;
+      font-family: inherit !important;
+      cursor: pointer !important;
+      letter-spacing: -0.005em !important;
+      border-bottom: 1px solid transparent !important;
+      transition: color .15s ease, border-color .15s ease !important;
+    }
+    .volt-shopee-ai-empty-state__link svg {
+      width: 11px !important;
+      height: 11px !important;
+    }
+    .volt-shopee-ai-empty-state__link:hover {
+      color: var(--vx-ink) !important;
+      border-bottom-color: var(--vx-ink) !important;
+    }
+
+    /* === Footer === */
+    .volt-shopee-ai-empty-state__footer {
+      display: flex !important;
+      align-items: center !important;
+      justify-content: space-between !important;
+      gap: 12px !important;
+      flex-wrap: wrap !important;
+      color: var(--vx-muted) !important;
+      font-size: 11px !important;
+      font-weight: 500 !important;
+      letter-spacing: 0.02em !important;
+      padding-top: 16px !important;
+      border-top: 1px solid var(--vx-line) !important;
+    }
+    .volt-shopee-ai-empty-state__footer-list {
+      display: inline-flex !important;
+      align-items: center !important;
+      flex-wrap: wrap !important;
+      gap: 0 !important;
+    }
+    .volt-shopee-ai-empty-state__footer-list span + span::before {
+      content: "—" !important;
+      margin: 0 10px !important;
+      color: var(--vx-line-2) !important;
+    }
+    .volt-shopee-ai-empty-state__footer-version {
+      font-feature-settings: "tnum" !important;
+    }
+
+    /* === Responsive === */
     @media (max-width: 720px) {
       .volt-shopee-ai-empty-state {
-        padding: 24px 18px !important;
+        padding: 28px 20px 28px !important;
+      }
+      .volt-shopee-ai-empty-state__panel {
+        gap: 24px !important;
       }
       .volt-shopee-ai-empty-state__title {
-        font-size: 22px !important;
+        font-size: 26px !important;
       }
-      .volt-shopee-ai-empty-state__banner {
-        text-align: center !important;
+    }
+    @media (max-width: 560px) {
+      .volt-shopee-ai-empty-state__steps {
+        grid-template-columns: 1fr !important;
+      }
+      .volt-shopee-ai-empty-state__step {
+        border-right: 0 !important;
+        border-bottom: 1px solid var(--vx-line) !important;
+        padding: 16px 0 !important;
+      }
+      .volt-shopee-ai-empty-state__step:nth-child(n+2) { padding-left: 0 !important; }
+      .volt-shopee-ai-empty-state__step:last-child { border-bottom: 0 !important; }
+      .volt-shopee-ai-empty-state__compare {
+        grid-template-columns: 1fr !important;
+      }
+      .volt-shopee-ai-empty-state__compare-col + .volt-shopee-ai-empty-state__compare-col {
+        border-left: 0 !important;
+        border-top: 1px solid var(--vx-line) !important;
+        padding-top: 16px !important;
+        margin-top: 4px !important;
+      }
+      .volt-shopee-ai-empty-state__compare-col {
+        padding: 4px 0 !important;
+      }
+      .volt-shopee-ai-empty-state__suggestion-foot {
+        flex-direction: column !important;
+        align-items: flex-start !important;
+        gap: 10px !important;
+      }
+      .volt-shopee-ai-empty-state__actions {
+        flex-direction: column !important;
+        align-items: stretch !important;
       }
       .volt-shopee-ai-empty-state__button {
-        width: 100% !important;
+        justify-content: center !important;
       }
     }
   `;
@@ -469,6 +844,33 @@ function voltWordmarkSvg(): string {
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2380.74 511.65" role="img" aria-label="Volt">
       <path d="${VOLT_LOGO_MARK_PATH}" fill="#fb700b"></path>
       ${letters}
+    </svg>
+  `;
+}
+
+/**
+ * Inline SVG icon set for the empty-state panel. Each icon picks up
+ * `currentColor` so the host element controls the tint. Kept tiny on
+ * purpose — the panel renders synchronously before any user data loads,
+ * so we can't depend on async asset fetches.
+ */
+const VOLT_ICONS: Record<string, string> = {
+  arrowRight:
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 5 7 7-7 7"/></svg>',
+  arrowUpRight:
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>',
+  check:
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg>',
+  dash:
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg>',
+};
+
+/** Compact Volt mark (just the lightning bolt) for inline brand contexts —
+ *  smaller and cleaner than the full wordmark. */
+function voltMarkSvg(): string {
+  return `
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 511.65" role="img" aria-label="Volt">
+      <path d="${VOLT_LOGO_MARK_PATH}" fill="#fb700b"/>
     </svg>
   `;
 }
@@ -497,6 +899,14 @@ function openVoltUpgrade(): void {
   void sendMessage({ type: 'ui:openPopup', payload: { view: 'plans' } }).catch(() => {
     /* swallow */
   });
+}
+
+function openVoltTour(): void {
+  try {
+    window.open('https://www.voltbr.com/#como-funciona', '_blank', 'noopener,noreferrer');
+  } catch {
+    /* swallow — tour is a nice-to-have, not critical */
+  }
 }
 
 function findShopeeAiEmptyStateRoot(): HTMLElement | null {
@@ -531,47 +941,160 @@ function replaceShopeeAiEmptyState(): void {
   ensureVoltEmptyStateStyle();
   root.dataset.voltEmptyState = VOLT_VERSION;
   root.classList.add('volt-shopee-ai-empty-state');
+
+  const steps: ReadonlyArray<{ n: string; title: string; desc: string }> = [
+    {
+      n: '01',
+      title: 'A Volt lê o chat',
+      desc: 'Comprador, produto, histórico, frete e estoque — em tempo real.',
+    },
+    {
+      n: '02',
+      title: 'Sugere a resposta',
+      desc: 'Tom da sua loja, em PT-BR, com regras de venda já aplicadas.',
+    },
+    {
+      n: '03',
+      title: 'Você só clica enviar',
+      desc: 'Inserção em 1 clique no campo nativo da Shopee. Nada de copiar.',
+    },
+  ];
+
+  const stepItems = steps
+    .map(
+      (s) => `
+      <li class="volt-shopee-ai-empty-state__step">
+        <span class="volt-shopee-ai-empty-state__step-num">${s.n}</span>
+        <span class="volt-shopee-ai-empty-state__step-title">${s.title}</span>
+        <span class="volt-shopee-ai-empty-state__step-desc">${s.desc}</span>
+      </li>
+    `,
+    )
+    .join('');
+
+  const beforeRows = [
+    '<strong>3–8 min</strong> por resposta',
+    'Copia e cola entre planilhas',
+    'Tom da resposta varia por atendente',
+    'SAC infla junto com o volume',
+  ];
+  const afterRows = [
+    '<strong>~10s</strong>, sugestão direta no chat',
+    'Resposta pronta com produto e frete',
+    'Tom da loja, sempre — fingerprint da marca',
+    'IA escala 24/7 sem novo headcount',
+  ];
+
+  const compareItem = (
+    text: string,
+    icon: 'check' | 'dash',
+  ): string => `
+    <div class="volt-shopee-ai-empty-state__compare-row">
+      <span class="volt-shopee-ai-empty-state__compare-icon" aria-hidden="true">${VOLT_ICONS[icon]}</span>
+      <span>${text}</span>
+    </div>
+  `;
+
   root.innerHTML = `
-    <div class="volt-shopee-ai-empty-state__panel">
-      <div class="volt-shopee-ai-empty-state__topline">
+    <div class="volt-shopee-ai-empty-state__panel" role="region" aria-label="Volt — assistente Shopee">
+
+      <header class="volt-shopee-ai-empty-state__topbar">
         <div class="volt-shopee-ai-empty-state__brand">
           ${voltWordmarkSvg()}
+          <span class="volt-shopee-ai-empty-state__brand-rule" aria-hidden="true"></span>
+          <span class="volt-shopee-ai-empty-state__brand-tag">ERP multicanal · Brasil</span>
         </div>
-        <span class="volt-shopee-ai-empty-state__badge">ERP multicanal</span>
-      </div>
-      <h2 class="volt-shopee-ai-empty-state__title">Sua operação Shopee não precisa viver em planilha</h2>
-      <p class="volt-shopee-ai-empty-state__copy">
-        A Volt centraliza catálogo, pedidos, estoque, compras, financeiro e integrações.
-        O chat com IA é só uma das rotinas do ERP para vender mais sem aumentar a equipe.
-      </p>
-      <div class="volt-shopee-ai-empty-state__banner" role="note" aria-label="Assinar Volt">
-        <p class="volt-shopee-ai-empty-state__banner-kicker">Teste grátis por 3 dias</p>
-        <p class="volt-shopee-ai-empty-state__banner-title">
-          Assine o SaaS ERP da Volt para trocar retrabalho por operação conectada:
-          anúncios com IA, margem em tempo real, ofertas automáticas e atendimento assistido.
+        <span class="volt-shopee-ai-empty-state__topmeta">
+          <span class="volt-shopee-ai-empty-state__topmeta-dot" aria-hidden="true"></span>
+          v${VOLT_VERSION}
+        </span>
+      </header>
+
+      <section class="volt-shopee-ai-empty-state__hero">
+        <span class="volt-shopee-ai-empty-state__eyebrow">Chat IA · Shopee</span>
+        <h2 class="volt-shopee-ai-empty-state__title">
+          Atendimento que vende —<br/>sem você reescrever <em>a mesma resposta</em>.
+        </h2>
+        <p class="volt-shopee-ai-empty-state__lede">
+          A Volt lê a conversa, o produto e o histórico do comprador, e devolve a resposta pronta no tom da sua loja. Direto no chat nativo da Shopee.
         </p>
-        <p class="volt-shopee-ai-empty-state__banner-copy">
-          Feito para sellers brasileiros que vendem na Shopee e querem escalar com controle,
-          não com mais abas, planilhas e improviso.
-        </p>
-      </div>
-      <ul class="volt-shopee-ai-empty-state__features" aria-label="Recursos da Volt">
-        <li><strong>Catálogo</strong> mestre</li>
-        <li><strong>Anúncios</strong> com IA</li>
-        <li><strong>Ofertas</strong> automáticas</li>
-        <li><strong>Margem</strong> em tempo real</li>
-        <li><strong>Pedidos</strong> e estoque</li>
-        <li><strong>Chat</strong> assistido</li>
-      </ul>
+      </section>
+
+      <ol class="volt-shopee-ai-empty-state__steps">
+        ${stepItems}
+      </ol>
+
+      <section class="volt-shopee-ai-empty-state__mockup" aria-label="Exemplo de sugestão da Volt">
+        <div class="volt-shopee-ai-empty-state__mockup-bar">
+          <span class="volt-shopee-ai-empty-state__mockup-dots" aria-hidden="true">
+            <span class="volt-shopee-ai-empty-state__mockup-dot"></span>
+            <span class="volt-shopee-ai-empty-state__mockup-dot"></span>
+            <span class="volt-shopee-ai-empty-state__mockup-dot"></span>
+          </span>
+          <span class="volt-shopee-ai-empty-state__mockup-title">Chat — Shopee Seller Center</span>
+          <span class="volt-shopee-ai-empty-state__mockup-tag">Exemplo</span>
+        </div>
+        <div class="volt-shopee-ai-empty-state__mockup-body">
+          <div class="volt-shopee-ai-empty-state__bubble">
+            <span class="volt-shopee-ai-empty-state__bubble-meta">Maria · há 2 min</span>
+            tem em P? e o frete pra 04xxx-xxx?
+          </div>
+
+          <div class="volt-shopee-ai-empty-state__suggestion">
+            <div class="volt-shopee-ai-empty-state__suggestion-head">
+              <span class="volt-shopee-ai-empty-state__suggestion-mark" aria-hidden="true">${voltMarkSvg()}</span>
+              <span class="volt-shopee-ai-empty-state__suggestion-author">Volt<span>sugeriu uma resposta</span></span>
+              <span class="volt-shopee-ai-empty-state__suggestion-latency">2.1s</span>
+            </div>
+            <p class="volt-shopee-ai-empty-state__suggestion-text">
+              Oi, Maria! Tem sim — P em estoque. Para 04xxx-xxx, o frete sai R$ 12,90 e chega em 3 dias úteis. Posso já reservar pra você?
+            </p>
+            <div class="volt-shopee-ai-empty-state__suggestion-foot">
+              <div class="volt-shopee-ai-empty-state__suggestion-tags">
+                <span class="volt-shopee-ai-empty-state__suggestion-tag"><strong>Tom</strong>amigável</span>
+                <span class="volt-shopee-ai-empty-state__suggestion-tag"><strong>Tamanho</strong>curto</span>
+                <span class="volt-shopee-ai-empty-state__suggestion-tag"><strong>Idioma</strong>PT-BR</span>
+              </div>
+              <span class="volt-shopee-ai-empty-state__suggestion-cta">
+                Inserir no chat ${VOLT_ICONS.arrowRight}
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="volt-shopee-ai-empty-state__compare" aria-label="Antes e depois com a Volt">
+        <div class="volt-shopee-ai-empty-state__compare-col">
+          <span class="volt-shopee-ai-empty-state__compare-label">Hoje, sem Volt</span>
+          ${beforeRows.map((r) => compareItem(r, 'dash')).join('')}
+        </div>
+        <div class="volt-shopee-ai-empty-state__compare-col volt-shopee-ai-empty-state__compare-col--volt">
+          <span class="volt-shopee-ai-empty-state__compare-label">Com Volt</span>
+          ${afterRows.map((r) => compareItem(r, 'check')).join('')}
+        </div>
+      </section>
+
       <div class="volt-shopee-ai-empty-state__actions">
         <button type="button" class="volt-shopee-ai-empty-state__button volt-shopee-ai-empty-state__button--primary" data-volt-empty-action="upgrade">
-          Assinar ERP Volt
+          Assinar Volt — 3 dias grátis
+          ${VOLT_ICONS.arrowRight}
         </button>
         <button type="button" class="volt-shopee-ai-empty-state__button volt-shopee-ai-empty-state__button--secondary" data-volt-empty-action="settings">
           Configurações
         </button>
+        <button type="button" class="volt-shopee-ai-empty-state__link" data-volt-empty-action="tour">
+          Como funciona ${VOLT_ICONS.arrowUpRight}
+        </button>
       </div>
-      <p class="volt-shopee-ai-empty-state__footnote">Sem cartão no teste · sem fidelidade · v${VOLT_VERSION}</p>
+
+      <footer class="volt-shopee-ai-empty-state__footer">
+        <span class="volt-shopee-ai-empty-state__footer-list">
+          <span>Sem cartão no teste</span>
+          <span>3 dias grátis · sem fidelidade</span>
+          <span>LGPD · dados no Brasil</span>
+        </span>
+        <span class="volt-shopee-ai-empty-state__footer-version">voltbr.com</span>
+      </footer>
     </div>
   `;
   root
@@ -587,6 +1110,13 @@ function replaceShopeeAiEmptyState(): void {
       event.preventDefault();
       event.stopPropagation();
       openVoltSettings();
+    });
+  root
+    .querySelector<HTMLElement>('[data-volt-empty-action="tour"]')
+    ?.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openVoltTour();
     });
 }
 
