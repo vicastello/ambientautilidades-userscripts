@@ -297,7 +297,7 @@ export function ByokSection({ user, onUserUpdated }: ByokSectionProps) {
           placeholder={
             providerDraft === 'anthropic'
               ? 'claude-haiku-4'
-              : 'gpt-5-nano'
+              : 'gpt-5.4-mini'
           }
           autoComplete="off"
           spellCheck={false}

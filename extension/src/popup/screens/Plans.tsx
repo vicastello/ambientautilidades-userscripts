@@ -151,7 +151,7 @@ export function Plans({ currentPlan, onBack }: PlansProps) {
                     </div>
                     {!isEnterprise && (
                       <div className="text-[11px] text-volt-text-dim">
-                        {p.creditsPerMonth.toLocaleString('pt-BR')} respostas
+                        {p.creditsPerMonth.toLocaleString('pt-BR')} créditos
                       </div>
                     )}
                   </div>

@@ -1,7 +1,7 @@
 /**
  * Volt — Catálogo de planos e custo de créditos por modelo.
  *
- * 1 crédito = 1 resposta gerada pelo modelo base (nano).
+ * Nano custa 1 crédito por resposta. Mini custa 2 créditos por resposta.
  * Modelos mais caros consomem múltiplos créditos por resposta.
  * Preços em BRL. Valores validados em 2026-04-23; revisar com billing real.
  *
@@ -32,7 +32,7 @@ export const PLANS: Plan[] = [
     priceBRL: 0,
     creditsPerMonth: 50,
     overagePerReplyBRL: null,
-    defaultModel: 'gpt-5-nano',
+    defaultModel: 'gpt-5.4-mini',
     features: [
       '50 créditos de boas-vindas',
       'IA Volt otimizada pra atendimento',
@@ -48,9 +48,9 @@ export const PLANS: Plan[] = [
     priceBRL: 29,
     creditsPerMonth: 500,
     overagePerReplyBRL: 0.08,
-    defaultModel: 'gpt-5-nano',
+    defaultModel: 'gpt-5.4-mini',
     features: [
-      '500 respostas/mês',
+      '500 créditos/mês',
       'IA Volt otimizada pra atendimento',
       'Histórico ilimitado por comprador',
       'Learning com exemplos aceitos',
@@ -64,9 +64,9 @@ export const PLANS: Plan[] = [
     priceBRL: 79,
     creditsPerMonth: 2000,
     overagePerReplyBRL: 0.05,
-    defaultModel: 'gpt-5-nano',
+    defaultModel: 'gpt-5.4-mini',
     features: [
-      '2.000 respostas/mês',
+      '2.000 créditos/mês',
       'IA Volt otimizada pra atendimento',
       'Tom/comprimento por loja',
       'Exportação do histórico',
@@ -82,9 +82,9 @@ export const PLANS: Plan[] = [
     priceBRL: 199,
     creditsPerMonth: 8000,
     overagePerReplyBRL: 0.04,
-    defaultModel: 'gpt-5-nano',
+    defaultModel: 'gpt-5.4-mini',
     features: [
-      '8.000 respostas/mês',
+      '8.000 créditos/mês',
       'IA Volt otimizada pra atendimento',
       'Múltiplas lojas (em breve)',
       'Relatórios de uso',
@@ -99,9 +99,9 @@ export const PLANS: Plan[] = [
     priceBRL: 0,
     creditsPerMonth: 25000,
     overagePerReplyBRL: null,
-    defaultModel: 'gpt-5-nano',
+    defaultModel: 'gpt-5.4-mini',
     features: [
-      '25.000+ respostas/mês',
+      '25.000+ créditos/mês',
       'Preço sob consulta',
       'SSO e integrações dedicadas',
       'SLA e onboarding',
@@ -158,8 +158,8 @@ export function creditsForModel(model: string): number {
 
 /**
  * Tier do modelo — usado pra gating por plano.
- * 'nano' disponível em todos os planos Volt (default).
- * 'mini' disponível em Pro+ (qualidade maior, 2x crédito).
+ * 'nano' disponível em todos os planos Volt.
+ * 'mini' é o default Volt e está disponível em todos os planos (2x crédito).
  * 'premium' = Haiku/Sonnet, só Scale+.
  */
 export type ModelTier = 'nano' | 'mini' | 'premium';
@@ -193,8 +193,8 @@ export function tierForModel(model: string): ModelTier {
  * BYOK não passa por esse gating — usuário paga o provider direto.
  */
 const PLAN_ALLOWED_TIERS: Record<PlanId, ModelTier[]> = {
-  free: ['nano'],
-  starter: ['nano'],
+  free: ['nano', 'mini'],
+  starter: ['nano', 'mini'],
   pro: ['nano', 'mini'],
   scale: ['nano', 'mini', 'premium'],
   enterprise: ['nano', 'mini', 'premium'],

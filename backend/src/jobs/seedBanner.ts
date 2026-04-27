@@ -19,7 +19,7 @@ export async function seedBannerIfMissing(): Promise<void> {
   }
 
   await db.insert(banners).values({
-    title: 'Volt Pro — 2.000 respostas/mês',
+    title: 'Volt Pro — 2.000 créditos/mês',
     subtitle: 'Upgrade por R$ 79/mês e dispare no atendimento Shopee.',
     ctaText: 'Ver planos',
     ctaUrl: 'https://voltbr.com/precos',

@@ -63,7 +63,7 @@ export interface CallOpenAIParams {
   signal?: AbortSignal;
 }
 
-const DEFAULT_MODEL = 'gpt-5-nano';
+const DEFAULT_MODEL = 'gpt-5.4-mini';
 const ENDPOINT = 'https://api.openai.com/v1/chat/completions';
 
 function supportsReasoningEffort(model: string): boolean {
