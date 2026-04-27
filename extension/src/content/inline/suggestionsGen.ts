@@ -196,6 +196,14 @@ function fallbackTextsForIntent(
       `Vamos tentar resolver pela loja primeiro. Me envie um vídeo curto mostrando o defeito para eu confirmar o encaixe e te passar a melhor orientação.`,
     ];
   }
+  if (intent === 'shopee_redirect') {
+    const sad = useEmojis ? ' 😔' : '';
+    return [
+      `Poxa, sinto muito que o produto tenha chegado quebrado${sad} Esse tipo de avaria costuma ser tratado como transporte/logística pela Shopee. Vou te direcionar com o suporte da Shopee agora para seguirem com a solicitação de devolução.`,
+      `Sinto muito pelo transtorno. Como o produto chegou avariado no transporte, o caminho correto é abrir a solicitação pelo app da Shopee em Meus Pedidos > selecionar o pedido > Solicitar devolução.`,
+      `Entendo sua chateação e sinto muito por isso${sad} Quando o produto chega quebrado, a Shopee acompanha pelo fluxo de transporte. Vou conectar você com o suporte da Shopee agora.`,
+    ];
+  }
   if (intent === 'repeat_customer') {
     return [
       'Oi! Que bom ver você de novo por aqui. Vou checar o retorno pendente e já te aviso, tá?',

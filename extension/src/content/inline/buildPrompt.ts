@@ -692,11 +692,11 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
   shopee_redirect: [
     {
       value: 'redirect_now',
-      label: 'Direcionar Shopee',
-      subtitle: 'Vou te conectar com a Shopee',
+      label: 'Transporte',
+      subtitle: 'Avaria no transporte',
       emoji: '🆘',
       instruction:
-        'STANCE: explique educadamente que questões de reembolso/devolução/transporte/entrega são processadas DIRETO pela Shopee — nós como loja não temos acesso a rastreio interno nem podemos liberar reembolso por aqui. Diga que vai conectar o comprador com o suporte da Shopee agora pelo chat. Resposta CURTA e direta. NÃO peça código do pedido — temos acesso pelo painel. NÃO prometa prazo. Termine algo como "vou te direcionar com a equipe da Shopee agora".',
+        'STANCE: para produto que chegou quebrado/avariado, comece com cuidado e pedido sincero de desculpas. Diga que esse tipo de avaria costuma ser problema de transporte/logística e é tratado pela Shopee pelo fluxo de devolução. Diga que vai conectar o comprador com o suporte da Shopee agora pelo chat. Resposta CURTA, humana e cuidadosa. NÃO use a palavra "reembolso" nem "estorno", mesmo se o comprador usar. NÃO peça código do pedido — temos acesso pelo painel. NÃO prometa prazo.',
     },
     {
       value: 'redirect_app',
@@ -704,7 +704,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Orienta abrir solicitação no app',
       emoji: '📱',
       instruction:
-        'STANCE: oriente o comprador a abrir a solicitação direto pelo app da Shopee: "Meus Pedidos > selecione esse pedido > Solicitar devolução/reembolso". Explique que esse é o caminho mais rápido pois a Shopee processa direto. Tom acolhedor mas SEM pedir código do pedido (já temos no painel).',
+        'STANCE: peça desculpas pelo transtorno e oriente o comprador a abrir a solicitação direto pelo app da Shopee: "Meus Pedidos > selecione esse pedido > Solicitar devolução". Explique que, como o produto chegou quebrado/avariado, a Shopee analisa pelo fluxo correto de transporte/logística. Tom acolhedor mas SEM pedir código do pedido (já temos no painel). NÃO use a palavra "reembolso" nem "estorno".',
     },
     {
       value: 'redirect_apologetic',
@@ -712,7 +712,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Pedido de desculpa + redirect',
       emoji: '💛',
       instruction:
-        'STANCE: comece pedindo desculpa sincera pelo transtorno, mostre empatia. Em seguida explique que a melhor forma de resolver questões de transporte/reembolso é através da Shopee, e que vai te conectar com eles agora. NÃO peça código do pedido. NÃO prometa prazos.',
+        'STANCE: comece pedindo desculpa sincera pelo transtorno e mostre empatia real; se emojis estiverem permitidos, use no máximo 1 emoji triste. Explique que, quando o produto chega quebrado, isso envolve transporte/logística e o caminho correto é fazer o pedido de devolução pelo app ou falar com o suporte da Shopee. Diga que vai conectar com a Shopee agora. NÃO use a palavra "reembolso" nem "estorno". NÃO peça código do pedido. NÃO prometa prazos.',
     },
   ],
 
@@ -870,7 +870,6 @@ function sellerDraftMustKeep(customInstruction: string): string {
     [/\bfrete\b/, 'frete'],
     [/\bshopee\b/, 'Shopee'],
     [/\bdevolucao\b/, 'devolução'],
-    [/\breembolso\b/, 'reembolso'],
     [/\bapp\b|\baplicativo\b/, 'app/aplicativo'],
     [/\bo que acha\b|\bpode ser\b|\btudo bem\b/, 'pergunta/validação com o comprador'],
   ];
@@ -889,6 +888,7 @@ function sellerDraftInstruction(customInstruction: string): string {
     `DIRETRIZ DE FIDELIDADE AO RASCUNHO (${Math.round(SELLER_DRAFT_REWRITE_FIDELITY * 100)}/100): mantenha MÉDIA aderência. Use a sugestão como base factual, mas reescreva livremente para ficar natural como atendimento humano.`,
     'TAREFA: aprimore de verdade a mensagem. Pode reorganizar, completar frases, corrigir português, suavizar tom, aumentar empatia, melhorar o pedido de desculpas, explicar o próximo passo e deixar a resposta mais humana. NÃO apenas copie ou parafraseie ao pé da letra.',
     'PRESERVAÇÃO OBRIGATÓRIA: mantenha a intenção, as condições e os fatos centrais do rascunho. Se o vendedor menciona cupom, gratuidade, frete pela Shopee, devolução sem custos, app da Shopee, disponibilidade ou pergunta "o que acha?", isso deve continuar na resposta.',
+    'POLÍTICA DE DEVOLUÇÃO: nunca mencione "reembolso" nem "estorno" na resposta final. Se o rascunho ou o cliente usar essa palavra, converta para "pedido/solicitação de devolução pelo app da Shopee" ou "suporte da Shopee".',
     mustKeep,
     'PODE MELHORAR: se o rascunho estiver seco, acrescente uma abertura natural, um pedido de desculpas melhor, reconhecimento específico do problema do cliente e uma frase de cuidado. Se houver erro da loja, assuma com cuidado e evite soar defensivo.',
     'NÃO PRESERVE RUÍDO: não copie estrutura ruim, vírgulas estranhas, frases duras ou começo robótico como "Vimos que..." se isso soar frio. Transforme em fala de atendente experiente.',
@@ -929,7 +929,9 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
       ];
     case 'shopee_redirect':
       return [
-        'SITUAÇÃO: problema de devolução, reembolso, entrega ou transporte. Seja acolhedor, explique com cuidado o caminho pela Shopee e evite jogar a responsabilidade de forma seca.',
+        'SITUAÇÃO: problema de devolução, entrega, transporte ou produto que chegou quebrado/avariado. Seja acolhedor, explique com cuidado o caminho pela Shopee e evite jogar a responsabilidade de forma seca.',
+        'REGRA DE AVARIA/TRANSPORTE: quando o produto chegou quebrado, trate como problema de transporte/logística. Peça desculpas pelo transtorno, valide a chateação do comprador e encaminhe para pedido de devolução pelo app ou suporte da Shopee.',
+        'PALAVRA PROIBIDA NA RESPOSTA FINAL: não use "reembolso" nem "estorno", mesmo que o comprador peça. Use "pedido de devolução", "solicitação de devolução pelo app da Shopee" ou "suporte da Shopee".',
       ];
     case 'product_usage':
     case 'specs_question':
@@ -1293,6 +1295,23 @@ export function buildBatchPromptMessages(
 function polishSuggestionText(text: string): string {
   return text
     .replace(/\bProduto(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ])/gu, '')
+    .replace(/\bdevolu[cç][aã]o\s*\/\s*reembolso\b/gi, 'devolução')
+    .replace(/\breembolso\s*\/\s*devolu[cç][aã]o\b/gi, 'devolução')
+    .replace(/\bdevolu[cç][aã]o\s+(?:ou|e)\s+reembolso\b/gi, 'devolução')
+    .replace(/\breembolso\s+(?:ou|e)\s+devolu[cç][aã]o\b/gi, 'devolução')
+    .replace(/\bquestões?\s+de\s+transporte\s+(?:e|ou)\s+reembolso\b/gi, 'questões de transporte e devolução')
+    .replace(/\btransporte\s+(?:e|ou)\s+reembolso\b/gi, 'transporte e devolução')
+    .replace(
+      /\b(?:solicitar|pedir|abrir|fazer)\s+(?:o\s+)?reembolso\b/gi,
+      'abrir a solicitação de devolução pelo app da Shopee',
+    )
+    .replace(
+      /\b(?:liberar|gerar|processar|aprovar)\s+(?:o\s+)?reembolso\b/gi,
+      'resolver esse fluxo',
+    )
+    .replace(/\b(?:o\s+)?reembolso\b/gi, 'a solicitação de devolução pelo app da Shopee')
+    .replace(/\breembols\w*\b/gi, 'solicitação de devolução pelo app da Shopee')
+    .replace(/\bestorno\b/gi, 'solicitação de devolução')
     .replace(/\bcom:\s+/gi, 'com ')
     .replace(/\bp\//gi, 'para')
     .replace(

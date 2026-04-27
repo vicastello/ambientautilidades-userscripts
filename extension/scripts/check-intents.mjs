@@ -123,6 +123,16 @@ const cases = [
     intent: 'shopee_redirect',
   },
   {
+    name: 'broken product plus refund request redirects to Shopee transport flow',
+    messages: [
+      buyer('Fiz um pedido na loja'),
+      buyer('Qro meu reembolso'),
+      buyer('Minha fruteira veio quebrada'),
+    ],
+    hasProduct: true,
+    intent: 'shopee_redirect',
+  },
+  {
     name: 'confused follow-up after wrong-item complaint stays complaint',
     messages: [
       buyer('Veio seis vasos, dois grandes e quatro pequenos. Muito diferente do meu pedido'),
@@ -647,6 +657,54 @@ if (complaintPrompt.includes('enviar peça faltante, trocar')) {
 if (complaintPrompt.includes('Pela Shopee')) {
   failed += 1;
   console.error('FAIL complaint prompt/UI should not label generic defect flow as Shopee support');
+}
+
+const shopeeRedirectPrompt = buildBatchPromptMessages({
+  scraped: [
+    buyer('Fiz um pedido na loja'),
+    buyer('Qro meu reembolso'),
+    buyer('Minha fruteira veio quebrada'),
+  ],
+  product: {
+    img: '',
+    title: 'Fruteira de Chão 4 Andares com Rodinhas Cesto Organizador Plástico Multiuso',
+    desc: '',
+  },
+  order: null,
+  intent: 'shopee_redirect',
+  stances: getStancesForIntent('shopee_redirect'),
+  length: 'curto',
+  useEmojis: true,
+})
+  .map((m) => m.content)
+  .join('\n');
+
+for (const required of [
+  'problema de transporte/logística',
+  'pedido de devolução pelo app',
+  'suporte da Shopee',
+  'PALAVRA PROIBIDA NA RESPOSTA FINAL',
+  'não use "reembolso" nem "estorno"',
+  'se emojis estiverem permitidos, use no máximo 1 emoji triste',
+]) {
+  if (!shopeeRedirectPrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL Shopee redirect prompt missing safer return guardrail: ${required}`);
+  }
+}
+
+const sanitizedReturnTexts = parseBatchResponse(
+  '{"stances":[{"key":"redirect_now","text":"Poxa, sinto muito por isso 😔 Questões de transporte e reembolso são tratadas pela Shopee. Vou te conectar agora."},{"key":"redirect_app","text":"Abra em Meus Pedidos > Solicitar devolução/reembolso."},{"key":"redirect_apologetic","text":"Não consigo liberar reembolso por aqui, mas a Shopee ajuda com o estorno."}]}',
+);
+for (const [key, text] of sanitizedReturnTexts) {
+  if (/reembols|estorno/i.test(text)) {
+    failed += 1;
+    console.error(`FAIL sanitized return text for ${key} still contains forbidden term: ${text}`);
+  }
+}
+if (!sanitizedReturnTexts.get('redirect_app')?.includes('Solicitar devolução')) {
+  failed += 1;
+  console.error(`FAIL sanitized return text lost app return path: ${sanitizedReturnTexts.get('redirect_app')}`);
 }
 
 const specsPrompt = buildBatchPromptMessages({
