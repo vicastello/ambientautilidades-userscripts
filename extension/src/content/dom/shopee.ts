@@ -652,42 +652,130 @@ export function setTextareaValue(el: HTMLTextAreaElement, value: string): void {
   el.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+function isVisibleElement(el: HTMLElement): boolean {
+  const style = getComputedStyle(el);
+  if (style.display === 'none' || style.visibility === 'hidden' || style.pointerEvents === 'none') {
+    return false;
+  }
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0;
+}
+
+function isDisabledElement(el: HTMLElement): boolean {
+  return (
+    (el instanceof HTMLButtonElement && el.disabled) ||
+    el.getAttribute('aria-disabled') === 'true' ||
+    el.hasAttribute('disabled')
+  );
+}
+
+function svgPathText(el: Element): string {
+  const svg = el instanceof SVGSVGElement ? el : el.querySelector('svg');
+  return Array.from(svg?.querySelectorAll('path') ?? [])
+    .map((path) => path.getAttribute('d') ?? '')
+    .join(' ');
+}
+
+function hasSendPlaneShape(el: Element): boolean {
+  const path = svgPathText(el).replace(/\s+/g, ' ');
+  return (
+    /18\.409\s+12/.test(path) ||
+    /18\.63\s+8\.044/.test(path) ||
+    (/21\s+3/.test(path) && /10\s+14/.test(path))
+  );
+}
+
+function hasSendLabel(el: HTMLElement): boolean {
+  const label = [
+    el.getAttribute('aria-label'),
+    el.getAttribute('title'),
+    el.getAttribute('data-cy'),
+    el.textContent,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+  return /\b(send|enviar)\b/.test(label);
+}
+
+function forceClick(el: HTMLElement): void {
+  const rect = el.getBoundingClientRect();
+  const clientX = rect.left + rect.width / 2;
+  const clientY = rect.top + rect.height / 2;
+  const common = {
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+    clientX,
+    clientY,
+    button: 0,
+  };
+  try {
+    el.dispatchEvent(new PointerEvent('pointerdown', { ...common, buttons: 1 }));
+    el.dispatchEvent(new MouseEvent('mousedown', { ...common, buttons: 1 }));
+    el.dispatchEvent(new PointerEvent('pointerup', { ...common, buttons: 0 }));
+    el.dispatchEvent(new MouseEvent('mouseup', { ...common, buttons: 0 }));
+  } catch {
+    /* PointerEvent may be unavailable in older Chromium contexts. */
+  }
+  el.click();
+}
+
 /**
  * Find the send element nearest to the active textarea.
  *
- * /new-webchat replaced the old `<button data-cy="webchat-send-button">` with
- * an `<i>` containing `<svg class="chat-icon">` (paper-plane). We try
- * legacy first, then the new icon, then anything aria-labelled "Enviar".
+ * Shopee marks emoji, image, video, and send icons with the same
+ * `svg.chat-icon` class. The send icon is the paper-plane at the right edge of
+ * the composer, so we first prefer explicit labels/data-cy and then match the
+ * paper-plane SVG path instead of accepting the first generic chat icon.
  *
  * Returns `null` when we can't pin one down — caller falls back to
  * synthesizing a form submit.
  */
 export function findSendButton(): HTMLElement | null {
   const direct = $<HTMLElement>('[data-cy="webchat-send-button"]');
-  if (direct) return direct;
+  if (direct && isVisibleElement(direct) && !isDisabledElement(direct)) return direct;
 
   const ta = getTextarea();
   const wrap = getInputWrap() ?? ta?.parentElement?.parentElement ?? document;
-  // New icon: <i class="..."><svg class="chat-icon">...</svg></i>
-  const icons = (wrap as ParentNode).querySelectorAll<HTMLElement>('i, button, [role="button"]');
-  for (const el of icons) {
-    if (el.querySelector('svg.chat-icon')) return el;
+  const candidates = Array.from(
+    (wrap as ParentNode).querySelectorAll<HTMLElement>('i, button, [role="button"]')
+  ).filter((el) => isVisibleElement(el) && !isDisabledElement(el));
+
+  const labelled = candidates.find(hasSendLabel);
+  if (labelled) return labelled;
+
+  const plane = candidates.find((el) => el.querySelector('svg.chat-icon') && hasSendPlaneShape(el));
+  if (plane) return plane;
+
+  if (ta) {
+    const taRect = ta.getBoundingClientRect();
+    const rightSide = candidates
+      .filter((el) => {
+        const rect = el.getBoundingClientRect();
+        return rect.left > taRect.left + taRect.width * 0.6 && rect.top > taRect.top - 12;
+      })
+      .sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right);
+    if (rightSide[0]) return rightSide[0];
   }
 
   const scoped = $<HTMLElement>(
     'button[aria-label*="Enviar"], button[type="submit"]',
     ta?.closest('form, [class*="chat-input"], [class*="MessageInput"]') ?? document
   );
-  if (scoped) return scoped;
+  if (scoped && isVisibleElement(scoped) && !isDisabledElement(scoped)) return scoped;
 
-  return $<HTMLElement>('button[aria-label*="Enviar"]');
+  const global = $<HTMLElement>('button[aria-label*="Enviar"]');
+  return global && isVisibleElement(global) && !isDisabledElement(global) ? global : null;
 }
 
 /** Click send; returns true if something was clicked/submitted. */
 export function clickSend(): boolean {
   const btn = findSendButton();
   if (btn) {
-    btn.click();
+    forceClick(btn);
     return true;
   }
   // Fallback — synthesize form submit from the textarea's form ancestor.

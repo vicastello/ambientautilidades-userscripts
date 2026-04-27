@@ -169,7 +169,7 @@ function sendNow(text: string, triggerShopeeContact?: boolean): boolean {
         }
       }, 350);
     }
-  }, 60);
+  }, 120);
   return true;
 }
 
