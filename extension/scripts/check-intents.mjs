@@ -63,6 +63,17 @@ const cases = [
     intent: 'complaint',
   },
   {
+    name: 'broken assembly spare-part request stays with store-side usage flow',
+    messages: [
+      buyer('Oii'),
+      buyer('Tudo bem?'),
+      buyer('Vcs não tem um pezinho pra vender separado?'),
+      buyer('Na montagem acabou quebrando'),
+    ],
+    hasProduct: true,
+    intent: 'product_usage',
+  },
+  {
     name: 'bare product card asks for buyer doubt',
     messages: [
       buyer('ProdutoKit 2 Vasos Redondos Pequeno 1,5L com Prato Anti-Dengue Plástico Resistente para Jardim e VarandaR$20,90 - R$21,90R$32,90'),
@@ -151,12 +162,18 @@ for (const forbidden of ['ProdutoKit', 'Produto enviado', 'card do produto']) {
   }
 }
 for (const required of [
+  'REGRA DE DIVERSIDADE CRÍTICA',
+  'ABERTURA diferente',
+  'ESTRUTURA diferente',
+  'ÂNGULO diferente',
   'As 3 respostas precisam ser realmente diferentes',
   '1ª resposta humana',
   'Olá,',
   'Nome curto para falar do produto: os vasos redondos',
   'sobre os vasos redondos',
-  'sem repetir a pergunta genérica',
+  'que eu te ajudo',
+  'MENU DE OPÇÕES',
+  'ACOLHEDORA',
 ]) {
   if (!productOnlyPrompt.includes(required)) {
     failed += 1;
@@ -233,7 +250,7 @@ if (!productOnlyAfterHumanReplyPrompt.includes('Conversa em andamento')) {
 }
 
 const polished = parseBatchResponse(
-  '{"stances":[{"key":"offer_product_help","text":"Posso te ajudar com: medidas, variações, envio ou compra. Me fala qual é o que você quer saber."},{"key":"orient_usage","text":"Já vou te enviar o link da peça avulsa para você comprar p/ substituir."}]}',
+  '{"stances":[{"key":"offer_product_help","text":"Posso te ajudar com: medidas, variações, envio ou compra. Me fala qual é o que você quer saber."},{"key":"orient_usage","text":"Já vou te enviar o link da peça avulsa para você comprar p/ substituir."},{"key":"ask_product_question","text":"Oi, boa noite! Me fala qual é sua dúvida sobre esse produto que te ajudo."}]}',
 ).get('offer_product_help');
 if (
   polished !==
@@ -248,6 +265,16 @@ const polishedUsage = parseBatchResponse(
 if (polishedUsage !== 'Já vou te enviar o link para comprar separado.') {
   failed += 1;
   console.error(`FAIL usage polishing produced: ${polishedUsage}`);
+}
+const polishedProductQuestion = parseBatchResponse(
+  '{"stances":[{"key":"ask_product_question","text":"Oi, boa noite! Me fala qual é sua dúvida sobre esse produto que te ajudo."}]}',
+).get('ask_product_question');
+if (
+  polishedProductQuestion !==
+  'Oi, boa noite! Me fala qual é sua dúvida sobre esse produto que eu te ajudo.'
+) {
+  failed += 1;
+  console.error(`FAIL product-card polishing produced: ${polishedProductQuestion}`);
 }
 
 const usageMessages = [
@@ -321,6 +348,114 @@ if (!orderContextPrompt.includes('a variação/cor comprada é "Marrom"')) {
 if (!orderContextPrompt.includes('NÃO peça para o comprador confirmar essa cor')) {
   failed += 1;
   console.error('FAIL order prompt missing no-confirmation guardrail');
+}
+
+const partAlreadyNamedPrompt = buildBatchPromptMessages({
+  scraped: [
+    buyer('Vcs não tem um pezinho pra vender separado?'),
+    buyer('Na montagem acabou quebrando'),
+  ],
+  product: {
+    img: '',
+    title: 'Fruteira de Chão 4 Andares com Rodinhas',
+    desc: '',
+  },
+  order: null,
+  intent: 'product_usage',
+  stances: getStancesForIntent('product_usage'),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+
+for (const required of [
+  'peça mencionada: pezinho',
+  'NÃO pergunte "qual parte/peça"',
+  'NÃO pergunte "qual parte quebrou"',
+]) {
+  if (!partAlreadyNamedPrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL named-part prompt missing guardrail: ${required}`);
+  }
+}
+
+const complaintPrompt = buildBatchPromptMessages({
+  scraped: [buyer('Produto não fecha direito. Não gostei. Não compraria de novo')],
+  product: {
+    img: '',
+    title: 'Marmita Retangular Plástica com Tampa',
+    desc: '',
+  },
+  order: null,
+  intent: 'complaint',
+  stances: getStancesForIntent('complaint'),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+
+if (!complaintPrompt.includes('tampa/encaixe/travas')) {
+  failed += 1;
+  console.error('FAIL complaint prompt should specialize non-closing products');
+}
+if (complaintPrompt.includes('enviar peça faltante, trocar')) {
+  failed += 1;
+  console.error('FAIL complaint prompt still hardcodes missing piece for every complaint');
+}
+if (complaintPrompt.includes('Pela Shopee')) {
+  failed += 1;
+  console.error('FAIL complaint prompt/UI should not label generic defect flow as Shopee support');
+}
+
+const specsPrompt = buildBatchPromptMessages({
+  scraped: [buyer('Essa marmita pode ir no microondas?')],
+  product: {
+    img: '',
+    title: 'Marmita Retangular Plástica com Tampa',
+    desc: '',
+  },
+  order: null,
+  intent: 'specs_question',
+  stances: getStancesForIntent('specs_question'),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+
+if (!specsPrompt.includes('NÃO chute') || !specsPrompt.includes('Se a medida/material/capacidade não estiver visível')) {
+  failed += 1;
+  console.error('FAIL specs prompt should not hallucinate factual product specs');
+}
+
+const waitingReturnPrompt = buildBatchPromptMessages({
+  scraped: [
+    buyer('Aguardo seu retorno, obrigada'),
+    buyer('já é a terceira q compro c vcs'),
+  ],
+  product: {
+    img: '',
+    title: 'Fruteira de Chão 4 Andares com Rodinhas',
+    desc: '',
+  },
+  order: null,
+  intent: 'repeat_customer',
+  stances: getStancesForIntent('repeat_customer'),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+
+if (!waitingReturnPrompt.includes('CONTEXTO DE RETORNO')) {
+  failed += 1;
+  console.error('FAIL waiting-return prompt should acknowledge pending follow-up');
+}
+if (!waitingReturnPrompt.includes('NÃO invente peça, defeito, trinca')) {
+  failed += 1;
+  console.error('FAIL waiting-return prompt should prevent invented pending issue');
 }
 
 if (failed > 0) {

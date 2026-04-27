@@ -17,11 +17,14 @@ import { panelStore, type Suggestion } from '../state/panelStore';
 import {
   buildBatchPromptMessages,
   classifyIntent,
+  extractKnownBuyerFacts,
   getStancesForIntent,
   parseBatchResponse,
   productShortMention,
   suggestionKey,
   type AttendantGender,
+  type Intent,
+  type KnownBuyerFacts,
 } from './buildPrompt';
 import { buildSuggestionTrainingContext } from './trainingContext';
 
@@ -112,6 +115,119 @@ function personalizeGenericProductReference(text: string, mention: string): stri
     .replace(/\bdeste produto\b/gi, deMention);
 }
 
+function applyKnownBuyerFacts(text: string, facts: KnownBuyerFacts): string {
+  let out = text;
+  if (facts.parts.includes('pezinho')) {
+    out = out
+      .replace(
+        /\b(?:me fala|pode me dizer|pode me confirmar|você pode me dizer|você pode confirmar)[^.?!]*(?:qual parte|qual peça)[^.?!]*[.?!]?/gi,
+        'Como você comentou que foi o pezinho, vou verificar essa peça para você.',
+      )
+      .replace(
+        /\b(?:para eu|pra eu|vou te ajudar a|te ajuda a)[^.?!]*(?:qual parte|qual peça)[^.?!]*[.?!]?/gi,
+        'Como você comentou que foi o pezinho, vou verificar essa peça para você.',
+      )
+      .replace(
+        /\bPode me confirmar se é o pezinho, a rodinha ou o encaixe de uma bandeja\?/gi,
+        'Como você comentou que foi o pezinho, se puder me envie uma foto rápida para eu conferir o modelo certo.',
+      )
+      .replace(
+        /\bqual parte você teve dificuldade: encaixes, rodinhas ou alguma bandeja\?/gi,
+        'como foi o pezinho que quebrou, se puder me envie uma foto rápida para eu conferir o modelo certo.',
+      );
+  }
+  if (facts.colors.includes('marrom')) {
+    out = out
+      .replace(
+        /\b(?:pode me confirmar|me confirma|confirma pra mim)[^.?!]*\bmarrom\b[^.?!]*[.?!]?/gi,
+        'Como você já informou que é marrom, vou usar essa cor para confirmar a peça certa.',
+      )
+      .replace(/\bse a cor marrom é a que está faltando\b/gi, 'a peça marrom que está faltando');
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+function fallbackTextsForIntent(
+  intent: Intent,
+  productMention: string,
+  facts: KnownBuyerFacts,
+  useEmojis: boolean,
+): string[] {
+  const item = productMention || 'esse produto';
+  const smile = useEmojis ? ' 😊' : '';
+  if (intent === 'product_card_only') {
+    return [
+      `Oi, boa noite! Me fala qual é sua dúvida sobre ${item} que eu te ajudo.`,
+      `Claro! Posso te ajudar com medidas, detalhes, envio ou compra de ${item}. Qual ponto você quer ver primeiro?`,
+      `Fico à disposição pra te orientar sobre ${item}. Me conta o que você quer confirmar que eu te ajudo com calma.${smile}`,
+    ];
+  }
+  if (intent === 'product_usage' && facts.parts.includes('pezinho')) {
+    return [
+      `Oi! Entendi que o pezinho quebrou na montagem. Vou verificar se temos essa peça avulsa para ${item} e te retorno com o próximo passo.`,
+      `Poxa, sinto muito pela quebra na montagem. Como você mencionou o pezinho, se puder me enviar uma foto rápida eu confirmo o modelo certo para reposição.`,
+      `Claro, vou checar a peça avulsa do pezinho para ${item}. Assim que confirmar a disponibilidade, te aviso por aqui.`,
+    ];
+  }
+  if (intent === 'product_usage' && facts.parts.includes('pratinho')) {
+    const color = facts.colors.includes('marrom') ? ' marrom' : '';
+    return [
+      `Oi! O pratinho das floreiras anti-dengue fica embaixo do vaso, não dentro. Vou verificar o pratinho${color} avulso e te envio o link se estiver disponível.`,
+      `Entendi sua dúvida. O uso correto é com o pratinho embaixo do vaso. Sobre o pratinho${color} que faltou, vou checar a peça avulsa e já te retorno.`,
+      `Obrigada por explicar. Vou confirmar a reposição do pratinho${color} para ${item} e te passo o caminho certo para comprar separado.`,
+    ];
+  }
+  if (intent === 'complaint') {
+    return [
+      `Sinto muito pelo transtorno com ${item}. Pode me enviar uma foto ou vídeo curto do problema para eu avaliar e te orientar com a solução certa?`,
+      `Entendi o problema e peço desculpas pelo incômodo. Vou verificar com a equipe e te retorno com o próximo passo para resolver.`,
+      `Vamos tentar resolver pela loja primeiro. Me envie um vídeo curto mostrando o defeito para eu confirmar o encaixe e te passar a melhor orientação.`,
+    ];
+  }
+  if (intent === 'repeat_customer') {
+    return [
+      'Oi! Que bom ver você de novo por aqui. Vou checar o retorno pendente e já te aviso, tá?',
+      'Obrigada por comprar novamente com a gente. Vou verificar essa situação agora e te retorno com um posicionamento claro.',
+      'Pode deixar, vou acompanhar o retorno pendente e te passo o próximo passo assim que confirmar.',
+    ];
+  }
+  return [
+    `Oi! Entendi. Vou verificar isso para te orientar corretamente sobre ${item}.`,
+    `Claro, me manda só o detalhe que falta para eu te ajudar com mais precisão.`,
+    `Vou checar aqui e te retorno com a melhor orientação para esse caso.`,
+  ];
+}
+
+function buildFallbackSuggestions(params: {
+  stances: readonly { value: string; label: string; subtitle: string; emoji: string }[];
+  intent: Intent;
+  productMention: string;
+  knownBuyerFacts: KnownBuyerFacts;
+  useEmojis: boolean;
+  creditsRemaining: number;
+  context: ReturnType<typeof buildSuggestionTrainingContext>;
+}): Suggestion[] {
+  const texts = fallbackTextsForIntent(
+    params.intent,
+    params.productMention,
+    params.knownBuyerFacts,
+    params.useEmojis,
+  );
+  return params.stances.map((st, index) => ({
+    stance: st.value,
+    label: st.label,
+    subtitle: st.subtitle,
+    emoji: st.emoji,
+    text: applyKnownBuyerFacts(
+      personalizeGenericProductReference(texts[index] ?? texts[0] ?? '', params.productMention),
+      params.knownBuyerFacts,
+    ),
+    creditsRemaining: params.creditsRemaining,
+    context: { ...params.context, selectedStance: st.value },
+    triggerShopeeContact: false,
+  })).filter((sug) => sug.text.trim().length > 0);
+}
+
 export async function generateSuggestions(opts: GenerateOptions = {}): Promise<void> {
   const s = panelStore.getState();
   if (!s.buyerId) return;
@@ -186,6 +302,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
   const intent = classifyIntent(s.scraped, !!s.product);
   const stances = getStancesForIntent(intent);
   const shortProductName = productShortMention(s.product, s.order);
+  const knownBuyerFacts = extractKnownBuyerFacts(s.scraped);
 
   // ---- Cache hit: instant render, zero network ----
   const ck = cacheKey(
@@ -293,7 +410,10 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
         emoji: stMeta.emoji,
         // Fallback: if parsing failed for this stance, show raw content
         // (only first stance gets it) — better than empty bubble.
-        text: personalizeGenericProductReference(rawText, shortProductName),
+        text: applyKnownBuyerFacts(
+          personalizeGenericProductReference(rawText, shortProductName),
+          knownBuyerFacts,
+        ),
         creditsRemaining: res.creditsRemaining,
         context: { ...suggestionContext, selectedStance: stMeta.value },
         triggerShopeeContact: SHOPEE_TRIGGER_STANCES.has(stMeta.value),
@@ -301,6 +421,30 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
     }).filter((sug) => sug.text.trim().length > 0);
 
     if (final.length === 0) {
+      const fallback = buildFallbackSuggestions({
+        stances,
+        intent,
+        productMention: shortProductName,
+        knownBuyerFacts,
+        useEmojis,
+        creditsRemaining: res.creditsRemaining,
+        context: suggestionContext,
+      });
+      if (fallback.length > 0) {
+        panelStore.patch({
+          suggestions: fallback,
+          suggestionsLoading: false,
+        });
+        logSuggest('fallback_success', {
+          requestId,
+          intent,
+          latencyMs: Date.now() - startedAt,
+        });
+        writeCache(ck, fallback);
+        const u = panelStore.getState().user;
+        if (u) panelStore.set('user', { ...u, credits: res.creditsRemaining });
+        return;
+      }
       throw new Error('A Volt recebeu uma resposta vazia da IA. Tente gerar novamente.');
     }
 

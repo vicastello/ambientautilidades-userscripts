@@ -54,7 +54,7 @@ const suggestionFeedbackSchema = z.object({
     .object({
       version: z.literal(1),
       source: z.literal('shopee_seller_extension'),
-      conversationKey: z.string().max(300).optional(),
+      conversationKey: z.string().max(1000).optional(),
       tone: z.string().max(40).optional(),
       length: z.string().max(40).optional(),
       useEmojis: z.boolean().optional(),

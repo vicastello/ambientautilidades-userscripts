@@ -19,7 +19,10 @@ export function buildSuggestionTrainingContext(
   return {
     version: 1,
     source: 'shopee_seller_extension',
-    conversationKey: suggestionKey(state.scraped, state.product, state.order),
+    conversationKey: truncateText(
+      suggestionKey(state.scraped, state.product, state.order),
+      900,
+    ),
     tone: state.tone,
     length: state.length,
     useEmojis: state.useEmojis,

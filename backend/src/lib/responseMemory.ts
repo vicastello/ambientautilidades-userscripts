@@ -115,8 +115,18 @@ const IMPORTANT_TERMS = [
   'pratinho',
   'peça avulsa',
   'peca avulsa',
+  'pezinho',
+  'rodinha',
+  'tampa',
+  'encaixe',
+  'não fecha',
+  'nao fecha',
+  'montagem',
+  'retorno',
   'vaso',
   'floreira',
+  'fruteira',
+  'marmita',
   'furo',
   'marrom',
   'variação',
@@ -302,6 +312,7 @@ export function scoreMemoryForContext(
   context: SuggestionContextLike | null,
 ): number {
   if (!context) return 0;
+  if (row.intent && context.intent && row.intent !== context.intent) return 0;
 
   const contextProductTitle =
     cleanText(context.order?.item?.title, 240) ||

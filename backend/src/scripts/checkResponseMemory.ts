@@ -73,6 +73,22 @@ assert.equal(
   scoreMemoryForContext(
     {
       intent: 'product_usage',
+      productKey: candidate.productKey,
+      keywordsJson: candidate.keywords,
+      weight: 3,
+    },
+    {
+      intent: 'repeat_customer',
+      product: { title: 'Kit 3 Floreiras com Prato Anti-Dengue 5,6L Jardineiras' },
+      messages: [{ role: 'user', content: 'já é a terceira que compro com vocês' }],
+    },
+  ),
+  0,
+);
+assert.equal(
+  scoreMemoryForContext(
+    {
+      intent: 'product_usage',
       productKey: productKeyFromTitle('Produto totalmente diferente'),
       keywordsJson: ['termo-sem-relacao'],
       weight: 1,

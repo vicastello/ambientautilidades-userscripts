@@ -41,7 +41,7 @@ const suggestionContextSchema = z
   .object({
     version: z.literal(1).optional(),
     source: z.string().max(80).optional(),
-    conversationKey: z.string().max(300).optional(),
+    conversationKey: z.string().max(1000).optional(),
     tone: z.string().max(40).optional(),
     length: z.string().max(40).optional(),
     useEmojis: z.boolean().optional(),
@@ -254,8 +254,8 @@ async function callProvider(
 
 const LOW_CREDITS_RATIO = 0.1;
 const SUGGEST_PROVIDER_TIMEOUT_MS = 25_000;
-const SUGGEST_MAX_OUTPUT_TOKENS = 1_600;
-const SUGGEST_RETRY_MAX_OUTPUT_TOKENS = 2_400;
+const SUGGEST_MAX_OUTPUT_TOKENS = 2_400;
+const SUGGEST_RETRY_MAX_OUTPUT_TOKENS = 3_200;
 
 function defaultModelForProvider(providerId: ProviderId): string {
   if (providerId === 'anthropic') return ANTHROPIC_DEFAULT_MODEL;
