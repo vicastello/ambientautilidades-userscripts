@@ -1440,7 +1440,7 @@ function startChatWatcher(): void {
       resetVirtualDeckPlacement(
         slots.deck.host ?? document.getElementById(slots.deck.hostId),
       );
-      scheduleEnsure();
+      queueMicrotask(scheduleEnsure);
     }
   });
 }
