@@ -206,9 +206,9 @@ function fallbackTextsForIntent(
   if (intent === 'delivery_issue') {
     const sad = useEmojis ? ' 😔' : '';
     return [
-      `Sinto muito pela demora na entrega${sad} Pelo app da Shopee, acompanhe em Meus Pedidos > selecione esse pedido > Ver detalhes/Rastrear entrega. Se o prazo já passou, o suporte da Shopee consegue verificar a logística.`,
-      `Entendo a chateação com esse atraso. A entrega e o rastreio são atualizados pela logística da Shopee, então o melhor caminho é acompanhar o pedido pelo app em Meus Pedidos > Ver detalhes/Rastrear entrega.`,
-      `Poxa, sinto muito pela espera. Se a entrega passou do prazo ou o rastreio não atualiza, fale com o suporte da Shopee pelo app/chat para verificarem a logística do pedido. Eu também posso te conectar com eles por aqui.`,
+      `Sinto muito pela demora na entrega${sad} Você pode acompanhar pelo app em Meus Pedidos > selecione esse pedido > Ver detalhes/Rastrear entrega. Nós não temos contato direto com a transportadora, então vou enviar abaixo o botão para falar direto com o suporte da Shopee.`,
+      `Entendo a sua preocupação com esse atraso. A entrega e o rastreio ficam com a logística da Shopee, e a loja não consegue contato direto com a transportadora. Vou enviar o botão do suporte da Shopee abaixo para verificarem o pedido com você.`,
+      `Poxa, sinto muito pela espera. Como não temos acesso direto à transportadora, o melhor é acompanhar o rastreio pelo app e falar com o suporte da Shopee. Vou enviar o botão de contato direto abaixo.`,
     ];
   }
   if (intent === 'shopee_redirect') {
@@ -421,6 +421,8 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
   const SHOPEE_TRIGGER_STANCES = new Set([
     'redirect_now',
     'redirect_apologetic',
+    'delivery_track_app',
+    'delivery_explain_logistics',
     'delivery_contact_support',
   ]);
 

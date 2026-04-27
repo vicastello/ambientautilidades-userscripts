@@ -738,7 +738,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Acompanha pelo app',
       emoji: '📦',
       instruction:
-        'STANCE: reconheça a demora/atraso na entrega com empatia e peça desculpas pelo incômodo. Oriente o comprador a acompanhar pelo app da Shopee em "Meus Pedidos > selecione esse pedido > Ver detalhes/Rastrear entrega". NÃO fale em devolução, NÃO fale em reembolso/estorno e NÃO use "Solicitar devolução".',
+        'STANCE: reconheça a demora/atraso na entrega com empatia e peça desculpas pelo incômodo. Oriente o comprador a acompanhar pelo app da Shopee em "Meus Pedidos > selecione esse pedido > Ver detalhes/Rastrear entrega". Diga que a loja não tem contato direto com a transportadora e que você vai enviar abaixo o botão de contato direto com o suporte da Shopee para verificarem a logística. NÃO fale em devolução, NÃO fale em reembolso/estorno e NÃO use "Solicitar devolução".',
     },
     {
       value: 'delivery_explain_logistics',
@@ -746,7 +746,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Explica transporte',
       emoji: '🚚',
       instruction:
-        'STANCE: explique de forma humana que entrega, rota e atualização de rastreio ficam com a logística/Shopee, e que a loja não consegue alterar a rota em tempo real. Ainda assim, demonstre acompanhamento e oriente a verificar o rastreio no app. NÃO sugira devolução se o comprador só reclamou de atraso.',
+        'STANCE: explique de forma humana que entrega, rota e atualização de rastreio ficam com a logística/Shopee, e que a loja não tem contato direto com a transportadora nem consegue alterar a rota em tempo real. Oriente a verificar o rastreio no app e diga que vai enviar abaixo o botão de contato direto com o suporte da Shopee para eles verificarem a logística. NÃO sugira devolução se o comprador só reclamou de atraso.',
     },
     {
       value: 'delivery_contact_support',
@@ -754,7 +754,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Quando acionar Shopee',
       emoji: '🆘',
       instruction:
-        'STANCE: se a entrega está atrasada ou passou do prazo, oriente falar com o suporte da Shopee pelo app/chat para verificarem a logística do pedido. Pode dizer que vai conectar o comprador com a Shopee agora. NÃO mencione devolução, reembolso, estorno ou "Solicitar devolução" neste caso.',
+        'STANCE: se a entrega está atrasada ou passou do prazo, oriente falar com o suporte da Shopee pelo app/chat para verificarem a logística do pedido. Diga que a loja não tem contato direto com a transportadora e que vai enviar o botão abaixo para contato direto com o suporte da Shopee. NÃO mencione devolução, reembolso, estorno ou "Solicitar devolução" neste caso.',
     },
   ],
 
@@ -1024,7 +1024,8 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
       return [
         'SITUAÇÃO: atraso, demora, rastreio, entrega ou logística do pedido. Isso NÃO é devolução.',
         'REGRA DE ATRASO: peça desculpas pelo incômodo, reconheça que esperar além do previsto é chato e oriente acompanhar pelo app da Shopee em "Meus Pedidos > selecione esse pedido > Ver detalhes/Rastrear entrega".',
-        'REGRA DE SUPORTE: se o prazo passou ou o rastreio não atualiza, oriente falar com o suporte da Shopee pelo app/chat para verificarem a logística. Você pode dizer que vai conectar com a Shopee agora.',
+        'REGRA DE TRANSPORTADORA: explique que a loja não tem contato direto com a transportadora e não consegue alterar rota/prazo em tempo real.',
+        'REGRA DE SUPORTE: diga que vai enviar abaixo o botão de contato direto com o suporte da Shopee, para eles verificarem a logística/rastreio do pedido.',
         'PROIBIDO NESTE CASO: não fale em devolução, não fale em reembolso/estorno e não use "Solicitar devolução" quando o comprador só reclamou de atraso/demora na entrega.',
       ];
     case 'shopee_redirect':

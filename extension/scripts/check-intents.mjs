@@ -838,6 +838,9 @@ for (const required of [
   'SITUAÇÃO: atraso, demora, rastreio, entrega ou logística do pedido',
   'Isso NÃO é devolução',
   'Ver detalhes/Rastrear entrega',
+  'loja não tem contato direto com a transportadora',
+  'não consegue alterar rota/prazo em tempo real',
+  'botão de contato direto com o suporte da Shopee',
   'suporte da Shopee pelo app/chat',
   'NÃO fale em devolução',
 ]) {
