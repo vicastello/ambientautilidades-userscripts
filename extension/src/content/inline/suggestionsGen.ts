@@ -167,6 +167,13 @@ function fallbackTextsForIntent(
 ): string[] {
   const item = productMention || 'esse produto';
   const smile = useEmojis ? ' 😊' : '';
+  if (intent === 'gratitude') {
+    return [
+      `De nada! Se precisar de qualquer coisa, sigo à disposição.${smile}`,
+      'Imagina! Qualquer dúvida que surgir, é só me chamar.',
+      'Por nada! Ficamos à disposição para ajudar no que precisar.',
+    ];
+  }
   if (intent === 'product_card_only') {
     return [
       `Oi, boa noite! Me fala qual é sua dúvida sobre ${item} que eu te ajudo.`,

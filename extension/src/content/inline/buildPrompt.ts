@@ -42,6 +42,7 @@ export type AttendantGender = 'masculino' | 'feminino' | 'neutro';
  */
 export type Intent =
   | 'greeting'
+  | 'gratitude'
   | 'product_inquiry'
   | 'product_card_only'
   | 'product_usage'
@@ -332,6 +333,16 @@ export function classifyIntent(
   // the assistant sounds pushy instead of simply welcoming the buyer.
   const greetingText = lower.replace(/[^a-z0-9]+/g, ' ').trim();
   if (
+    text.length < 90 &&
+    !hasQ &&
+    /^(?:(?:ta bom|t[aá] bom|ta|t[aá]|ok|certo|beleza)\s+)?(?:(?:muito|mt|mto)\s+)?(?:obrigad[ao]s?|obg|brigad[ao]s?|valeu|vlw|agradeco|agradecid[ao]|gratidao)(?:\s+(?:viu|ta|t[aá]|mesmo|pela ajuda|pela atencao|por enquanto))*$/.test(
+      greetingText,
+    )
+  ) {
+    return 'gratitude';
+  }
+
+  if (
     text.length < 40 &&
     (/^(oi+|oie+|ola+|opa|bom dia|boa tarde|boa noite|e ai|eai|beleza|blz)( tudo bem)?$/.test(
       greetingText,
@@ -447,6 +458,33 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       emoji: '✨',
       instruction:
         'STANCE: cumprimente e ofereça enviar opções da loja relacionadas ao que ele procura. NÃO invente nome de produto específico se ele não apareceu no contexto.',
+    },
+  ],
+
+  gratitude: [
+    {
+      value: 'thanks_welcome',
+      label: 'De nada',
+      subtitle: 'Fecha com leveza',
+      emoji: '✓',
+      instruction:
+        'STANCE: responda só ao agradecimento. Use algo natural como "De nada" e feche com disponibilidade curta. NÃO mencione produto, cupom, pedido, estoque, compra ou venda.',
+    },
+    {
+      value: 'thanks_imagine',
+      label: 'Imagina',
+      subtitle: 'Tom próximo',
+      emoji: '💛',
+      instruction:
+        'STANCE: responda de forma mais próxima, tipo "Imagina" ou "Por nada", e diga que segue à disposição se precisar de algo. NÃO retome o assunto anterior nem ofereça novo produto.',
+    },
+    {
+      value: 'thanks_available',
+      label: 'À disposição',
+      subtitle: 'Encerramento cordial',
+      emoji: '🤝',
+      instruction:
+        'STANCE: faça um fechamento cordial e curto, reforçando que estamos à disposição para qualquer outra dúvida. NÃO acrescente detalhes do histórico, cupom, pedido ou produto.',
     },
   ],
 
@@ -953,6 +991,12 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
       return [
         'SITUAÇÃO: o comprador apenas cumprimentou. Responda de volta com calor humano e abra espaço para ele dizer o que precisa; não empurre produto nem solução que ele não pediu.',
       ];
+    case 'gratitude':
+      return [
+        'SITUAÇÃO: o comprador apenas agradeceu. É fechamento de conversa, não oportunidade de venda.',
+        'REGRA DE AGRADECIMENTO: responda curto e natural com variações de "De nada", "Imagina" ou "Por nada", e finalize com disponibilidade para ajudar se precisar.',
+        'PROIBIDO NESTE CASO: não mencione produto, cupom, pedido, estoque, preço, compra, venda, prazo ou qualquer detalhe anterior. Não faça pergunta nova.',
+      ];
     case 'complaint':
       return [
         'SITUAÇÃO CRÍTICA: o comprador relatou problema/reclamação. Ele precisa sentir que foi ouvido.',
@@ -1032,7 +1076,11 @@ export function buildPromptMessages({
     'PERSONA: você é atendente humano experiente da loja. Responda como pessoa real conversando, NÃO como bot. Linguagem natural brasileira (use "vc" só se o comprador usar; se ele escreve formal, mantém formal). Mostre atenção ao que ele disse. Excelência no atendimento: empático, prestativo, soluciona ou dá próximo passo claro. Evite jargão corporativo, frases prontas, "estamos à disposição", "agradecemos seu contato". Soa robótico.',
   );
 
-  if (isFirst) {
+  if (intent === 'gratitude') {
+    behaviour.push(
+      'FECHAMENTO: o comprador agradeceu. Não abra nova venda, não retome produto/cupom/pedido e não dê nova saudação. Responda como fechamento curto e humano.',
+    );
+  } else if (isFirst) {
     behaviour.push(
       `1ª resposta humana — comece com uma saudação curta como "Olá, ${greeting}!" ou "Oi, ${greeting}!". Não comece seco com "Me fala..." ou "Posso te ajudar..." sem saudação.`,
     );

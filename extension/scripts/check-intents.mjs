@@ -102,6 +102,21 @@ const cases = [
     intent: 'greeting',
   },
   {
+    name: 'thanks with product context stays gratitude',
+    messages: [
+      seller('Recriamos o cupom para você. Se precisar de ajuda para aplicar, estamos à disposição!'),
+      buyer('Obrigada!'),
+    ],
+    hasProduct: true,
+    intent: 'gratitude',
+  },
+  {
+    name: 'short thanks is not product inquiry',
+    messages: [buyer('Valeu pela ajuda')],
+    hasProduct: true,
+    intent: 'gratitude',
+  },
+  {
     name: 'payment update with product context is not product inquiry',
     messages: [
       buyer('ProdutoPeças de Reposição para Fruteira Rainha 3 e 4 Andares Cestas Hastes e Rodinhas Plástico ResistenteR$12,90 - R$48,90'),
@@ -397,6 +412,44 @@ const productOnlyAfterHumanReplyPrompt = buildBatchPromptMessages({
 if (!productOnlyAfterHumanReplyPrompt.includes('Conversa em andamento')) {
   failed += 1;
   console.error('FAIL real human seller reply should switch prompt to ongoing conversation');
+}
+
+const gratitudePrompt = buildBatchPromptMessages({
+  scraped: [
+    seller('Recriamos o cupom para você. Se precisar de ajuda para aplicar, estamos à disposição!'),
+    buyer('Obrigada!'),
+  ],
+  product: {
+    img: '',
+    title: 'Kit 3 Floreiras com Prato Anti-Dengue 5,6L Jardineiras Vasos Plásticos Retangulares Diversas Cores',
+    desc: '',
+  },
+  order: null,
+  intent: 'gratitude',
+  stances: getStancesForIntent('gratitude'),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+
+for (const required of [
+  'o comprador apenas agradeceu',
+  'É fechamento de conversa',
+  'De nada',
+  'Imagina',
+  'Por nada',
+  'não mencione produto, cupom, pedido',
+  'não dê nova saudação',
+]) {
+  if (!gratitudePrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL gratitude prompt missing closure guardrail: ${required}`);
+  }
+}
+if (gratitudePrompt.includes('confirme que o produto compartilhado está disponível')) {
+  failed += 1;
+  console.error('FAIL gratitude prompt leaked product_inquiry stance');
 }
 
 const polished = parseBatchResponse(
