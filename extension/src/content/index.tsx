@@ -18,6 +18,7 @@ import { Toolbar } from './inline/Toolbar';
 import { BuyerChip } from './inline/BuyerChip';
 import { Banner } from './inline/Banner';
 import { SuggestionDeck } from './inline/SuggestionDeck';
+import { suggestionKey } from './inline/buildPrompt';
 import * as shopee from './dom/shopee';
 import { panelStore } from './state/panelStore';
 import { sendMessage } from '@/shared/messages';
@@ -1144,6 +1145,22 @@ function numericStylePx(value: string | null | undefined): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+function currentDeckPlacementKey(): string {
+  const state = panelStore.getState();
+  return [
+    state.buyerId ?? '',
+    suggestionKey(state.scraped, state.product, state.order),
+  ].join('::');
+}
+
+function resetVirtualDeckPlacement(host: HTMLElement | null | undefined): void {
+  if (!host) return;
+  delete host.dataset.voltVirtualPlacementKey;
+  delete host.dataset.voltVirtualBase;
+  delete host.dataset.voltVirtualReserve;
+  host.style.top = '0px';
+}
+
 function virtualRowsEnd(inner: HTMLElement, host: HTMLElement): number {
   let end = 0;
   for (const child of Array.from(inner.children)) {
@@ -1166,13 +1183,22 @@ function syncVirtualDeckPlacement(
   inner: HTMLElement,
 ): void {
   try {
-    const previousReserve = Number(host.dataset.voltVirtualReserve ?? '0') || 0;
-    const previousBase = Number(host.dataset.voltVirtualBase ?? '0') || 0;
+    const placementKey = currentDeckPlacementKey();
+    const isSamePlacement =
+      host.dataset.voltVirtualPlacementKey === placementKey;
+    const previousReserve = isSamePlacement
+      ? Number(host.dataset.voltVirtualReserve ?? '0') || 0
+      : 0;
+    const previousBase = isSamePlacement
+      ? Number(host.dataset.voltVirtualBase ?? '0') || 0
+      : 0;
     const rowsEnd = virtualRowsEnd(inner, host);
+    const inferredBase = isSamePlacement
+      ? Math.max(0, numericStylePx(inner.style.height) - previousReserve)
+      : 0;
+    const freshBase = rowsEnd > 0 ? rowsEnd : inferredBase;
     const base =
-      previousBase > 0
-        ? Math.max(previousBase, rowsEnd)
-        : Math.max(numericStylePx(inner.style.height), rowsEnd);
+      previousBase > 0 ? Math.max(previousBase, freshBase) : freshBase;
     const wasNearBottom =
       virtualList.scrollHeight -
         virtualList.scrollTop -
@@ -1195,21 +1221,27 @@ function syncVirtualDeckPlacement(
     const reserve = hostHeight > 0 ? hostHeight + 12 : 0;
     const nextHeight = Math.ceil(base + reserve);
 
+    host.dataset.voltVirtualPlacementKey = placementKey;
     host.dataset.voltVirtualBase = String(Math.ceil(base));
     host.dataset.voltVirtualReserve = String(reserve);
     inner.style.height = `${nextHeight}px`;
+    inner.style.minHeight = `${nextHeight}px`;
     inner.style.maxHeight = `${nextHeight}px`;
 
-    const revealNewDeck = previousReserve === 0 && reserve > 0;
+    const revealNewDeck =
+      (!isSamePlacement || previousReserve === 0) && reserve > 0;
     if (
       !activeInsideDeck &&
       (wasNearBottom || revealNewDeck) &&
       virtualList.clientHeight > 0
     ) {
-      const targetScrollTop =
+      const maxScrollTop = Math.max(0, nextHeight - virtualList.clientHeight);
+      const targetScrollTop = Math.min(
+        maxScrollTop,
         reserve > virtualList.clientHeight
           ? base
-          : Math.max(0, virtualList.scrollHeight - virtualList.clientHeight);
+          : Math.max(0, nextHeight - virtualList.clientHeight),
+      );
       virtualList.scrollTop = targetScrollTop;
       if (revealNewDeck) {
         requestAnimationFrame(() => {
@@ -1274,6 +1306,12 @@ function mountSuggestionDeck(): void {
       // Fall through to fresh mount below.
     } else {
       syncShopeeMetrics(existing, msgsContainer);
+      if (
+        existing instanceof HTMLElement &&
+        existing.dataset.voltVirtualPlacementKey !== currentDeckPlacementKey()
+      ) {
+        resetVirtualDeckPlacement(existing);
+      }
       syncVirtualDeckPlacement(existing, virtual.list, virtual.inner);
       return;
     }
@@ -1361,6 +1399,13 @@ function areMountsHealthy(): boolean {
   if (!banner || banner.nextElementSibling !== wrap) return false;
   if (!chip || !chip.isConnected) return false;
   if (!msgsContainer) return !deck;
+  if (
+    deck instanceof HTMLElement &&
+    deck.dataset.voltVirtualPlacementKey &&
+    deck.dataset.voltVirtualPlacementKey !== currentDeckPlacementKey()
+  ) {
+    return false;
+  }
   return !!deck && !!virtual && deck.parentElement === virtual.inner;
 }
 
@@ -1383,6 +1428,7 @@ let chatUnsub: (() => void) | null = null;
 function startChatWatcher(): void {
   if (chatUnsub) return;
   chatUnsub = shopee.watchChatChanges((snap) => {
+    const previousPlacementKey = currentDeckPlacementKey();
     panelStore.setBuyer({
       buyerId: snap.buyerId,
       buyerName: snap.buyerName,
@@ -1390,6 +1436,12 @@ function startChatWatcher(): void {
       product: snap.product,
       order: snap.order,
     });
+    if (currentDeckPlacementKey() !== previousPlacementKey) {
+      resetVirtualDeckPlacement(
+        slots.deck.host ?? document.getElementById(slots.deck.hostId),
+      );
+      scheduleEnsure();
+    }
   });
 }
 
