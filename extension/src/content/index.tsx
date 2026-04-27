@@ -1145,6 +1145,15 @@ function numericStylePx(value: string | null | undefined): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+function setStyleIfChanged(
+  el: HTMLElement,
+  prop: string,
+  value: string,
+): void {
+  if (el.style.getPropertyValue(prop) === value) return;
+  el.style.setProperty(prop, value);
+}
+
 function currentDeckPlacementKey(): string {
   const state = panelStore.getState();
   return [
@@ -1158,6 +1167,7 @@ function resetVirtualDeckPlacement(host: HTMLElement | null | undefined): void {
   delete host.dataset.voltVirtualPlacementKey;
   delete host.dataset.voltVirtualBase;
   delete host.dataset.voltVirtualReserve;
+  delete host.dataset.voltVirtualHeight;
   host.style.top = '0px';
 }
 
@@ -1224,9 +1234,11 @@ function syncVirtualDeckPlacement(
     host.dataset.voltVirtualPlacementKey = placementKey;
     host.dataset.voltVirtualBase = String(Math.ceil(base));
     host.dataset.voltVirtualReserve = String(reserve);
-    inner.style.height = `${nextHeight}px`;
-    inner.style.minHeight = `${nextHeight}px`;
-    inner.style.maxHeight = `${nextHeight}px`;
+    host.dataset.voltVirtualHeight = String(nextHeight);
+    const nextHeightPx = `${nextHeight}px`;
+    setStyleIfChanged(inner, 'height', nextHeightPx);
+    setStyleIfChanged(inner, 'min-height', nextHeightPx);
+    setStyleIfChanged(inner, 'max-height', nextHeightPx);
 
     const revealNewDeck =
       (!isSamePlacement || previousReserve === 0) && reserve > 0;
@@ -1254,6 +1266,23 @@ function syncVirtualDeckPlacement(
   } catch {
     /* keep native Shopee scroll intact on placement failures */
   }
+}
+
+function isDeckPlacementHealthy(
+  deck: HTMLElement,
+  virtual: { list: HTMLElement; inner: HTMLElement },
+): boolean {
+  if (deck.dataset.voltVirtualPlacementKey !== currentDeckPlacementKey()) {
+    return false;
+  }
+  const expectedHeight = Number(deck.dataset.voltVirtualHeight ?? '0') || 0;
+  if (expectedHeight <= 0) return true;
+  const actualHeight = Math.max(
+    numericStylePx(virtual.inner.style.height),
+    numericStylePx(virtual.inner.style.minHeight),
+    virtual.inner.scrollHeight,
+  );
+  return actualHeight + 2 >= expectedHeight;
 }
 
 function mountSuggestionDeck(): void {
@@ -1357,10 +1386,21 @@ function mountSuggestionDeck(): void {
         syncVirtualDeckPlacement(host, currentVirtual.list, currentVirtual.inner);
       });
     };
-    const obs = new MutationObserver(() => {
+    const obs = new MutationObserver((mutations) => {
+      const touchedVirtualStyle = mutations.some(
+        (mutation) =>
+          mutation.type === 'attributes' &&
+          mutation.attributeName === 'style' &&
+          (mutation.target === virtual.inner || mutation.target === virtual.list),
+      );
       scheduleMetricsSync();
+      if (touchedVirtualStyle) {
+        requestAnimationFrame(scheduleMetricsSync);
+      }
     });
     obs.observe(msgsContainer, { childList: true, subtree: true });
+    obs.observe(virtual.inner, { attributes: true, attributeFilter: ['style'] });
+    obs.observe(virtual.list, { attributes: true, attributeFilter: ['style'] });
     slots.deck.metricsObserver = obs;
     const resizeObs = new ResizeObserver(() => {
       scheduleMetricsSync();
@@ -1399,14 +1439,10 @@ function areMountsHealthy(): boolean {
   if (!banner || banner.nextElementSibling !== wrap) return false;
   if (!chip || !chip.isConnected) return false;
   if (!msgsContainer) return !deck;
-  if (
-    deck instanceof HTMLElement &&
-    deck.dataset.voltVirtualPlacementKey &&
-    deck.dataset.voltVirtualPlacementKey !== currentDeckPlacementKey()
-  ) {
+  if (!(deck instanceof HTMLElement) || !virtual || deck.parentElement !== virtual.inner) {
     return false;
   }
-  return !!deck && !!virtual && deck.parentElement === virtual.inner;
+  return isDeckPlacementHealthy(deck, virtual);
 }
 
 // ---------------------------------------------------------------------------
