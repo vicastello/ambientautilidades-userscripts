@@ -1,5 +1,6 @@
 node_modules
 dist
+dev-preview
 .env.local
 .env
 *.log
