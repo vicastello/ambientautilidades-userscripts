@@ -177,7 +177,7 @@ function fallbackTextsForIntent(
   if (intent === 'product_card_only') {
     return [
       `Oi, boa noite! Me fala qual é sua dúvida sobre ${item} que eu te ajudo.`,
-      `Claro! Posso te ajudar com medidas, detalhes, envio ou compra de ${item}. Qual ponto você quer ver primeiro?`,
+      `Posso te ajudar com medidas, detalhes, envio ou compra de ${item}. Qual ponto você quer ver primeiro?`,
       `Fico à disposição pra te orientar sobre ${item}. Me conta o que você quer confirmar que eu te ajudo com calma.${smile}`,
     ];
   }

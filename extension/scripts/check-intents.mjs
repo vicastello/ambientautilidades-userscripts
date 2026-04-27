@@ -221,12 +221,20 @@ for (const forbidden of ['ProdutoKit', 'Produto enviado', 'card do produto']) {
     console.error(`FAIL product-card-only prompt leaked unnatural phrase: ${forbidden}`);
   }
 }
+for (const forbidden of ['Claro! Posso te ajudar', 'começar com conector ("Claro"']) {
+  if (productOnlyPrompt.includes(forbidden)) {
+    failed += 1;
+    console.error(`FAIL product-card-only prompt still encourages bad agreement opener: ${forbidden}`);
+  }
+}
 for (const required of [
   'REGRA DE DIVERSIDADE CRÍTICA',
+  'PRODUTO SEM PERGUNTA',
+  'nenhuma resposta deve começar com "Claro"',
+  'não comece com "Claro"',
   'ABERTURA diferente',
   'ESTRUTURA diferente',
   'ÂNGULO diferente',
-  'opções parecem intercambiáveis',
   'escuta ativa + contexto específico + próximo passo',
   'As 3 respostas precisam ser realmente diferentes',
   '1ª resposta humana',
@@ -515,6 +523,16 @@ if (
 ) {
   failed += 1;
   console.error(`FAIL product-card polishing produced: ${polishedProductQuestion}`);
+}
+const polishedProductHelp = parseBatchResponse(
+  '{"stances":[{"key":"offer_product_help","text":"Claro! Na fruteira eu posso te orientar sobre montagem, rodinhas ou organização dos cestos."}]}',
+).get('offer_product_help');
+if (
+  polishedProductHelp !==
+  'Na fruteira eu posso te orientar sobre montagem, rodinhas ou organização dos cestos.'
+) {
+  failed += 1;
+  console.error(`FAIL product-card agreement opener polishing produced: ${polishedProductHelp}`);
 }
 
 const usageMessages = [

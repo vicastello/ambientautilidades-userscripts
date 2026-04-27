@@ -528,7 +528,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Oferece opções de ajuda',
       emoji: '✓',
       instruction:
-        'STANCE #2 MENU DE OPÇÕES: ofereça tópicos específicos de ajuda sem perguntar a mesma coisa da stance Perguntar. Soe próximo, não seco. Se houver nome curto do produto, use-o naturalmente. Exemplo: "Claro! Posso te ajudar com medidas, instalação, envio ou compra dos vasos cuia. Qual ponto você quer ver primeiro?" Adapte as categorias ao produto: para vaso suspenso, cite gancho/instalação; para fruteira, cite montagem/peças; para marmita, cite tampa/encaixe. Sem dois-pontos/lista, sem nome completo do produto e sem linguagem interna.',
+        'STANCE #2 MENU DE OPÇÕES: ofereça tópicos específicos de ajuda sem perguntar a mesma coisa da stance Perguntar. Soe próximo, não seco. Como o comprador não fez pedido nem pergunta, NÃO comece com "Claro", "Perfeito", "Entendi" ou outro conector de concordância. Se houver nome curto do produto, use-o naturalmente. Exemplo: "Posso te ajudar com montagem, medidas, rodinhas ou organização da fruteira. Qual ponto você quer confirmar?" Adapte as categorias ao produto: para vaso suspenso, cite gancho/instalação; para fruteira, cite montagem/rodinhas/cestos; para marmita, cite tampa/encaixe. Sem dois-pontos/lista, sem nome completo do produto e sem linguagem interna.',
     },
     {
       value: 'clarify_intent',
@@ -1002,6 +1002,7 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
       return [
         `SITUAÇÃO: o comprador só enviou/selecionou ${item}, sem pergunta escrita. Não tente adivinhar a dúvida, não descreva preço/prazo/estoque e não faça venda forçada.`,
         `PADRÃO ESPERADO: cumprimente se for a primeira resposta humana, mencione ${item} de forma curta e termine com uma pergunta aberta. Cada opção deve perguntar de um jeito diferente: direta, menu de ajuda e acolhedora.`,
+        'ABERTURA PROIBIDA NESTE CASO: não comece com "Claro", "Perfeito", "Entendi", "Certo" ou "Sem problema", porque o comprador ainda não pediu nada para você concordar. Comece com saudação ou com ajuda direta.',
       ];
     case 'greeting':
       return [
@@ -1351,6 +1352,18 @@ export function buildBatchPromptMessages(
         '- Todas devem preservar intenção, condições e pergunta/proposta do vendedor.',
         '- É erro grave adicionar item, peça, link, cupom, devolução, frete, foto, prazo ou orientação que o rascunho/contexto não trouxe.',
       ].join('\n')
+    : args.intent === 'product_card_only'
+      ? [
+          'REGRA DE DIVERSIDADE CRÍTICA PARA PRODUTO SEM PERGUNTA:',
+          '- As 3 respostas devem ser substancialmente diferentes, não variações superficiais da mesma frase.',
+          '- O comprador só abriu/enviou o produto; ele ainda NÃO pediu nada. Portanto, nenhuma resposta deve começar com "Claro", "Perfeito", "Entendi", "Certo" ou "Sem problema".',
+          '- ABERTURA diferente: uma pode cumprimentar com horário, outra pode começar com "Posso te ajudar...", outra pode se colocar à disposição.',
+          '- ESTRUTURA diferente: uma pergunta aberta, uma oferta de tópicos de ajuda, uma mensagem acolhedora curta.',
+          '- ÂNGULO diferente: dúvida geral, menu de ajuda e acolhimento.',
+          '- Não confirme estoque, não venda, não cite preço/prazo e não invente benefício.',
+          '- Cada opção deve mencionar o nome curto do produto quando soar natural, sem usar o título completo.',
+          '- Cada opção deve ter escuta ativa + contexto específico + próximo passo leve, mesmo quando for curta.',
+        ].join('\n')
     : [
         'REGRA DE DIVERSIDADE CRÍTICA:',
         '- As 3 respostas devem ser substancialmente diferentes, não variações superficiais da mesma frase.',
@@ -1403,6 +1416,12 @@ const RETURN_STANCE_KEYS = new Set([
   'redirect_apologetic',
 ]);
 
+const PRODUCT_CARD_ONLY_STANCE_KEYS = new Set([
+  'ask_product_question',
+  'offer_product_help',
+  'clarify_intent',
+]);
+
 function polishReturnSuggestionText(text: string): string {
   let out = text
     .replace(/^(?:claro|perfeito|sem problema),?\s+/i, '')
@@ -1413,6 +1432,13 @@ function polishReturnSuggestionText(text: string): string {
     out = `${out} Pelo app, o caminho é Meus Pedidos > selecione esse pedido > Solicitar devolução.`;
   }
   return out;
+}
+
+function polishProductCardOnlySuggestionText(text: string): string {
+  return text
+    .replace(/^(?:claro|perfeito|entendi|certo|sem problema)[!,.]?\s+/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function polishSellerDraftText(text: string): string {
@@ -1468,6 +1494,8 @@ function polishSuggestionText(text: string, stanceKey?: string): string {
     .trim();
   return stanceKey && RETURN_STANCE_KEYS.has(stanceKey)
     ? polishReturnSuggestionText(polished)
+    : stanceKey && PRODUCT_CARD_ONLY_STANCE_KEYS.has(stanceKey)
+      ? polishProductCardOnlySuggestionText(polished)
     : stanceKey?.startsWith('draft_')
       ? polishSellerDraftText(polished)
     : polished;
