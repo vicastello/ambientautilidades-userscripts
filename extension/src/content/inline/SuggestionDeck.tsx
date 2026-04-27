@@ -20,15 +20,15 @@
 import { useEffect, useState, useSyncExternalStore, type SyntheticEvent } from 'react';
 import { Logo } from '@/popup/components/Logo';
 import { sendMessage } from '@/shared/messages';
-import type { SuggestionFeedbackReason } from '@/shared/types';
-import { panelStore } from '../state/panelStore';
+import type { SuggestionFeedbackReason, SuggestionTrainingContext } from '@/shared/types';
+import { panelStore, type Suggestion } from '../state/panelStore';
 import * as shopee from '../dom/shopee';
-import type { ScrapedMessage } from '../dom/shopee';
+import type { ScrapedMessage, ScrapedOrder, ScrapedProduct } from '../dom/shopee';
 import { ArrowDownToLine, RefreshCw, Send } from '../components/Icons';
 import {
   classifyIntent,
-  conversationKey,
   getStancesForIntent,
+  suggestionKey,
 } from './buildPrompt';
 import { generateSuggestions } from './suggestionsGen';
 import { buildSuggestionTrainingContext } from './trainingContext';
@@ -40,6 +40,8 @@ import { buildSuggestionTrainingContext } from './trainingContext';
  * is still eligible for one automatic generation.
  */
 const autoTriggeredKeys = new Map<string, number>();
+const persistentImprovementOpen = new Map<string, boolean>();
+const persistentImprovementText = new Map<string, string>();
 let pendingDebounce: ReturnType<typeof setTimeout> | null = null;
 const MAX_AUTO_TRIGGER_KEYS = 50;
 const AUTO_TRIGGER_KEY_TTL_MS = 5 * 60 * 1000;
@@ -49,8 +51,17 @@ const AUTO_TRIGGER_KEY_TTL_MS = 5 * 60 * 1000;
 // so the user sees skeletons + first generated card much sooner.
 const AUTO_TRIGGER_DEBOUNCE_MS = 300;
 
-function getAutoTriggerKey(buyerId: string, scraped: ScrapedMessage[]): string {
-  return `${buyerId}|${conversationKey(scraped)}`;
+function getAutoTriggerKey(state: {
+  buyerId: string | null;
+  scraped: ScrapedMessage[];
+  product: ScrapedProduct | null;
+  order: ScrapedOrder | null;
+}): string {
+  return `${state.buyerId ?? ''}|${suggestionKey(state.scraped, state.product, state.order)}`;
+}
+
+function getImprovementKey(buyerId: string | null, suggestionsKey: string | null, stance: string): string {
+  return `${buyerId ?? ''}|${suggestionsKey ?? ''}|${stance}`;
 }
 
 function rememberAutoTriggerKey(key: string): void {
@@ -170,6 +181,7 @@ function stopShopeeKeyboardCapture(
 
 export function SuggestionDeck() {
   const state = useSyncExternalStore(panelStore.subscribe, panelStore.getState);
+  const activeSuggestionKey = suggestionKey(state.scraped, state.product, state.order);
   const [collapsed, setCollapsed] = useState(false);
   const [feedbackByStance, setFeedbackByStance] = useState<Record<string, string>>({});
   const [improvementOpen, setImprovementOpen] = useState<Record<string, boolean>>({});
@@ -177,8 +189,22 @@ export function SuggestionDeck() {
 
   useEffect(() => {
     setFeedbackByStance({});
-    setImprovementOpen({});
-    setImprovementText({});
+    setImprovementOpen(() => {
+      const next: Record<string, boolean> = {};
+      for (const [key, open] of persistentImprovementOpen) {
+        const prefix = `${state.buyerId ?? ''}|${state.suggestionsKey ?? ''}|`;
+        if (key.startsWith(prefix) && open) next[key.slice(prefix.length)] = true;
+      }
+      return next;
+    });
+    setImprovementText(() => {
+      const next: Record<string, string> = {};
+      for (const [key, text] of persistentImprovementText) {
+        const prefix = `${state.buyerId ?? ''}|${state.suggestionsKey ?? ''}|`;
+        if (key.startsWith(prefix) && text) next[key.slice(prefix.length)] = text;
+      }
+      return next;
+    });
   }, [state.buyerId, state.suggestionsKey]);
 
   function markFeedback(
@@ -187,6 +213,7 @@ export function SuggestionDeck() {
     action: 'accepted' | 'rejected',
     reason: SuggestionFeedbackReason,
     finalText?: string | null,
+    context?: SuggestionTrainingContext,
   ): void {
     if (!state.buyerId) return;
     setFeedbackByStance((prev) => ({ ...prev, [stance]: reason }));
@@ -198,17 +225,23 @@ export function SuggestionDeck() {
         action,
         reason,
         finalText,
-        context: buildSuggestionTrainingContext(stance),
+        context: context ?? buildSuggestionTrainingContext(stance),
       },
     }).catch(() => {
       setFeedbackByStance((prev) => ({ ...prev, [stance]: 'error' }));
     });
   }
 
-  function submitImprovement(stance: string, text: string): void {
+  function submitImprovement(
+    stance: string,
+    text: string,
+    context?: SuggestionTrainingContext,
+  ): void {
     const note = (improvementText[stance] ?? '').trim();
     if (!note) return;
-    markFeedback(stance, text, 'rejected', 'custom_improvement', note);
+    markFeedback(stance, text, 'rejected', 'custom_improvement', note, context);
+    persistentImprovementText.delete(getImprovementKey(state.buyerId, state.suggestionsKey, stance));
+    persistentImprovementOpen.delete(getImprovementKey(state.buyerId, state.suggestionsKey, stance));
     setImprovementOpen((prev) => ({ ...prev, [stance]: false }));
   }
 
@@ -225,13 +258,14 @@ export function SuggestionDeck() {
     if (!state.user || !state.user.termsAcceptedAt) return;
     if (!state.buyerId) return;
     if (state.scraped.length === 0) return;
+    if (!shopee.isConversationNearBottom()) return;
     const last = state.scraped[state.scraped.length - 1];
     if (last.role !== 'buyer') return;
 
-    const targetAutoKey = getAutoTriggerKey(state.buyerId, state.scraped);
+    const targetAutoKey = getAutoTriggerKey(state);
     const hasCurrentSuggestions =
       state.suggestionsBuyerId === state.buyerId &&
-      state.suggestionsKey === conversationKey(state.scraped) &&
+      state.suggestionsKey === activeSuggestionKey &&
       (state.suggestions.length > 0 || state.suggestionsLoading);
 
     // Already auto-generated for this exact conversation. If suggestions were
@@ -245,15 +279,15 @@ export function SuggestionDeck() {
     }
 
     const targetBuyerId = state.buyerId;
-    const targetConversationKey = conversationKey(state.scraped);
+    const targetSuggestionKey = activeSuggestionKey;
     pendingDebounce = setTimeout(() => {
       pendingDebounce = null;
       const current = panelStore.getState();
       if (!current.buyerId) return;
       // Buyer changed during debounce → don't fire for stale buyer
       if (current.buyerId !== targetBuyerId) return;
-      if (conversationKey(current.scraped) !== targetConversationKey) return;
-      const currentAutoKey = getAutoTriggerKey(current.buyerId, current.scraped);
+      if (suggestionKey(current.scraped, current.product, current.order) !== targetSuggestionKey) return;
+      const currentAutoKey = getAutoTriggerKey(current);
       if (hasFreshAutoTriggerKey(currentAutoKey)) {
         void generateSuggestions({ cacheOnly: true });
         return;
@@ -279,16 +313,16 @@ export function SuggestionDeck() {
     // the messages eventually arrive.
     state.scraped.length,
     state.scraped[state.scraped.length - 1]?.text ?? '',
+    activeSuggestionKey,
     state.suggestionsBuyerId,
     state.suggestionsKey,
-    state.suggestions.length,
     state.suggestionsLoading,
   ]);
 
   if (!state.authChecked) return null;
   if (!state.user || !state.user.termsAcceptedAt) return null;
   if (!state.buyerId) return null;
-  if (state.scraped.length === 0) return null;
+  if (state.scraped.length === 0 && state.suggestions.length === 0 && !state.suggestionsLoading) return null;
 
   const lastIsBuyer = state.scraped[state.scraped.length - 1]?.role === 'buyer';
   if (!lastIsBuyer && state.suggestions.length === 0 && !state.suggestionsLoading) {
@@ -327,9 +361,7 @@ export function SuggestionDeck() {
               className="vi-deck-iconbtn"
               onClick={() => {
                 if (state.buyerId) {
-                  rememberAutoTriggerKey(
-                    getAutoTriggerKey(state.buyerId, state.scraped),
-                  );
+                  rememberAutoTriggerKey(getAutoTriggerKey(state));
                 }
                 void generateSuggestions({ force: true });
               }}
@@ -381,7 +413,7 @@ export function SuggestionDeck() {
           {(state.suggestionsLoading
             ? getStancesForIntent(
                 classifyIntent(state.scraped, !!state.product),
-              ).map((st) => ({
+              ).map((st): Suggestion => ({
                 stance: st.value,
                 label: st.label,
                 subtitle: st.subtitle,
@@ -420,11 +452,9 @@ export function SuggestionDeck() {
                           type="button"
                           className="vi-iconbtn vi-iconbtn-secondary"
                           onClick={() => {
-                            if (insertIntoTextarea(sug.text)) {
-                              markFeedback(sug.stance, sug.text, 'accepted', 'accepted');
-                            }
+                            insertIntoTextarea(sug.text);
                           }}
-                          title="Inserir no campo de mensagem (você revisa antes de enviar)"
+                          title="Inserir no campo de mensagem sem enviar"
                           aria-label="Inserir no campo"
                         >
                           <ArrowDownToLine size={14} />
@@ -434,7 +464,7 @@ export function SuggestionDeck() {
                           className="vi-iconbtn vi-iconbtn-primary"
                           onClick={() => {
                             if (sendNow(sug.text, sug.triggerShopeeContact)) {
-                              markFeedback(sug.stance, sug.text, 'accepted', 'accepted');
+                              markFeedback(sug.stance, sug.text, 'accepted', 'accepted', null, sug.context);
                               setCollapsed(true);
                             }
                           }}
@@ -453,7 +483,7 @@ export function SuggestionDeck() {
                           type="button"
                           className="vi-feedback-btn"
                           data-active={feedbackByStance[sug.stance] === 'accepted' ? 'true' : 'false'}
-                          onClick={() => markFeedback(sug.stance, sug.text, 'accepted', 'accepted')}
+                          onClick={() => markFeedback(sug.stance, sug.text, 'accepted', 'accepted', null, sug.context)}
                           title="Marcar como boa para a Volt aprender este padrão"
                         >
                           ✓ Boa
@@ -468,6 +498,8 @@ export function SuggestionDeck() {
                               sug.text,
                               'rejected',
                               'ignored_order_context',
+                              null,
+                              sug.context,
                             )
                           }
                           title="A sugestão ignorou dados visíveis do pedido"
@@ -484,6 +516,8 @@ export function SuggestionDeck() {
                               sug.text,
                               'rejected',
                               'asked_unnecessary_confirmation',
+                              null,
+                              sug.context,
                             )
                           }
                           title="A sugestão pediu confirmação de algo que já estava claro"
@@ -495,10 +529,17 @@ export function SuggestionDeck() {
                           className="vi-feedback-btn"
                           data-active={improvementOpen[sug.stance] ? 'true' : 'false'}
                           onClick={() =>
-                            setImprovementOpen((prev) => ({
-                              ...prev,
-                              [sug.stance]: !prev[sug.stance],
-                            }))
+                            setImprovementOpen((prev) => {
+                              const nextValue = !prev[sug.stance];
+                              persistentImprovementOpen.set(
+                                getImprovementKey(state.buyerId, state.suggestionsKey, sug.stance),
+                                nextValue,
+                              );
+                              return {
+                                ...prev,
+                                [sug.stance]: nextValue,
+                              };
+                            })
                           }
                           title="Escrever uma orientação para a Volt aprender"
                         >
@@ -509,28 +550,56 @@ export function SuggestionDeck() {
                         <form
                           className="vi-feedback-input-row"
                           onClick={stopShopeeKeyboardCapture}
+                          onBeforeInput={stopShopeeKeyboardCapture}
+                          onBeforeInputCapture={stopShopeeKeyboardCapture}
+                          onPaste={stopShopeeKeyboardCapture}
+                          onPasteCapture={stopShopeeKeyboardCapture}
+                          onCompositionStart={stopShopeeKeyboardCapture}
+                          onCompositionUpdate={stopShopeeKeyboardCapture}
+                          onCompositionEnd={stopShopeeKeyboardCapture}
                           onKeyDown={stopShopeeKeyboardCapture}
+                          onKeyDownCapture={stopShopeeKeyboardCapture}
                           onKeyUp={stopShopeeKeyboardCapture}
+                          onKeyUpCapture={stopShopeeKeyboardCapture}
                           onInput={stopShopeeKeyboardCapture}
+                          onInputCapture={stopShopeeKeyboardCapture}
                           onSubmit={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
-                            submitImprovement(sug.stance, sug.text);
+                            submitImprovement(sug.stance, sug.text, sug.context);
                           }}
                         >
                           <input
                             className="vi-feedback-input"
                             value={improvementText[sug.stance] ?? ''}
                             onClick={stopShopeeKeyboardCapture}
+                            onMouseDown={stopShopeeKeyboardCapture}
+                            onPointerDown={stopShopeeKeyboardCapture}
                             onFocus={stopShopeeKeyboardCapture}
+                            onBeforeInput={stopShopeeKeyboardCapture}
+                            onBeforeInputCapture={stopShopeeKeyboardCapture}
+                            onPaste={stopShopeeKeyboardCapture}
+                            onPasteCapture={stopShopeeKeyboardCapture}
+                            onCompositionStart={stopShopeeKeyboardCapture}
+                            onCompositionUpdate={stopShopeeKeyboardCapture}
+                            onCompositionEnd={stopShopeeKeyboardCapture}
                             onKeyDown={stopShopeeKeyboardCapture}
+                            onKeyDownCapture={stopShopeeKeyboardCapture}
                             onKeyUp={stopShopeeKeyboardCapture}
+                            onKeyUpCapture={stopShopeeKeyboardCapture}
                             onInput={stopShopeeKeyboardCapture}
+                            onInputCapture={stopShopeeKeyboardCapture}
                             onChange={(e) =>
-                              setImprovementText((prev) => ({
-                                ...prev,
-                                [sug.stance]: e.currentTarget.value,
-                              }))
+                              setImprovementText((prev) => {
+                                persistentImprovementText.set(
+                                  getImprovementKey(state.buyerId, state.suggestionsKey, sug.stance),
+                                  e.currentTarget.value,
+                                );
+                                return {
+                                  ...prev,
+                                  [sug.stance]: e.currentTarget.value,
+                                };
+                              })
                             }
                             placeholder="Ex: não cumprimente de novo; ofereça medidas e link"
                             aria-label="Sugestão de melhoria para treinar a Volt"

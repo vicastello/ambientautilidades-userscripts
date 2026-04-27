@@ -793,8 +793,41 @@ export function buildPromptMessages({
  * regeneration of suggestions when nothing changed.
  */
 export function conversationKey(scraped: ScrapedMessage[]): string {
-  const last = scraped[scraped.length - 1];
-  return `${scraped.length}|${last?.role ?? ''}|${last?.text?.slice(0, 60) ?? ''}`;
+  const lastBuyer = [...scraped].reverse().find((message) => message.role === 'buyer');
+  const target = lastBuyer ?? scraped[scraped.length - 1];
+  const text = (target?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
+  const images = target?.images?.slice(0, 3).join(',') ?? '';
+  return `${target?.role ?? ''}|${text}|${images}`;
+}
+
+function normalizeKeyPart(value: unknown, max = 160): string {
+  return String(value ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+}
+
+export function visibleContextKey(
+  product: ScrapedProduct | null,
+  order: ScrapedOrder | null,
+): string {
+  return [
+    normalizeKeyPart(order?.item?.title || product?.title),
+    normalizeKeyPart(order?.item?.variant, 80),
+    normalizeKeyPart(order?.item?.sku, 80),
+    normalizeKeyPart(order?.item?.quantity, 20),
+    normalizeKeyPart(order?.item?.price, 60),
+    normalizeKeyPart(order?.status, 80),
+    normalizeKeyPart(product?.desc, 220),
+  ].join('|');
+}
+
+export function suggestionKey(
+  scraped: ScrapedMessage[],
+  product: ScrapedProduct | null,
+  order: ScrapedOrder | null,
+): string {
+  return `${conversationKey(scraped)}|ctx:${visibleContextKey(product, order)}`;
 }
 
 /**

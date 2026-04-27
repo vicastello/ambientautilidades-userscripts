@@ -6,7 +6,13 @@
  * push updates without re-rendering the whole tree.
  */
 
-import type { ChatResponse, Length, Tone, User } from '@/shared/types';
+import type {
+  ChatResponse,
+  Length,
+  SuggestionTrainingContext,
+  Tone,
+  User,
+} from '@/shared/types';
 import type {
   ScrapedMessage,
   ScrapedOrder,
@@ -33,6 +39,7 @@ export interface Suggestion {
   emoji: string;
   text: string;
   creditsRemaining: number;
+  context?: SuggestionTrainingContext;
   /** When true, "Enviar agora" should ALSO click Shopee's "Falar com a Shopee"
    *  button after sending — used by shopee_redirect / refund stances. */
   triggerShopeeContact?: boolean;
@@ -162,11 +169,15 @@ class PanelStore {
   }): void {
     const prev = this.state;
     const buyerChanged = prev.buyerId !== params.buyerId;
+    const scraped =
+      !buyerChanged && params.scraped.length === 0 && prev.scraped.length > 0
+        ? prev.scraped
+        : params.scraped;
     this.state = {
       ...prev,
       buyerId: params.buyerId,
       buyerName: params.buyerName,
-      scraped: params.scraped,
+      scraped,
       product: params.product,
       order: params.order,
       ...(buyerChanged

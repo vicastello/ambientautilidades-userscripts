@@ -312,14 +312,18 @@ export function scoreMemoryForContext(
   const memoryKeywords = keywordsFromRow(row);
 
   let score = 0;
+  let productScore = 0;
   if (row.intent && context.intent && row.intent === context.intent) score += 5;
   if (row.productKey && contextProductKey) {
-    if (row.productKey === contextProductKey) score += 6;
+    if (row.productKey === contextProductKey) productScore = 6;
     else if (row.productKey.includes(contextProductKey) || contextProductKey.includes(row.productKey)) {
-      score += 3;
+      productScore = 3;
     }
   }
-  score += Math.min(overlapScore(memoryKeywords, contextKeywords) * 2, 12);
+  const keywordOverlap = overlapScore(memoryKeywords, contextKeywords);
+  if (productScore === 0 && keywordOverlap === 0) return 0;
+  score += productScore;
+  score += Math.min(keywordOverlap * 2, 12);
   score += Math.min(Math.max(row.weight - 1, 0), 3);
   return score;
 }

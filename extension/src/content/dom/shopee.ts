@@ -77,6 +77,11 @@ const CHAT_WATCH_SELECTOR = [
   '[data-cy="webchat-conversation-detail-chat"]',
 ].join(',');
 
+const BRAZIL_STATE_PATTERN =
+  /\b(?:Acre|Alagoas|Amap[aá]|Amazonas|Bahia|Cear[aá]|Distrito Federal|Esp[ií]rito Santo|Goi[aá]s|Maranh[aã]o|Mato Grosso(?: do Sul)?|Minas Gerais|Par[aá]|Para[ií]ba|Paran[aá]|Pernambuco|Piau[ií]|Rio de Janeiro|Rio Grande do Norte|Rio Grande do Sul|Rond[oô]nia|Roraima|Santa Catarina|S[aã]o Paulo|Sergipe|Tocantins)\b/i;
+
+let lastStableBuyerName = '';
+
 // -- Query helpers ---------------------------------------------------------
 
 function $<T extends Element = Element>(sel: string, root: ParentNode = document): T | null {
@@ -96,10 +101,50 @@ export function getChatContainer(): HTMLElement | null {
 }
 
 export function getBuyerName(): string {
+  const detail = getDetailBuyerName();
+  if (detail) {
+    lastStableBuyerName = detail;
+    return detail;
+  }
+
   const active = $<HTMLElement>(SEL.activeBuyerName)?.textContent?.trim();
-  if (active) return active;
-  const fallback = $<HTMLElement>(SEL.buyerNameFallback)?.textContent?.trim();
-  return fallback || 'cliente';
+  if (active) {
+    lastStableBuyerName = active;
+    return active;
+  }
+
+  return lastStableBuyerName || 'cliente';
+}
+
+function cleanBuyerNameCandidate(value: string): string {
+  let text = normalizeWhitespace(value)
+    .replace(/\s*\|\s*.*$/i, '')
+    .replace(/\s+5(?:[.,]\d)?\s*★?.*$/i, '')
+    .replace(/\s+R\$\s*.*$/i, '')
+    .trim();
+  text = text.replace(BRAZIL_STATE_PATTERN, '').trim();
+  return text.length > 0 && text.length < 80 ? text : '';
+}
+
+function getDetailBuyerName(): string {
+  const bar = getBuyerInfoBar();
+  if (!bar) return '';
+
+  const directNodes = Array.from(
+    bar.querySelectorAll<HTMLElement>('[data-cy*="name"], strong, b, span, div'),
+  );
+  for (const node of directNodes) {
+    const candidate = cleanBuyerNameCandidate(node.textContent || '');
+    if (
+      candidate &&
+      !/^\d(?:[.,]\d)?\b|★/.test(candidate) &&
+      !/^(R\$|pedido|pedidos|Conclu[ií]do|Produto|Pedido|Cupom|Atalho)$/i.test(candidate)
+    ) {
+      return candidate;
+    }
+  }
+
+  return cleanBuyerNameCandidate(bar.textContent || '');
 }
 
 /**
@@ -519,6 +564,47 @@ export function getSnapshot(): ChatSnapshot {
   };
 }
 
+export function getMessageVirtualList(): HTMLElement | null {
+  const container = getChatContainer();
+  return (
+    container?.querySelector<HTMLElement>('[id="#message-virtualized-list"]') ??
+    null
+  );
+}
+
+export function isConversationNearBottom(thresholdPx = 160): boolean {
+  const list = getMessageVirtualList();
+  if (!list) return true;
+  const remaining = list.scrollHeight - list.scrollTop - list.clientHeight;
+  return remaining <= thresholdPx;
+}
+
+function snapshotConversationKey(messages: ScrapedMessage[]): string {
+  const lastBuyer = [...messages].reverse().find((message) => message.role === 'buyer');
+  const target = lastBuyer ?? messages[messages.length - 1];
+  const text = (target?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
+  const images = target?.images?.slice(0, 3).join(',') ?? '';
+  return `${target?.role ?? ''}|${text}|${images}`;
+}
+
+function contextSignature(product: ScrapedProduct | null, order: ScrapedOrder | null): string {
+  return [
+    product?.title ?? '',
+    product?.desc ?? '',
+    order?.status ?? '',
+    order?.item?.title ?? '',
+    order?.item?.variant ?? '',
+    order?.item?.sku ?? '',
+    order?.item?.quantity ?? '',
+    order?.item?.price ?? '',
+    ...(order?.facts ?? []),
+  ]
+    .join('|')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 800);
+}
+
 // -- Textarea injection (React-controlled) ---------------------------------
 
 export function getTextarea(): HTMLTextAreaElement | null {
@@ -633,14 +719,16 @@ export function watchChatChanges(
   cb: (snapshot: ChatSnapshot) => void
 ): () => void {
   let lastKey = '';
+  let lastBuyerId = '';
   let lastUrl = location.href;
   let raf = 0;
 
   const emit = () => {
     const snap = getSnapshot();
-    const key = `${snap.buyerId}|${snap.messages.length}|${snap.messages[snap.messages.length - 1]?.text ?? ''}`;
+    const key = `${snap.buyerId}|${snapshotConversationKey(snap.messages)}|${contextSignature(snap.product, snap.order)}`;
     if (key === lastKey) return;
     lastKey = key;
+    lastBuyerId = snap.buyerId;
     cb(snap);
   };
 
@@ -684,7 +772,18 @@ export function watchChatChanges(
       scheduleEmit();
       return;
     }
-    if (mutations.some(mutationTouchesChat)) scheduleEmit();
+    if (!mutations.some(mutationTouchesChat)) return;
+
+    const currentBuyerId = getBuyerId();
+    if (currentBuyerId !== lastBuyerId) {
+      scheduleEmit();
+      return;
+    }
+
+    // ReactVirtualized re-renders visible rows while the seller scrolls.
+    // Scraping during that movement changes the "last visible message" and
+    // can look like a new buyer turn, causing duplicate suggestion spends.
+    if (isConversationNearBottom()) scheduleEmit();
   });
 
   mo.observe(document.body, {
@@ -700,9 +799,13 @@ export function watchChatChanges(
   const onRoute = () => scheduleEmit();
   window.addEventListener('popstate', onRoute);
   window.addEventListener(historyEvt, onRoute);
+  const contextPoll = window.setInterval(() => {
+    if (isConversationNearBottom()) scheduleEmit();
+  }, 1000);
 
   return () => {
     if (raf) cancelAnimationFrame(raf);
+    window.clearInterval(contextPoll);
     mo.disconnect();
     window.removeEventListener('popstate', onRoute);
     window.removeEventListener(historyEvt, onRoute);

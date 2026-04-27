@@ -1,6 +1,6 @@
 import type { SuggestionTrainingContext } from '@/shared/types';
 import { panelStore } from '../state/panelStore';
-import { classifyIntent, conversationKey } from './buildPrompt';
+import { classifyIntent, suggestionKey } from './buildPrompt';
 
 function truncateText(value: string | undefined, max: number): string | undefined {
   const text = (value ?? '').replace(/\s+/g, ' ').trim();
@@ -19,7 +19,7 @@ export function buildSuggestionTrainingContext(
   return {
     version: 1,
     source: 'shopee_seller_extension',
-    conversationKey: conversationKey(state.scraped),
+    conversationKey: suggestionKey(state.scraped, state.product, state.order),
     tone: state.tone,
     length: state.length,
     useEmojis: state.useEmojis,

@@ -69,6 +69,18 @@ const unrelatedScore = scoreMemoryForContext(
 );
 assert.ok(sameScore >= 10);
 assert.ok(unrelatedScore < sameScore);
+assert.equal(
+  scoreMemoryForContext(
+    {
+      intent: 'product_usage',
+      productKey: productKeyFromTitle('Produto totalmente diferente'),
+      keywordsJson: ['termo-sem-relacao'],
+      weight: 1,
+    },
+    context,
+  ),
+  0,
+);
 
 const inferred = inferSuggestionContextFromMessages([
   {

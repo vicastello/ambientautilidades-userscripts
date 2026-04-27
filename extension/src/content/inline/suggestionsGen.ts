@@ -17,9 +17,9 @@ import { panelStore, type Suggestion } from '../state/panelStore';
 import {
   buildBatchPromptMessages,
   classifyIntent,
-  conversationKey,
   getStancesForIntent,
   parseBatchResponse,
+  suggestionKey,
   type AttendantGender,
 } from './buildPrompt';
 import { buildSuggestionTrainingContext } from './trainingContext';
@@ -30,7 +30,8 @@ interface GenerateOptions {
 }
 
 /**
- * In-memory cache: conversationKey + UI-affecting prefs → final suggestions.
+ * In-memory cache: buyer turn + visible order/product context + UI prefs
+ * → final suggestions.
  *
  * Hits when the seller switches tabs back to the same buyer, toggles the
  * panel collapsed, or re-opens the chat without the buyer having sent a new
@@ -97,7 +98,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
   const startedAt = Date.now();
 
   const targetBuyerId = s.buyerId;
-  const key = conversationKey(s.scraped);
+  const key = suggestionKey(s.scraped, s.product, s.order);
   const targetTone = s.tone;
   const targetLength = s.length;
   const targetFidelity = s.fidelity;
@@ -123,7 +124,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
     }
     if (current.buyerId !== targetBuyerId) return false;
     return (
-      conversationKey(current.scraped) === key &&
+      suggestionKey(current.scraped, current.product, current.order) === key &&
       current.tone === targetTone &&
       current.length === targetLength &&
       current.fidelity === targetFidelity &&
@@ -135,7 +136,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
   if (!opts.force) {
     if (
       !s.suggestionsLoading &&
-      s.suggestions.length === 3 &&
+      s.suggestions.length > 0 &&
       s.suggestionsBuyerId === targetBuyerId &&
       s.suggestionsKey === key
     ) {
@@ -244,6 +245,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
   //     immediately after OpenAI finishes)
   //   - forces OpenAI into JSON mode + capped output tokens
   // Falls back to /chat/completions automatically on older backend deploys.
+  const suggestionContext = buildSuggestionTrainingContext('batch');
   const messages = buildBatchPromptMessages({ ...baseArgs, stances });
   try {
     const res = (await sendMessage({
@@ -254,7 +256,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
         tone: targetTone,
         length: targetLength,
         fidelity: targetFidelity,
-        suggestionContext: buildSuggestionTrainingContext('batch'),
+        suggestionContext,
       },
     })) as ChatResponse;
     if (!isCurrentConversation(requestId)) return;
@@ -271,6 +273,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
         // (only first stance gets it) — better than empty bubble.
         text: text ?? (stMeta === stances[0] && parsed.size === 0 ? res.content : ''),
         creditsRemaining: res.creditsRemaining,
+        context: { ...suggestionContext, selectedStance: stMeta.value },
         triggerShopeeContact: SHOPEE_TRIGGER_STANCES.has(stMeta.value),
       };
     }).filter((sug) => sug.text.trim().length > 0);
@@ -291,8 +294,8 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
     });
 
     // Cache the final triplet so re-opens / tab switches render instantly
-    // until either the convo changes (different conversationKey) or the
-    // seller toggles a UI knob (different cacheKey).
+    // until either the convo/order context changes (different suggestionKey)
+    // or the seller toggles a UI knob (different cacheKey).
     if (final.some((sg) => sg.text)) {
       writeCache(ck, final);
     }

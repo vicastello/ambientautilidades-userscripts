@@ -403,7 +403,7 @@
 .vi-bubble-body {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   padding: 8px 10px 6px;
   background: var(--vi-seller-bubble-bg);
   border: none;
@@ -435,17 +435,29 @@
 .vi-bubble-actions {
   display: flex;
   flex-direction: row;
-  gap: 4px;
+  gap: 3px;
   align-self: flex-end;
-  margin-top: 0;
+  margin-top: -2px;
 }
 
 .vi-feedback-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 4px;
-  margin-top: 2px;
+  gap: 3px;
+  max-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  margin-top: 0;
+  transform: translateY(-2px);
+  transition: max-height 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
+}
+
+.vi-bubble:hover .vi-feedback-actions,
+.vi-bubble:focus-within .vi-feedback-actions {
+  max-height: 48px;
+  opacity: 1;
+  transform: none;
 }
 
 .vi-feedback-btn {
@@ -453,9 +465,9 @@
   background: rgba(255, 255, 255, 0.55);
   color: var(--vi-seller-bubble-muted);
   border-radius: var(--vi-radius-pill);
-  padding: 2px 7px;
-  font-size: 10px;
-  line-height: 1.5;
+  padding: 1px 5px;
+  font-size: 9px;
+  line-height: 1.35;
   cursor: pointer;
   white-space: nowrap;
   transition: all 0.15s ease;
@@ -478,11 +490,12 @@
   align-items: center;
   gap: 5px;
   margin-top: 3px;
+  flex-wrap: wrap;
 }
 
 .vi-feedback-input {
   flex: 1;
-  min-width: 180px;
+  min-width: 0;
   height: 28px;
   border: 1px solid rgba(15, 23, 42, 0.16);
   border-radius: var(--vi-radius-pill);
@@ -508,6 +521,7 @@
   font-weight: 700;
   padding: 0 10px;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .vi-feedback-submit:disabled {
@@ -519,8 +533,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border: 1px solid transparent;
   border-radius: var(--vi-radius-pill);
   cursor: pointer;
@@ -528,6 +542,13 @@
   padding: 0;
   background: transparent;
   color: var(--vi-text-dim);
+}
+
+.vi-iconbtn:focus-visible,
+.vi-feedback-btn:focus-visible,
+.vi-deck-iconbtn:focus-visible {
+  outline: 2px solid var(--vi-orange);
+  outline-offset: 2px;
 }
 
 .vi-iconbtn-secondary {
@@ -561,7 +582,7 @@
   flex-direction: column;
   align-items: stretch;
   gap: 4px;
-  min-width: 200px;
+  min-width: min(200px, 100%);
 }
 
 .vi-deck-iconbtn {

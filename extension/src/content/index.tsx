@@ -364,6 +364,9 @@ function mountSuggestionDeck(): void {
   const virtual = msgsContainer ? getMessageVirtualList(msgsContainer) : null;
   if (!msgsContainer || !virtual) {
     const existing = document.getElementById(slots.deck.hostId);
+    if ((slots.deck.host?.isConnected || existing?.isConnected) && msgsContainer) {
+      return;
+    }
     if (slots.deck.host || existing) {
       slots.deck.root?.unmount();
       (slots.deck.host ?? existing)?.remove();
