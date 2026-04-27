@@ -22,6 +22,7 @@ import {
   getSellerDraftStances,
   parseBatchResponse,
   productShortMention,
+  SELLER_DRAFT_REWRITE_FIDELITY,
   suggestionKey,
   type AttendantGender,
   type Intent,
@@ -71,11 +72,21 @@ function cacheKey(
   convKey: string,
   tone: string,
   length: string,
+  fidelity: number,
   useEmojis: boolean,
   gender: string,
   custom: string | undefined,
 ): string {
-  return [buyerId, convKey, tone, length, useEmojis ? 'e1' : 'e0', gender, custom ?? ''].join('|');
+  return [
+    buyerId,
+    convKey,
+    tone,
+    length,
+    fidelity.toFixed(2),
+    useEmojis ? 'e1' : 'e0',
+    gender,
+    custom ?? '',
+  ].join('|');
 }
 
 function readCache(key: string): Suggestion[] | null {
@@ -240,13 +251,17 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
   const targetLength = s.length;
   const targetFidelity = s.fidelity;
   const targetCustomInstruction = s.customInstruction;
+  const hasCustomDraft = targetCustomInstruction.trim().length > 0;
+  const effectiveFidelity = hasCustomDraft
+    ? SELLER_DRAFT_REWRITE_FIDELITY
+    : Math.min(targetFidelity, 0.6);
   const targetUseEmojis = s.useEmojis;
   const targetSignature = [
     targetBuyerId,
     key,
     targetTone,
     targetLength,
-    targetFidelity,
+    effectiveFidelity,
     targetCustomInstruction,
     targetUseEmojis ? 'e1' : 'e0',
   ].join('|');
@@ -301,7 +316,6 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
 
   // Classify intent + pick stance triplet for this conversation type.
   const intent = classifyIntent(s.scraped, !!s.product);
-  const hasCustomDraft = targetCustomInstruction.trim().length > 0;
   const stances = hasCustomDraft ? getSellerDraftStances() : getStancesForIntent(intent);
   const shortProductName = productShortMention(s.product, s.order);
   const knownBuyerFacts = extractKnownBuyerFacts(s.scraped);
@@ -312,6 +326,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
     key,
     targetTone,
     targetLength,
+    effectiveFidelity,
     useEmojis,
     gender,
     targetCustomInstruction,
@@ -395,7 +410,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
         messages,
         tone: targetTone,
         length: targetLength,
-        fidelity: targetFidelity,
+        fidelity: effectiveFidelity,
         suggestionContext,
       },
     })) as ChatResponse;

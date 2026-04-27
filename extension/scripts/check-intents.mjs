@@ -32,6 +32,7 @@ const {
   getStancesForIntent,
   parseBatchResponse,
   productShortMention,
+  SELLER_DRAFT_REWRITE_FIDELITY,
   visibleContextKey,
 } = module.exports;
 if (typeof classifyIntent !== 'function') {
@@ -43,6 +44,7 @@ if (
   typeof getStancesForIntent !== 'function' ||
   typeof parseBatchResponse !== 'function' ||
   typeof productShortMention !== 'function' ||
+  typeof SELLER_DRAFT_REWRITE_FIDELITY !== 'number' ||
   typeof visibleContextKey !== 'function'
 ) {
   throw new Error('Prompt helpers were not exported');
@@ -92,6 +94,12 @@ const cases = [
     ],
     hasProduct: true,
     intent: 'product_card_only',
+  },
+  {
+    name: 'pure greeting with product context stays greeting',
+    messages: [buyer('Oii, tudo bem?')],
+    hasProduct: true,
+    intent: 'greeting',
   },
   {
     name: 'agency pickup and refund context redirects to Shopee',
@@ -170,6 +178,8 @@ for (const required of [
   'ABERTURA diferente',
   'ESTRUTURA diferente',
   'ÂNGULO diferente',
+  'opções parecem intercambiáveis',
+  'escuta ativa + contexto específico + próximo passo',
   'As 3 respostas precisam ser realmente diferentes',
   '1ª resposta humana',
   'Olá,',
@@ -178,6 +188,8 @@ for (const required of [
   'que eu te ajudo',
   'MENU DE OPÇÕES',
   'ACOLHEDORA',
+  'PADRÃO DE ATENDIMENTO',
+  'comprador só enviou/selecionou os vasos redondos',
 ]) {
   if (!productOnlyPrompt.includes(required)) {
     failed += 1;
@@ -359,7 +371,7 @@ for (const required of [
   'não transforme uma afirmação/oferta',
   'PRESERVAÇÃO OBRIGATÓRIA',
   'NÃO ACRESCENTE',
-  'não acrescente assunto externo',
+  'sem acrescentar assunto externo',
 ]) {
   if (!sellerDraftPrompt.includes(required)) {
     failed += 1;
@@ -377,9 +389,43 @@ if (/corrigindo a orientação|peça avulsa está disponível|link será enviado
 
 const draftStances = getSellerDraftStances();
 const draftLabels = draftStances.map((stance) => stance.label).join('|');
-if (draftLabels !== 'Natural|Curta|Acolhedora') {
+if (draftLabels !== 'Natural|Clara|Acolhedora') {
   failed += 1;
   console.error(`FAIL seller-draft stances should use generic labels, got: ${draftLabels}`);
+}
+
+const dryDraftPrompt = buildBatchPromptMessages({
+  scraped: [buyer('Solicitei a devolução porque veio com defeito')],
+  product: {
+    img: '',
+    title: 'Marmita Retangular Plástica com Tampa',
+    desc: '',
+  },
+  order: null,
+  intent: 'complaint',
+  stances: draftStances,
+  length: 'curto',
+  useEmojis: false,
+  customInstruction:
+    'Vimos que solicitou a devolução, sentimos muito pelo erro, vamos resolver rapidinho assim que devolver',
+})
+  .map((m) => m.content)
+  .join('\n');
+
+for (const required of [
+  'NÃO apenas copie ou parafraseie ao pé da letra',
+  `DIRETRIZ DE FIDELIDADE AO RASCUNHO (${Math.round(SELLER_DRAFT_REWRITE_FIDELITY * 100)}/100)`,
+  'MÉDIA aderência',
+  'melhorar o pedido de desculpas',
+  'reconhecimento específico do problema do cliente',
+  'NÃO PRESERVE RUÍDO',
+  'Não faça cópia quase literal',
+  'visivelmente melhores que o rascunho',
+]) {
+  if (!dryDraftPrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL dry seller-draft prompt missing improvement instruction: ${required}`);
+  }
 }
 
 const couponDraftPrompt = buildBatchPromptMessages({

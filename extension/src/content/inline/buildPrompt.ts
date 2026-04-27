@@ -94,7 +94,7 @@ export interface BuildArgs {
 function lengthInstruction(length: Length): string {
   switch (length) {
     case 'curto':
-      return 'TAMANHO: NO MÁXIMO 40 palavras. Curto, direto, sem rodeios. Conte palavras antes de responder.';
+      return 'TAMANHO: NO MÁXIMO 55 palavras. Curto, mas humano: abertura/conector + reconhecimento do contexto + próximo passo. Evite mensagem seca de só uma pergunta.';
     case 'longo':
       return 'TAMANHO: até 180 palavras, com explicação detalhada quando agregar valor. Não invente conteúdo só pra estender.';
     case 'medio':
@@ -314,6 +314,20 @@ export function classifyIntent(
   // Image-only marker we inject ourselves
   if (/^\[\d* ?imagens? enviadas?\]$/i.test(text)) return 'image_only';
   if (isProductCardOnlyText(text)) return 'product_card_only';
+
+  // Pure greeting must win over "has product + very short text". Otherwise
+  // "Oi" in a chat with product context becomes a sales/product inquiry and
+  // the assistant sounds pushy instead of simply welcoming the buyer.
+  const greetingText = lower.replace(/[^a-z0-9]+/g, ' ').trim();
+  if (
+    text.length < 40 &&
+    (/^(oi+|oie+|ola+|opa|bom dia|boa tarde|boa noite|e ai|eai|beleza|blz)( tudo bem)?$/.test(
+      greetingText,
+    ) ||
+      /^(tudo bem|td bem)$/.test(greetingText))
+  ) {
+    return 'greeting';
+  }
 
   // Confused: just "?" or "????" or short nonsense
   if (confusedSignal) {
@@ -754,23 +768,25 @@ const SELLER_DRAFT_STANCES: readonly StanceMeta[] = [
     label: 'Natural',
     subtitle: 'rascunho',
     emoji: '✓',
-    instruction: 'STANCE: reescreva o rascunho com naturalidade, preservando todos os fatos.',
+    instruction: 'STANCE: transforme o rascunho em uma resposta natural e pronta para enviar.',
   },
   {
     value: 'draft_short',
-    label: 'Curta',
+    label: 'Clara',
     subtitle: 'rascunho',
     emoji: '✓',
-    instruction: 'STANCE: reescreva o rascunho de forma mais curta, preservando todos os fatos.',
+    instruction: 'STANCE: transforme o rascunho em uma resposta clara e objetiva, com próximo passo simples.',
   },
   {
     value: 'draft_warm',
     label: 'Acolhedora',
     subtitle: 'rascunho',
     emoji: '✓',
-    instruction: 'STANCE: reescreva o rascunho com mais acolhimento, preservando todos os fatos.',
+    instruction: 'STANCE: transforme o rascunho em uma resposta mais acolhedora, empática e próxima.',
   },
 ];
+
+export const SELLER_DRAFT_REWRITE_FIDELITY = 0.35;
 
 export function getSellerDraftStances(): readonly StanceMeta[] {
   return SELLER_DRAFT_STANCES;
@@ -830,10 +846,13 @@ function sellerDraftInstruction(customInstruction: string): string {
   const mustKeep = sellerDraftMustKeep(customInstruction);
   return [
     'RASCUNHO DO VENDEDOR: trate o texto abaixo como a fonte factual principal e como a resposta que deve ser aprimorada.',
-    'TAREFA: reescreva o rascunho para soar mais natural, claro e humano. NÃO crie uma resposta nova por conta própria.',
-    'PRESERVAÇÃO OBRIGATÓRIA: mantenha todos os fatos, condições, ofertas, avisos, limitações e perguntas do rascunho. Se o vendedor menciona cupom, gratuidade, frete pela Shopee, devolução sem custos, app da Shopee, disponibilidade ou pergunta "o que acha?", isso deve continuar na resposta.',
+    `DIRETRIZ DE FIDELIDADE AO RASCUNHO (${Math.round(SELLER_DRAFT_REWRITE_FIDELITY * 100)}/100): mantenha MÉDIA aderência. Use a sugestão como base factual, mas reescreva livremente para ficar natural como atendimento humano.`,
+    'TAREFA: aprimore de verdade a mensagem. Pode reorganizar, completar frases, corrigir português, suavizar tom, aumentar empatia, melhorar o pedido de desculpas, explicar o próximo passo e deixar a resposta mais humana. NÃO apenas copie ou parafraseie ao pé da letra.',
+    'PRESERVAÇÃO OBRIGATÓRIA: mantenha a intenção, as condições e os fatos centrais do rascunho. Se o vendedor menciona cupom, gratuidade, frete pela Shopee, devolução sem custos, app da Shopee, disponibilidade ou pergunta "o que acha?", isso deve continuar na resposta.',
     mustKeep,
-    'NÃO ENFRAQUEÇA: não transforme uma afirmação/oferta do vendedor em "vou verificar", não peça confirmação de algo que o rascunho já afirma e não troque uma proposta por outro caminho.',
+    'PODE MELHORAR: se o rascunho estiver seco, acrescente uma abertura natural, um pedido de desculpas melhor, reconhecimento específico do problema do cliente e uma frase de cuidado. Se houver erro da loja, assuma com cuidado e evite soar defensivo.',
+    'NÃO PRESERVE RUÍDO: não copie estrutura ruim, vírgulas estranhas, frases duras ou começo robótico como "Vimos que..." se isso soar frio. Transforme em fala de atendente experiente.',
+    'NÃO ENFRAQUEÇA: não transforme uma afirmação/oferta do vendedor em "vou verificar", não peça confirmação de algo que o rascunho já afirma e não troque a solução proposta por outro caminho.',
     'NÃO ACRESCENTE: não adicione produto, peça, item avulso, link, cupom, desconto, devolução, reembolso, frete, foto, prazo, disponibilidade ou orientação técnica que não esteja no rascunho ou no contexto visível.',
     'LINKS: se o vendedor disse que vai enviar um link mas não colou uma URL, escreva só que vai enviar o link; nunca invente URL.',
     `Rascunho do vendedor: "${customInstruction.trim()}"`,
@@ -844,11 +863,59 @@ function sellerDraftInstruction(customInstruction: string): string {
 
 function sellerDraftStanceInstruction(stance: StanceMeta, index: number): string {
   const variants = [
-    'reescreva o rascunho em uma versão natural e completa, mantendo a mesma proposta e a mesma pergunta final quando houver.',
-    'reescreva o rascunho em uma versão mais curta e direta, sem remover nenhuma condição importante.',
-    'reescreva o rascunho em uma versão mais acolhedora, mantendo exatamente os mesmos fatos e próximo passo.',
+    'faça uma versão natural e bem escrita, com abertura humana, reconhecimento do contexto e fluxo de conversa. Melhore além de trocar palavras.',
+    'faça uma versão clara e objetiva, corrigindo a frase e deixando o próximo passo fácil de entender. Pode ser curta, mas não seca.',
+    'faça uma versão mais acolhedora, com empatia/pedido de desculpas mais forte quando couber, validação do incômodo e tom próximo.',
   ];
-  return `- key: "${stance.value}" — ${variants[index] ?? variants[0]} Varie somente estilo, ordem e fluidez. Não altere o conteúdo factual do rascunho.`;
+  return `- key: "${stance.value}" — ${variants[index] ?? variants[0]} Preserve intenção e fatos centrais, mas melhore tom, clareza e relacionamento.`;
+}
+
+function situationGuidance(intent: Intent | undefined, shortProductName: string): string[] {
+  const item = shortProductName || 'o produto';
+  switch (intent) {
+    case 'product_card_only':
+      return [
+        `SITUAÇÃO: o comprador só enviou/selecionou ${item}, sem pergunta escrita. Não tente adivinhar a dúvida, não descreva preço/prazo/estoque e não faça venda forçada.`,
+        `PADRÃO ESPERADO: cumprimente se for a primeira resposta humana, mencione ${item} de forma curta e termine com uma pergunta aberta. Cada opção deve perguntar de um jeito diferente: direta, menu de ajuda e acolhedora.`,
+      ];
+    case 'greeting':
+      return [
+        'SITUAÇÃO: o comprador apenas cumprimentou. Responda de volta com calor humano e abra espaço para ele dizer o que precisa; não empurre produto nem solução que ele não pediu.',
+      ];
+    case 'complaint':
+      return [
+        'SITUAÇÃO CRÍTICA: o comprador relatou problema/reclamação. Ele precisa sentir que foi ouvido.',
+        'REGRA DE RECLAMAÇÃO: reconheça o problema específico em linguagem natural, peça desculpas quando couber e dê um próximo passo seguro. NUNCA responda com "agradecemos seu feedback" ou texto frio de avaliação.',
+      ];
+    case 'shopee_redirect':
+      return [
+        'SITUAÇÃO: problema de devolução, reembolso, entrega ou transporte. Seja acolhedor, explique com cuidado o caminho pela Shopee e evite jogar a responsabilidade de forma seca.',
+      ];
+    case 'product_usage':
+    case 'specs_question':
+      return [
+        'SITUAÇÃO: dúvida de uso, montagem, peça, compatibilidade ou especificação. Responda só com informação visível/confirmada; se faltar dado técnico, diga que vai verificar para não passar orientação errada.',
+      ];
+    case 'yes_no_question':
+    case 'open_question':
+      return [
+        'SITUAÇÃO: pergunta concreta do comprador. Responda exatamente o que ele perguntou, com contexto suficiente para ajudar na decisão, e ofereça um próximo passo útil sem inventar dados.',
+      ];
+    case 'repeat_customer':
+      return [
+        'SITUAÇÃO: comprador recorrente ou aguardando retorno. Reconheça a continuidade da conversa e a recorrência; não trate como início genérico.',
+      ];
+    case 'image_only':
+      return [
+        'SITUAÇÃO: o comprador enviou imagem sem texto claro. Agradeça/acuse recebimento e peça uma descrição curta do que ele quer resolver; não adivinhe o conteúdo da imagem.',
+      ];
+    case 'confused':
+    case 'fallback':
+    default:
+      return [
+        'SITUAÇÃO: contexto ambíguo. Leia o histórico antes de responder; se faltar informação, faça uma pergunta específica em vez de uma pergunta genérica.',
+      ];
+  }
 }
 
 export function buildPromptMessages({
@@ -899,6 +966,9 @@ export function buildPromptMessages({
   );
   behaviour.push(
     'ESTRUTURA DE CHAT: não envie só uma pergunta isolada. Faça 2 movimentos em uma mensagem curta: (1) abertura/conector humano, (2) reconhecimento do contexto com produto ou dúvida + próximo passo claro. Uma pergunta por vez.',
+  );
+  behaviour.push(
+    'PADRÃO DE ATENDIMENTO: respostas boas têm escuta ativa, contexto específico e próximo passo. Não basta trocar palavras; a mensagem precisa soar como atendimento humano da loja.',
   );
   if (shortProductName) {
     behaviour.push(
@@ -978,6 +1048,7 @@ export function buildPromptMessages({
     behaviour.push(
       `INTENT: a mensagem do comprador foi classificada como "${intent}". Adapte o tom à categoria. NÃO invente indisponibilidade — se o histórico não confirma falta de estoque, NÃO diga "não temos".`,
     );
+    behaviour.push(...situationGuidance(intent, shortProductName));
   }
 
   if (stance) behaviour.push(stanceInstruction(stance));
@@ -1121,9 +1192,11 @@ export function buildBatchPromptMessages(
   const diversityGuardrail = customMode
     ? [
         'MODO RASCUNHO:',
-        '- As 3 respostas devem ser reescritas do MESMO rascunho.',
-        '- Diferencie apenas estilo, fluidez e nível de acolhimento.',
-        '- Todas devem preservar as mesmas informações, condições e pergunta/proposta do vendedor.',
+        '- As 3 respostas devem aprimorar o MESMO rascunho, não inventar outro assunto.',
+        '- Não faça cópia quase literal. Se a resposta parece o rascunho com poucos sinônimos, está errada.',
+        '- Cada opção precisa melhorar de verdade a mensagem em tom, clareza, empatia ou aproximação com o cliente.',
+        '- Diferencie abordagem: uma natural, uma clara/objetiva, uma mais acolhedora.',
+        '- Todas devem preservar intenção, condições e pergunta/proposta do vendedor.',
         '- É erro grave adicionar item, peça, link, cupom, devolução, frete, foto, prazo ou orientação que o rascunho/contexto não trouxe.',
       ].join('\n')
     : [
@@ -1134,6 +1207,8 @@ export function buildBatchPromptMessages(
         '- ÂNGULO diferente: cada uma deve oferecer uma abordagem ou próximo passo distinto.',
         '- FECHAMENTO diferente: não termine as 3 com o mesmo padrão.',
         '- Não repita literalmente expressões-chave entre as opções. Se a #1 usa "sinto muito", as outras devem usar outra forma.',
+        '- Se as 3 opções parecem intercambiáveis ou só mudam sinônimos, refaça mentalmente antes de responder.',
+        '- Cada opção deve ter escuta ativa + contexto específico + próximo passo, mesmo quando for curta.',
       ].join('\n');
   const stanceBlock = args.stances
     .map((s, index) =>
@@ -1147,7 +1222,7 @@ export function buildBatchPromptMessages(
     role: 'user',
     content: [
       customMode
-        ? 'Gere AGORA 3 versões naturais do rascunho do vendedor, uma por key abaixo. O rascunho é a fonte principal; preserve todos os fatos e não acrescente assunto externo.'
+        ? 'Gere AGORA 3 versões aprimoradas do rascunho do vendedor, uma por key abaixo. O rascunho é a fonte factual principal; melhore linguagem, empatia e clareza sem acrescentar assunto externo.'
         : 'Gere AGORA 3 respostas DISTINTAS pra essa conversa, uma por stance abaixo:',
       diversityGuardrail,
       stanceBlock,
@@ -1156,7 +1231,7 @@ export function buildBatchPromptMessages(
       '{"stances":[{"key":"...","text":"..."},{"key":"...","text":"..."},{"key":"...","text":"..."}]}',
       'Cada "text" deve ser a mensagem completa pronta pra enviar pro comprador, respeitando todas as instruções acima.',
       customMode
-        ? 'As 3 respostas precisam ser diferentes só no estilo. O conteúdo factual deve permanecer o mesmo do rascunho.'
+        ? 'As 3 respostas devem ser visivelmente melhores que o rascunho e diferentes entre si. Preserve intenção e fatos centrais, mas não copie a estrutura original se ela estiver fraca.'
         : 'As 3 respostas precisam ser realmente diferentes entre si. Não repita a mesma pergunta com outras palavras.',
       'Se houver "DADO INFORMADO PELO COMPRADOR" acima, é proibido pedir confirmação desse mesmo dado. Use o dado e pergunte somente o que ainda falta.',
       'Antes de finalizar, confira mentalmente: a resposta trata diretamente a última mensagem real do comprador? Se não, reescreva.',
