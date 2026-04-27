@@ -150,13 +150,69 @@ for (const forbidden of ['ProdutoKit', 'Produto enviado', 'card do produto']) {
 }
 for (const required of [
   'As 3 respostas precisam ser realmente diferentes',
-  'NÃO cumprimente se a loja já respondeu antes',
+  '1ª resposta humana',
+  'Olá,',
   'sem repetir a pergunta genérica',
 ]) {
   if (!productOnlyPrompt.includes(required)) {
     failed += 1;
     console.error(`FAIL product-card-only prompt missing diversity guardrail: ${required}`);
   }
+}
+
+const productOnlyAfterAutoGreetingPrompt = buildBatchPromptMessages({
+  scraped: [
+    seller(
+      'Olá! 👋 Você está falando com a equipe da Ambienta Utilidades. É um prazer te atender! Envie sua pergunta ou pedido e retornaremos o mais rápido possível',
+    ),
+    buyer('[produto enviado sem mensagem]'),
+  ],
+  product: {
+    img: '',
+    title: 'Kit 2 Vasos Redondos Pequeno 1,5L com Prato Anti-Dengue Plástico Resistente para Jardim e Varanda',
+    desc: '',
+  },
+  order: null,
+  intent: 'product_card_only',
+  stances: getStancesForIntent('product_card_only'),
+  length: 'curto',
+  useEmojis: false,
+  now: new Date('2026-04-26T21:00:00-03:00'),
+})
+  .map((m) => m.content)
+  .join('\n');
+
+if (!productOnlyAfterAutoGreetingPrompt.includes('1ª resposta humana')) {
+  failed += 1;
+  console.error('FAIL automatic store greeting should not block first human greeting');
+}
+if (!productOnlyAfterAutoGreetingPrompt.includes('Olá, boa noite!')) {
+  failed += 1;
+  console.error('FAIL first human prompt should include a warm time-aware greeting example');
+}
+
+const productOnlyAfterHumanReplyPrompt = buildBatchPromptMessages({
+  scraped: [
+    seller('Boa noite! Me fala qual é sua dúvida que te ajudo.'),
+    buyer('[produto enviado sem mensagem]'),
+  ],
+  product: {
+    img: '',
+    title: 'Kit 2 Vasos Redondos Pequeno 1,5L com Prato Anti-Dengue Plástico Resistente para Jardim e Varanda',
+    desc: '',
+  },
+  order: null,
+  intent: 'product_card_only',
+  stances: getStancesForIntent('product_card_only'),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+
+if (!productOnlyAfterHumanReplyPrompt.includes('Conversa em andamento')) {
+  failed += 1;
+  console.error('FAIL real human seller reply should switch prompt to ongoing conversation');
 }
 
 const polished = parseBatchResponse(

@@ -110,8 +110,20 @@ function getGreeting(now: Date): 'bom dia' | 'boa tarde' | 'boa noite' {
   return 'boa noite';
 }
 
-function isFirstSellerReply(scraped: ScrapedMessage[]): boolean {
-  return scraped.every((m) => m.role !== 'seller');
+function isAutomatedSellerMessage(text: string): boolean {
+  const normalized = normalizeIntentText(text);
+  return (
+    /resposta automatica/.test(normalized) ||
+    /voce esta falando com a equipe/.test(normalized) ||
+    /envie sua pergunta ou pedido/.test(normalized) ||
+    /retornaremos o mais rapido possivel/.test(normalized)
+  );
+}
+
+function isFirstHumanSellerReply(scraped: ScrapedMessage[]): boolean {
+  return scraped.every(
+    (m) => m.role !== 'seller' || isAutomatedSellerMessage(m.text ?? ''),
+  );
 }
 
 function normalizeIntentText(value: string): string {
@@ -313,7 +325,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Descobre a dúvida',
       emoji: '?',
       instruction:
-        'STANCE: o comprador enviou apenas um produto, sem texto/pergunta. Pergunte de forma bem curta qual é a dúvida dele: "Me fala qual é sua dúvida sobre esse produto que te ajudo." ou variação natural. NÃO cumprimente se a loja já respondeu antes. NÃO confirme disponibilidade, NÃO venda, NÃO cite o nome completo do produto e NÃO use a palavra "card".',
+        'STANCE: o comprador enviou apenas um produto, sem texto/pergunta. Pergunte de forma bem curta qual é a dúvida dele, com abertura humana se for a primeira resposta humana. Exemplo de estrutura: "Oi, boa noite! Me fala qual é sua dúvida sobre esse produto que te ajudo." NÃO confirme disponibilidade, NÃO venda, NÃO cite o nome completo do produto e NÃO use a palavra "card".',
     },
     {
       value: 'offer_product_help',
@@ -321,7 +333,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Oferece opções de ajuda',
       emoji: '✓',
       instruction:
-        'STANCE: ofereça caminhos de ajuda sem perguntar a mesma coisa da stance Perguntar. Exemplo: "Posso te ajudar com medidas, detalhes do produto, envio ou compra." Sem dois-pontos/lista, sem nome completo do produto e sem linguagem interna.',
+        'STANCE: ofereça caminhos de ajuda sem perguntar a mesma coisa da stance Perguntar. Soe próximo, não seco. Exemplo de estrutura: "Claro! Posso te ajudar com medidas, detalhes do produto, envio ou compra." Sem dois-pontos/lista, sem nome completo do produto e sem linguagem interna.',
     },
     {
       value: 'clarify_intent',
@@ -329,7 +341,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Pergunta objetivo',
       emoji: '🔎',
       instruction:
-        'STANCE: puxe para ação de compra sem repetir a pergunta genérica. Exemplo: "Se quiser, também posso te orientar para escolher a opção certa e finalizar a compra." Sem afirmar estoque, prazo ou benefício.',
+        'STANCE: puxe para ação de compra sem repetir a pergunta genérica. Soe acolhedor. Exemplo: "Se quiser, te ajudo a escolher a opção certa e finalizar a compra." Sem afirmar estoque, prazo ou benefício.',
     },
   ],
 
@@ -660,7 +672,7 @@ export function buildPromptMessages({
   const out: Array<{ role: MessageRole; content: string }> = [];
   const date = now ?? new Date();
   const greeting = getGreeting(date);
-  const isFirst = isFirstSellerReply(scraped);
+  const isFirst = isFirstHumanSellerReply(scraped);
 
   // ---- Behavioral context (as a leading user message) --------------------
   const behaviour: string[] = [];
@@ -672,11 +684,11 @@ export function buildPromptMessages({
 
   if (isFirst) {
     behaviour.push(
-      `1ª resposta — comece com "${greeting.charAt(0).toUpperCase()}${greeting.slice(1)}!"`,
+      `1ª resposta humana — comece com uma saudação curta como "Olá, ${greeting}!" ou "Oi, ${greeting}!". Não comece seco com "Me fala..." ou "Posso te ajudar..." sem saudação.`,
     );
   } else {
     behaviour.push(
-      'Conversa em andamento — NÃO saúde novamente, sem "olá/oi/boa tarde".',
+      'Conversa em andamento — não repita saudação formal tipo "olá/oi/boa tarde". Para não soar seco, comece com um conector natural quando couber: "Entendi", "Claro", "Perfeito" ou "Sem problema".',
     );
   }
   behaviour.push('NÃO cite o nome do comprador. Trate como "você".');
@@ -687,7 +699,7 @@ export function buildPromptMessages({
     'LINKS: nunca invente URL, slug, código ou link de produto. Só inclua link literal se ele apareceu no contexto ou na instrução do vendedor.',
   );
   behaviour.push(
-    'NATURALIDADE: escreva como atendente de chat, com frases simples e humanas. Evite termos internos como "card", rótulos técnicos sobre o item, "última mensagem", "contexto" ou nomes longos colados. Evite imperativos secos como "Diga", listas com dois-pontos, abreviações tipo "p/" e frases truncadas tipo "qual é o que"; prefira "me fala", "te ajudo" e perguntas diretas. Se precisar mencionar o item, use "esse produto" ou um nome curto.',
+    'NATURALIDADE: escreva como atendente de chat, com frases simples, humanas e próximas. A resposta precisa parecer escrita por uma pessoa atenciosa, não por automação. Evite termos internos como "card", rótulos técnicos sobre o item, "última mensagem", "contexto" ou nomes longos colados. Evite imperativos secos como "Diga", listas com dois-pontos, abreviações tipo "p/" e frases truncadas tipo "qual é o que"; prefira "me fala", "te ajudo", "claro" e perguntas diretas. Se precisar mencionar o item, use "esse produto" ou um nome curto.',
   );
   const lastBuyer = [...scraped].reverse().find((m) => m.role === 'buyer');
   if (lastBuyer?.text) {

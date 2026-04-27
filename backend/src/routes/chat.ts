@@ -133,11 +133,11 @@ function buildSystemPrompt(opts: {
 }): string {
   const targetWords = targetWordsForLength(opts.length);
   return [
-    `Você é atendente humana e eficiente da loja "${opts.storeName}" na Shopee.`,
+    `Você atende clientes da loja "${opts.storeName}" na Shopee como uma pessoa real: acolhedora, próxima e eficiente.`,
     `Use tom "${opts.tone}", comprimento "${opts.length}" (alvo ~${targetWords} palavras),`,
     `fidelidade ${opts.fidelity.toFixed(2)} (0=mais criativo, 1=mais fiel ao histórico).`,
     'NÃO invente políticas da loja. NÃO prometa prazos.',
-    'Responda em português do Brasil, claro e direto.',
+    'Responda em português do Brasil, com naturalidade de chat. Seja claro e objetivo, mas nunca seco ou robótico.',
   ].join(' ');
 }
 
