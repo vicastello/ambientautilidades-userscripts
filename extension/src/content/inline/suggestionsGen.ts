@@ -199,9 +199,9 @@ function fallbackTextsForIntent(
   if (intent === 'shopee_redirect') {
     const sad = useEmojis ? ' 😔' : '';
     return [
-      `Poxa, sinto muito que o produto tenha chegado quebrado${sad} Esse tipo de avaria costuma ser tratado como transporte/logística pela Shopee. Vou te direcionar com o suporte da Shopee agora para seguirem com a solicitação de devolução.`,
+      `Poxa, sinto muito que o produto tenha chegado quebrado${sad} Esse tipo de avaria costuma ser tratado como transporte/logística pela Shopee. Pelo app, você pode ir em Meus Pedidos > selecionar esse pedido > Solicitar devolução. Também vou te direcionar com o suporte da Shopee agora pelo chat.`,
       `Sinto muito pelo transtorno. Como o produto chegou avariado no transporte, o caminho correto é abrir a solicitação pelo app da Shopee em Meus Pedidos > selecionar o pedido > Solicitar devolução.`,
-      `Entendo sua chateação e sinto muito por isso${sad} Quando o produto chega quebrado, a Shopee acompanha pelo fluxo de transporte. Vou conectar você com o suporte da Shopee agora.`,
+      `Entendo sua chateação e sinto muito por isso${sad} Quando o produto chega quebrado, a Shopee acompanha pelo fluxo de transporte. Você pode solicitar a devolução pelo app em Meus Pedidos > selecionar esse pedido > Solicitar devolução, e eu também vou conectar você com o suporte da Shopee agora.`,
     ];
   }
   if (intent === 'repeat_customer') {

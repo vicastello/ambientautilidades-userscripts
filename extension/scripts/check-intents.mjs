@@ -682,6 +682,10 @@ const shopeeRedirectPrompt = buildBatchPromptMessages({
 for (const required of [
   'problema de transporte/logística',
   'pedido de devolução pelo app',
+  'todas as 3 respostas de devolução/avaria devem mencionar explicitamente',
+  'Meus Pedidos > selecione esse pedido > Solicitar devolução',
+  'ABERTURA PROIBIDA',
+  'não comece com "Claro"',
   'suporte da Shopee',
   'PALAVRA PROIBIDA NA RESPOSTA FINAL',
   'não use "reembolso" nem "estorno"',
@@ -694,12 +698,20 @@ for (const required of [
 }
 
 const sanitizedReturnTexts = parseBatchResponse(
-  '{"stances":[{"key":"redirect_now","text":"Poxa, sinto muito por isso 😔 Questões de transporte e reembolso são tratadas pela Shopee. Vou te conectar agora."},{"key":"redirect_app","text":"Abra em Meus Pedidos > Solicitar devolução/reembolso."},{"key":"redirect_apologetic","text":"Não consigo liberar reembolso por aqui, mas a Shopee ajuda com o estorno."}]}',
+  '{"stances":[{"key":"redirect_now","text":"Poxa, sinto muito por isso 😔 Questões de transporte e reembolso são tratadas pela Shopee. Vou te conectar agora."},{"key":"redirect_app","text":"Claro, peço desculpas pelo transtorno. Abra em Meus Pedidos > Solicitar devolução/reembolso."},{"key":"redirect_apologetic","text":"Não consigo liberar reembolso por aqui, mas a Shopee ajuda com o estorno."}]}',
 );
 for (const [key, text] of sanitizedReturnTexts) {
   if (/reembols|estorno/i.test(text)) {
     failed += 1;
     console.error(`FAIL sanitized return text for ${key} still contains forbidden term: ${text}`);
+  }
+  if (/^claro\b/i.test(text)) {
+    failed += 1;
+    console.error(`FAIL sanitized return text for ${key} still starts with Claro: ${text}`);
+  }
+  if (!/\bapp\b|\bMeus Pedidos\b|\bSolicitar devolução\b/i.test(text)) {
+    failed += 1;
+    console.error(`FAIL sanitized return text for ${key} missing app return path: ${text}`);
   }
 }
 if (!sanitizedReturnTexts.get('redirect_app')?.includes('Solicitar devolução')) {
