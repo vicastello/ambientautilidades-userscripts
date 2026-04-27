@@ -147,9 +147,65 @@ function isProductCardOnlyText(text: string): boolean {
 
 function describeLastBuyerForPrompt(text: string): string {
   if (isProductCardOnlyText(text)) {
-    return 'o comprador enviou apenas um produto, sem escrever pergunta. Pergunte qual é a dúvida dele de forma curta e natural.';
+    return 'o comprador enviou apenas um produto, sem escrever pergunta. Use o nome curto do produto se existir e pergunte qual é a dúvida dele de forma curta, calorosa e natural.';
   }
   return `responda especificamente à última mensagem real do comprador: "${text.slice(0, 280)}"`;
+}
+
+export function productShortMention(
+  product: ScrapedProduct | null,
+  order: ScrapedOrder | null,
+): string {
+  const title = (order?.item?.title || product?.title || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!title) return '';
+
+  const normalized = normalizeIntentText(title);
+  if (/\bvasos?\s+cuia\b/.test(normalized)) {
+    return /\bvaso\s+cuia\b/.test(normalized) && !/\bvasos\s+cuia\b/.test(normalized)
+      ? 'o vaso cuia'
+      : 'os vasos cuia';
+  }
+  if (/\bvasos?\s+redondos?\b/.test(normalized)) {
+    return /\bvaso\s+redondo\b/.test(normalized) && !/\bvasos\s+redondos\b/.test(normalized)
+      ? 'o vaso redondo'
+      : 'os vasos redondos';
+  }
+  if (/\bfloreiras?\b/.test(normalized)) {
+    return /anti[-\s]?dengue/.test(normalized)
+      ? 'as floreiras anti-dengue'
+      : 'as floreiras';
+  }
+  if (/\bfruteiras?\b/.test(normalized)) return 'a fruteira';
+  if (/\bhastes?\b/.test(normalized)) return 'as hastes';
+  if (/\bpratinhos?\b|\bpratos?\b/.test(normalized)) return 'os pratinhos';
+  if (/\borganizad(or|ora|ores|oras)\b|\bcestos?\b/.test(normalized)) {
+    return 'o organizador';
+  }
+
+  const stopwords = new Set([
+    'kit',
+    'produto',
+    'com',
+    'para',
+    'de',
+    'do',
+    'da',
+    'dos',
+    'das',
+    'e',
+    'anti',
+    'diversas',
+    'diversos',
+  ]);
+  const words = normalized
+    .split(/[^a-z0-9]+/i)
+    .filter((word) => word.length >= 3 && !stopwords.has(word) && !/^\d+$/.test(word))
+    .slice(0, 2);
+  if (!words.length) return '';
+  const phrase = words.join(' ');
+  return phrase.endsWith('s') ? `os ${phrase}` : `o ${phrase}`;
 }
 
 // =============================================================================
@@ -325,7 +381,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Descobre a dúvida',
       emoji: '?',
       instruction:
-        'STANCE: o comprador enviou apenas um produto, sem texto/pergunta. Pergunte de forma bem curta qual é a dúvida dele, com abertura humana se for a primeira resposta humana. Exemplo de estrutura: "Oi, boa noite! Me fala qual é sua dúvida sobre esse produto que te ajudo." NÃO confirme disponibilidade, NÃO venda, NÃO cite o nome completo do produto e NÃO use a palavra "card".',
+        'STANCE: o comprador enviou apenas um produto, sem texto/pergunta. Pergunte de forma bem curta qual é a dúvida dele, com abertura humana se for a primeira resposta humana. Se houver nome curto do produto, use-o no lugar de "esse produto". Exemplo de estrutura: "Oi, boa noite! Me fala qual é sua dúvida sobre os vasos cuia que te ajudo." NÃO confirme disponibilidade, NÃO venda, NÃO cite o nome completo do produto e NÃO use a palavra "card".',
     },
     {
       value: 'offer_product_help',
@@ -333,7 +389,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Oferece opções de ajuda',
       emoji: '✓',
       instruction:
-        'STANCE: ofereça caminhos de ajuda sem perguntar a mesma coisa da stance Perguntar. Soe próximo, não seco. Exemplo de estrutura: "Claro! Posso te ajudar com medidas, detalhes do produto, envio ou compra." Sem dois-pontos/lista, sem nome completo do produto e sem linguagem interna.',
+        'STANCE: ofereça caminhos de ajuda sem perguntar a mesma coisa da stance Perguntar. Soe próximo, não seco. Se houver nome curto do produto, use-o naturalmente. Exemplo: "Claro! Consigo te ajudar com medidas, detalhes dos vasos cuia, envio ou compra." Sem dois-pontos/lista, sem nome completo do produto e sem linguagem interna.',
     },
     {
       value: 'clarify_intent',
@@ -673,6 +729,7 @@ export function buildPromptMessages({
   const date = now ?? new Date();
   const greeting = getGreeting(date);
   const isFirst = isFirstHumanSellerReply(scraped);
+  const shortProductName = productShortMention(product, order);
 
   // ---- Behavioral context (as a leading user message) --------------------
   const behaviour: string[] = [];
@@ -701,6 +758,14 @@ export function buildPromptMessages({
   behaviour.push(
     'NATURALIDADE: escreva como atendente de chat, com frases simples, humanas e próximas. A resposta precisa parecer escrita por uma pessoa atenciosa, não por automação. Evite termos internos como "card", rótulos técnicos sobre o item, "última mensagem", "contexto" ou nomes longos colados. Evite imperativos secos como "Diga", listas com dois-pontos, abreviações tipo "p/" e frases truncadas tipo "qual é o que"; prefira "me fala", "te ajudo", "claro" e perguntas diretas. Se precisar mencionar o item, use "esse produto" ou um nome curto.',
   );
+  behaviour.push(
+    'ESTRUTURA DE CHAT: não envie só uma pergunta isolada. Faça 2 movimentos em uma mensagem curta: (1) abertura/conector humano, (2) reconhecimento do contexto com produto ou dúvida + próximo passo claro. Uma pergunta por vez.',
+  );
+  if (shortProductName) {
+    behaviour.push(
+      `PERSONALIZAÇÃO: o cliente está vendo ${shortProductName}. Use esse nome curto uma vez quando soar natural, especialmente em vez de "esse produto". Exemplo: "sobre ${shortProductName}". Não use o título completo do anúncio.`,
+    );
+  }
   const lastBuyer = [...scraped].reverse().find((m) => m.role === 'buyer');
   if (lastBuyer?.text) {
     behaviour.push(
@@ -742,6 +807,9 @@ export function buildPromptMessages({
   const factual: string[] = [];
   if (product?.title) {
     factual.push(`Produto: ${product.title}`);
+  }
+  if (shortProductName) {
+    factual.push(`Nome curto para falar do produto: ${shortProductName}`);
   }
   if (order?.text) {
     factual.push(`Sidebar: ${order.text.slice(0, MAX_SIDEBAR)}`);

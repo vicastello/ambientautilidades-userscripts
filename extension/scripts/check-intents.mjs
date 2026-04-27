@@ -30,6 +30,7 @@ const {
   classifyIntent,
   getStancesForIntent,
   parseBatchResponse,
+  productShortMention,
 } = module.exports;
 if (typeof classifyIntent !== 'function') {
   throw new Error('classifyIntent was not exported');
@@ -37,7 +38,8 @@ if (typeof classifyIntent !== 'function') {
 if (
   typeof buildBatchPromptMessages !== 'function' ||
   typeof getStancesForIntent !== 'function' ||
-  typeof parseBatchResponse !== 'function'
+  typeof parseBatchResponse !== 'function' ||
+  typeof productShortMention !== 'function'
 ) {
   throw new Error('Prompt helpers were not exported');
 }
@@ -152,12 +154,27 @@ for (const required of [
   'As 3 respostas precisam ser realmente diferentes',
   '1ª resposta humana',
   'Olá,',
+  'Nome curto para falar do produto: os vasos redondos',
+  'sobre os vasos redondos',
   'sem repetir a pergunta genérica',
 ]) {
   if (!productOnlyPrompt.includes(required)) {
     failed += 1;
     console.error(`FAIL product-card-only prompt missing diversity guardrail: ${required}`);
   }
+}
+
+const cuiaMention = productShortMention(
+  {
+    img: '',
+    title: 'Kit Vasos Cuia N28 4,4L Suspensos com Gancho para Pendurar Plantas Pendente Teto Varanda Samambaia',
+    desc: '',
+  },
+  null,
+);
+if (cuiaMention !== 'os vasos cuia') {
+  failed += 1;
+  console.error(`FAIL product short mention for vasos cuia: ${cuiaMention}`);
 }
 
 const productOnlyAfterAutoGreetingPrompt = buildBatchPromptMessages({

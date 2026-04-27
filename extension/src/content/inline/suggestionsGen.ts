@@ -19,6 +19,7 @@ import {
   classifyIntent,
   getStancesForIntent,
   parseBatchResponse,
+  productShortMention,
   suggestionKey,
   type AttendantGender,
 } from './buildPrompt';
@@ -90,6 +91,25 @@ function writeCache(key: string, data: Suggestion[]): void {
     const firstKey = suggestCache.keys().next().value;
     if (firstKey) suggestCache.delete(firstKey);
   }
+}
+
+function personalizeGenericProductReference(text: string, mention: string): string {
+  if (!mention) return text;
+  const deMention =
+    mention.startsWith('os ')
+      ? `dos ${mention.slice(3)}`
+      : mention.startsWith('as ')
+        ? `das ${mention.slice(3)}`
+        : mention.startsWith('o ')
+          ? `do ${mention.slice(2)}`
+          : mention.startsWith('a ')
+            ? `da ${mention.slice(2)}`
+            : `de ${mention}`;
+  return text
+    .replace(/\bsobre esse produto\b/gi, `sobre ${mention}`)
+    .replace(/\bsobre o produto\b/gi, `sobre ${mention}`)
+    .replace(/\bdesse produto\b/gi, deMention)
+    .replace(/\bdeste produto\b/gi, deMention);
 }
 
 export async function generateSuggestions(opts: GenerateOptions = {}): Promise<void> {
@@ -165,6 +185,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
   // Classify intent + pick stance triplet for this conversation type.
   const intent = classifyIntent(s.scraped, !!s.product);
   const stances = getStancesForIntent(intent);
+  const shortProductName = productShortMention(s.product, s.order);
 
   // ---- Cache hit: instant render, zero network ----
   const ck = cacheKey(
@@ -264,6 +285,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
     const parsed = parseBatchResponse(res.content);
     const final: Suggestion[] = stances.map((stMeta) => {
       const text = parsed.get(stMeta.value);
+      const rawText = text ?? (stMeta === stances[0] && parsed.size === 0 ? res.content : '');
       return {
         stance: stMeta.value,
         label: stMeta.label,
@@ -271,7 +293,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
         emoji: stMeta.emoji,
         // Fallback: if parsing failed for this stance, show raw content
         // (only first stance gets it) — better than empty bubble.
-        text: text ?? (stMeta === stances[0] && parsed.size === 0 ? res.content : ''),
+        text: personalizeGenericProductReference(rawText, shortProductName),
         creditsRemaining: res.creditsRemaining,
         context: { ...suggestionContext, selectedStance: stMeta.value },
         triggerShopeeContact: SHOPEE_TRIGGER_STANCES.has(stMeta.value),

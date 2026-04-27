@@ -138,6 +138,7 @@ function buildSystemPrompt(opts: {
     `fidelidade ${opts.fidelity.toFixed(2)} (0=mais criativo, 1=mais fiel ao histórico).`,
     'NÃO invente políticas da loja. NÃO prometa prazos.',
     'Responda em português do Brasil, com naturalidade de chat. Seja claro e objetivo, mas nunca seco ou robótico.',
+    'Quando houver produto, pedido ou dúvida visível, personalize a resposta citando esse contexto em linguagem curta e natural.',
   ].join(' ');
 }
 
