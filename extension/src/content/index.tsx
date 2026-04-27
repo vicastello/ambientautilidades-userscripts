@@ -61,6 +61,14 @@ const SHOPEE_AI_EMPTY_TITLE_RE = /AI helps with faster and better response/i;
 const SHOPEE_AI_EMPTY_SUBTITLE_RE =
   /Chat AI Assistant provides 24\/7 pre-sales and post-sales customer support/i;
 const SHOPEE_AI_EMPTY_BUTTON_RE = /Enable Chat AI Assistant/i;
+const VOLT_LOGO_MARK_PATH =
+  'M575,53.62l-74.39,128.85-105.35,182.46-74.39,128.84c-13.76,23.83-48.16,23.83-61.91,0l-64.07-110.97c-6.29-10.89-6.39-24.26-.29-35.23l60.49-104.79c15.48-26.81-3.87-60.32-34.83-60.32h-120.4c-12.77,0-24.57-6.81-30.96-17.87L4.84,53.62C-8.92,29.79,8.28,0,35.8,0h128.14c11.02,0,21.31,5.07,28.03,13.57l87.2,151.03c.88,1.52,1.86,2.97,2.94,4.32,6.72,8.49,17.01,13.55,28.02,13.55h75.47c27.52,0,44.72-29.79,30.96-53.62l-43.43-75.23c-12.25-21.22.04-47.16,22.31-52.59,2.74-.67,5.63-1.03,8.65-1.03h139.98c27.52,0,44.72,29.79,30.96,53.62Z';
+const VOLT_LOGO_WORDMARK_PATHS = [
+  'M990.29,430.21h-46.8c-14.56,0-27.96-7.91-35.01-20.64l-183.75-332.32h87.72l155.72,286h2.08l152.6-286h86.69l-184.26,332.36c-7.05,12.72-20.44,20.6-34.98,20.6Z',
+  'M1435.58,434.36c-194.65,0-223.72-21.8-223.72-175.44v-10.38c0-154.16,29.07-175.44,223.72-175.44h15.57c194.65,0,223.72,21.28,223.72,175.44v10.38c0,154.16-29.07,175.44-223.72,175.44h-15.57ZM1448.56,373.63c137.03,0,148.45-9.86,148.45-117.31v-5.71c0-108.48-11.42-117.83-148.45-117.83h-10.38c-136.51,0-148.45,9.34-148.45,117.83v5.71c0,107.44,11.94,117.31,148.45,117.31h10.38Z',
+  'M2053.16,430.21h-332.72V77.24h77.34v291.71h255.38v61.25Z',
+  'M2218.27,430.21h-77.34V137.97h-162.47v-60.73h402.27v60.73h-162.47v292.23Z',
+];
 
 function purgeLegacyHosts(): void {
   for (const id of LEGACY_IDS) {
@@ -269,71 +277,191 @@ function ensureVoltEmptyStateStyle(): void {
       flex-direction: column !important;
       align-items: center !important;
       justify-content: center !important;
-      gap: 12px !important;
-      min-height: 360px !important;
-      padding: 44px 24px !important;
+      min-height: 420px !important;
+      padding: 34px 28px !important;
       box-sizing: border-box !important;
       color: #20242c !important;
       text-align: center !important;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif !important;
     }
-    .volt-shopee-ai-empty-state__mark {
-      width: 92px !important;
-      height: 92px !important;
-      border-radius: 24px !important;
-      display: grid !important;
-      place-items: center !important;
-      background: linear-gradient(145deg, rgba(251, 112, 11, 0.14), rgba(251, 112, 11, 0.04)) !important;
-      border: 1px solid rgba(251, 112, 11, 0.22) !important;
-      box-shadow: 0 16px 42px rgba(251, 112, 11, 0.12) !important;
-    }
-    .volt-shopee-ai-empty-state__logo {
+    .volt-shopee-ai-empty-state__panel {
+      width: min(100%, 540px) !important;
       display: flex !important;
+      flex-direction: column !important;
       align-items: center !important;
-      gap: 10px !important;
-      font-size: 28px !important;
-      line-height: 1 !important;
-      font-weight: 800 !important;
-      letter-spacing: 0.02em !important;
+      gap: 14px !important;
+    }
+    .volt-shopee-ai-empty-state__brand {
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
       color: #20242c !important;
     }
-    .volt-shopee-ai-empty-state__logo svg {
-      flex: none !important;
-      width: 38px !important;
-      height: 38px !important;
-      color: #fb700b !important;
+    .volt-shopee-ai-empty-state__brand svg {
+      width: 138px !important;
+      height: auto !important;
+      display: block !important;
     }
     .volt-shopee-ai-empty-state__title {
       margin: 2px 0 0 !important;
-      font-size: 20px !important;
-      line-height: 1.35 !important;
-      font-weight: 700 !important;
+      max-width: 520px !important;
+      font-size: 24px !important;
+      line-height: 1.22 !important;
+      font-weight: 800 !important;
       color: #20242c !important;
+      letter-spacing: 0 !important;
     }
     .volt-shopee-ai-empty-state__copy {
-      max-width: 460px !important;
+      max-width: 510px !important;
       margin: 0 !important;
-      font-size: 14px !important;
+      font-size: 15px !important;
       line-height: 1.55 !important;
       font-weight: 400 !important;
       color: #626977 !important;
     }
-    .volt-shopee-ai-empty-state__pill {
+    .volt-shopee-ai-empty-state__banner {
+      width: 100% !important;
+      box-sizing: border-box !important;
       margin-top: 4px !important;
+      padding: 16px 18px !important;
+      border-radius: 18px !important;
+      border: 1px solid rgba(251, 112, 11, 0.26) !important;
+      background:
+        linear-gradient(135deg, rgba(251, 112, 11, 0.12), rgba(255, 255, 255, 0.92) 48%, rgba(32, 36, 44, 0.04)) !important;
+      box-shadow: 0 16px 44px rgba(251, 112, 11, 0.11) !important;
+      text-align: left !important;
+    }
+    .volt-shopee-ai-empty-state__banner-kicker {
+      margin: 0 0 5px !important;
+      color: #fb700b !important;
+      font-size: 12px !important;
+      line-height: 1.2 !important;
+      font-weight: 800 !important;
+      letter-spacing: 0.08em !important;
+      text-transform: uppercase !important;
+    }
+    .volt-shopee-ai-empty-state__banner-title {
+      margin: 0 !important;
+      color: #20242c !important;
+      font-size: 17px !important;
+      line-height: 1.32 !important;
+      font-weight: 800 !important;
+    }
+    .volt-shopee-ai-empty-state__features {
+      display: flex !important;
+      flex-wrap: wrap !important;
+      justify-content: center !important;
+      gap: 8px !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      list-style: none !important;
+    }
+    .volt-shopee-ai-empty-state__features li {
       display: inline-flex !important;
       align-items: center !important;
-      gap: 8px !important;
-      height: 34px !important;
-      padding: 0 14px !important;
+      height: 30px !important;
+      padding: 0 11px !important;
       border-radius: 999px !important;
-      border: 1px solid rgba(251, 112, 11, 0.42) !important;
-      background: #fff7f0 !important;
-      color: #fb700b !important;
-      font-size: 13px !important;
+      border: 1px solid #e5e7eb !important;
+      background: #fff !important;
+      color: #4b5563 !important;
+      font-size: 12px !important;
       font-weight: 700 !important;
+      white-space: nowrap !important;
+    }
+    .volt-shopee-ai-empty-state__actions {
+      display: flex !important;
+      justify-content: center !important;
+      gap: 10px !important;
+      margin-top: 2px !important;
+      flex-wrap: wrap !important;
+    }
+    .volt-shopee-ai-empty-state__button {
+      height: 38px !important;
+      border-radius: 999px !important;
+      padding: 0 18px !important;
+      border: 1px solid transparent !important;
+      font-size: 13px !important;
+      font-weight: 800 !important;
+      font-family: inherit !important;
+      cursor: pointer !important;
+      transition: transform .12s ease, box-shadow .12s ease, background .12s ease !important;
+    }
+    .volt-shopee-ai-empty-state__button:hover {
+      transform: translateY(-1px) !important;
+    }
+    .volt-shopee-ai-empty-state__button:focus-visible {
+      outline: 3px solid rgba(251, 112, 11, 0.24) !important;
+      outline-offset: 2px !important;
+    }
+    .volt-shopee-ai-empty-state__button--primary {
+      background: #fb700b !important;
+      color: #fff !important;
+      box-shadow: 0 10px 22px rgba(251, 112, 11, 0.24) !important;
+    }
+    .volt-shopee-ai-empty-state__button--secondary {
+      background: #fff !important;
+      color: #20242c !important;
+      border-color: #dfe3ea !important;
+    }
+    .volt-shopee-ai-empty-state__footnote {
+      margin: 0 !important;
+      color: #7b8190 !important;
+      font-size: 12px !important;
+      line-height: 1.4 !important;
+    }
+    @media (max-width: 720px) {
+      .volt-shopee-ai-empty-state {
+        padding: 24px 18px !important;
+      }
+      .volt-shopee-ai-empty-state__title {
+        font-size: 21px !important;
+      }
+      .volt-shopee-ai-empty-state__banner {
+        text-align: center !important;
+      }
+      .volt-shopee-ai-empty-state__button {
+        width: 100% !important;
+      }
     }
   `;
   document.head.appendChild(style);
+}
+
+function voltWordmarkSvg(): string {
+  const letters = VOLT_LOGO_WORDMARK_PATHS
+    .map((path) => `<path d="${path}" fill="currentColor"></path>`)
+    .join('');
+  return `
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2380.74 511.65" role="img" aria-label="Volt">
+      <path d="${VOLT_LOGO_MARK_PATH}" fill="#fb700b"></path>
+      ${letters}
+    </svg>
+  `;
+}
+
+function openVoltSettings(): void {
+  try {
+    if (chrome?.runtime?.openOptionsPage) {
+      void chrome.runtime.openOptionsPage();
+      return;
+    }
+  } catch {
+    /* fall through */
+  }
+  void sendMessage({ type: 'ui:openPopup', payload: { view: 'dashboard' } }).catch(() => {
+    /* swallow */
+  });
+}
+
+function openVoltUpgrade(): void {
+  void sendMessage({ type: 'ui:openPopup', payload: { view: 'plans' } }).catch(() => {
+    try {
+      window.open('https://app.voltbr.com/billing', '_blank', 'noopener,noreferrer');
+    } catch {
+      /* swallow */
+    }
+  });
 }
 
 function findShopeeAiEmptyStateRoot(): HTMLElement | null {
@@ -369,22 +497,53 @@ function replaceShopeeAiEmptyState(): void {
   root.dataset.voltEmptyState = VOLT_VERSION;
   root.classList.add('volt-shopee-ai-empty-state');
   root.innerHTML = `
-    <div class="volt-shopee-ai-empty-state__mark" aria-hidden="true">
-      <div class="volt-shopee-ai-empty-state__logo">
-        <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" focusable="false">
-          <path fill="currentColor" d="M5 9h12.9l6.4 15.4L31.1 9H43L29.4 39H18.9L5 9Z"/>
-          <path fill="#20242c" d="M14.4 9h7.9l2.1 5.1-3.9 8.7L14.4 9Z" opacity=".22"/>
-        </svg>
-        <span>VOLT</span>
+    <div class="volt-shopee-ai-empty-state__panel">
+      <div class="volt-shopee-ai-empty-state__brand">
+        ${voltWordmarkSvg()}
       </div>
+      <h2 class="volt-shopee-ai-empty-state__title">Transforme o chat da Shopee em respostas que vendem</h2>
+      <p class="volt-shopee-ai-empty-state__copy">
+        A Volt lê a conversa, produto e pedido para sugerir respostas mais humanas,
+        rápidas e prontas para enviar sem ativar o assistente genérico da Shopee.
+      </p>
+      <div class="volt-shopee-ai-empty-state__banner" role="note" aria-label="Assinar Volt">
+        <p class="volt-shopee-ai-empty-state__banner-kicker">Plano Volt</p>
+        <p class="volt-shopee-ai-empty-state__banner-title">
+          Assine para manter seu atendimento com IA treinada para vender, resolver reclamações
+          e responder com contexto em poucos segundos.
+        </p>
+      </div>
+      <ul class="volt-shopee-ai-empty-state__features" aria-label="Recursos da Volt">
+        <li>3 sugestões por conversa</li>
+        <li>Contexto do pedido</li>
+        <li>Tom da sua loja</li>
+        <li>Inserir ou enviar em 1 clique</li>
+      </ul>
+      <div class="volt-shopee-ai-empty-state__actions">
+        <button type="button" class="volt-shopee-ai-empty-state__button volt-shopee-ai-empty-state__button--primary" data-volt-empty-action="upgrade">
+          Fazer upgrade
+        </button>
+        <button type="button" class="volt-shopee-ai-empty-state__button volt-shopee-ai-empty-state__button--secondary" data-volt-empty-action="settings">
+          Configurações
+        </button>
+      </div>
+      <p class="volt-shopee-ai-empty-state__footnote">Volt ativo nesta página · v${VOLT_VERSION}</p>
     </div>
-    <h2 class="volt-shopee-ai-empty-state__title">Volt ajuda a responder melhor e mais rápido</h2>
-    <p class="volt-shopee-ai-empty-state__copy">
-      Selecione uma conversa e a Volt gera 3 sugestões com contexto do produto,
-      pedido e histórico do cliente para você revisar, inserir ou enviar.
-    </p>
-    <div class="volt-shopee-ai-empty-state__pill" role="status">Volt ativo nesta página</div>
   `;
+  root
+    .querySelector<HTMLElement>('[data-volt-empty-action="upgrade"]')
+    ?.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openVoltUpgrade();
+    });
+  root
+    .querySelector<HTMLElement>('[data-volt-empty-action="settings"]')
+    ?.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openVoltSettings();
+    });
 }
 
 /**
