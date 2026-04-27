@@ -56,8 +56,8 @@ export interface CallOpenAIParams {
   temperature?: number;
   /**
    * GPT-5/o-series spend part of max_completion_tokens on invisible
-   * reasoning. Use minimal/low on latency-sensitive JSON tasks so the model
-   * leaves room for visible output.
+   * reasoning. Use low on latency-sensitive JSON tasks so the model leaves
+   * room for visible output without rejecting newer effort enums.
    */
   reasoningEffort?: ReasoningEffort;
   signal?: AbortSignal;
@@ -66,8 +66,25 @@ export interface CallOpenAIParams {
 const DEFAULT_MODEL = 'gpt-5.4-mini';
 const ENDPOINT = 'https://api.openai.com/v1/chat/completions';
 
+function providerModelId(model: string): string {
+  const normalized = model.toLowerCase();
+  return normalized.startsWith('ft:') ? normalized.slice(3) : normalized;
+}
+
 function supportsReasoningEffort(model: string): boolean {
-  return /^(gpt-5|o\d|o-)/i.test(model);
+  return /^(gpt-5|o\d|o-)/i.test(providerModelId(model));
+}
+
+export function normalizeReasoningEffort(
+  model: string,
+  effort?: ReasoningEffort,
+): ReasoningEffort | undefined {
+  if (!effort || !supportsReasoningEffort(model)) return undefined;
+  const normalized = providerModelId(model);
+  if (effort === 'minimal' && /^gpt-5\.[45](?:-|$)/i.test(normalized)) {
+    return 'low';
+  }
+  return effort;
 }
 
 export async function callOpenAI(params: CallOpenAIParams): Promise<ProviderResponse> {
@@ -94,8 +111,9 @@ export async function callOpenAI(params: CallOpenAIParams): Promise<ProviderResp
   if (typeof params.temperature === 'number') {
     requestBody.temperature = params.temperature;
   }
-  if (params.reasoningEffort && supportsReasoningEffort(model)) {
-    requestBody.reasoning_effort = params.reasoningEffort;
+  const reasoningEffort = normalizeReasoningEffort(model, params.reasoningEffort);
+  if (reasoningEffort) {
+    requestBody.reasoning_effort = reasoningEffort;
   }
 
   const res = await fetch(ENDPOINT, {

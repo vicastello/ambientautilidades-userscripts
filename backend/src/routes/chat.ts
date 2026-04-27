@@ -598,7 +598,7 @@ router.post(
           messages: assembled,
           maxOutputTokens: SUGGEST_MAX_OUTPUT_TOKENS,
           jsonMode: true,
-          reasoningEffort: 'minimal',
+          reasoningEffort: 'low',
           signal,
         });
         if (!providerRes.content.trim()) {
@@ -616,7 +616,7 @@ router.post(
             messages: assembled,
             maxOutputTokens: SUGGEST_RETRY_MAX_OUTPUT_TOKENS,
             jsonMode: true,
-            reasoningEffort: 'minimal',
+            reasoningEffort: 'low',
             signal,
           });
         }

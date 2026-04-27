@@ -5,6 +5,7 @@ import {
   isModelAllowedForPlan,
   tierForModel,
 } from '../lib/plans.js';
+import { normalizeReasoningEffort } from '../lib/providers/openai.js';
 
 const errors: string[] = [];
 
@@ -25,6 +26,14 @@ for (const plan of PLANS) {
 
 if (!isModelAllowedForPlan('free', 'gpt-5.4-mini')) {
   errors.push('free: gpt-5.4-mini must be available because it is the Volt default model');
+}
+
+if (normalizeReasoningEffort('gpt-5.4-mini', 'minimal') !== 'low') {
+  errors.push('gpt-5.4-mini: minimal reasoning effort must normalize to low');
+}
+
+if (normalizeReasoningEffort('gpt-5.4-mini', 'low') !== 'low') {
+  errors.push('gpt-5.4-mini: low reasoning effort must be preserved');
 }
 
 if (errors.length > 0) {
