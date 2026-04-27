@@ -102,6 +102,17 @@ const cases = [
     intent: 'greeting',
   },
   {
+    name: 'payment update with product context is not product inquiry',
+    messages: [
+      buyer('ProdutoPeças de Reposição para Fruteira Rainha 3 e 4 Andares Cestas Hastes e Rodinhas Plástico ResistenteR$12,90 - R$48,90'),
+      seller('Boa tarde! Acabamos de incluir novas unidades das peças de reposição.'),
+      buyer('Oi bom dia'),
+      buyer('Já fiz ontem o pagamento'),
+    ],
+    hasProduct: true,
+    intent: 'payment_confirmation',
+  },
+  {
     name: 'agency pickup and refund context redirects to Shopee',
     messages: [
       buyer('Meu pedido está pedindo para retirar na agência e não tenho como ir'),
@@ -208,6 +219,57 @@ const cuiaMention = productShortMention(
 if (cuiaMention !== 'os vasos cuia') {
   failed += 1;
   console.error(`FAIL product short mention for vasos cuia: ${cuiaMention}`);
+}
+
+const replacementPartsMention = productShortMention(
+  {
+    img: '',
+    title: 'Peças de Reposição para Fruteira Rainha 3 e 4 Andares Cestas Hastes e Rodinhas Plástico Resistente',
+    desc: '',
+  },
+  null,
+);
+if (replacementPartsMention !== 'as peças de reposição') {
+  failed += 1;
+  console.error(`FAIL product short mention for replacement parts: ${replacementPartsMention}`);
+}
+
+const paymentPrompt = buildBatchPromptMessages({
+  scraped: [
+    buyer('ProdutoPeças de Reposição para Fruteira Rainha 3 e 4 Andares Cestas Hastes e Rodinhas Plástico ResistenteR$12,90 - R$48,90'),
+    seller('Boa tarde! Acabamos de incluir novas unidades das peças de reposição.'),
+    buyer('Oi bom dia'),
+    buyer('Já fiz ontem o pagamento'),
+  ],
+  product: {
+    img: '',
+    title: 'Peças de Reposição para Fruteira Rainha 3 e 4 Andares Cestas Hastes e Rodinhas Plástico Resistente',
+    desc: '',
+  },
+  order: null,
+  intent: 'payment_confirmation',
+  stances: getStancesForIntent('payment_confirmation'),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+
+for (const required of [
+  'comprador informou que já fez pagamento',
+  'A resposta deve acompanhar pagamento/pedido',
+  'Shopee processa/valida o pagamento',
+  'NÃO diga que o produto está disponível',
+  'Nome curto para falar do produto: as peças de reposição',
+]) {
+  if (!paymentPrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL payment prompt missing guardrail: ${required}`);
+  }
+}
+if (paymentPrompt.includes('confirme que o produto compartilhado está disponível')) {
+  failed += 1;
+  console.error('FAIL payment prompt leaked product_inquiry stance');
 }
 
 const activeVaseProduct = {

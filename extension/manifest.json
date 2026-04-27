@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Volt — Assistente Shopee",
   "short_name": "Volt",
-  "version": "0.1.62",
+  "version": "0.1.63",
   "description": "Assistente de atendimento para vendedores Shopee. Gera respostas inteligentes usando IA, com memória por cliente.",
   "action": {
     "default_popup": "src/popup/index.html",

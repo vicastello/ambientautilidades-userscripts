@@ -203,6 +203,13 @@ function fallbackTextsForIntent(
       'Pode deixar, vou acompanhar o retorno pendente e te passo o próximo passo assim que confirmar.',
     ];
   }
+  if (intent === 'payment_confirmation') {
+    return [
+      'Bom dia! Obrigada por avisar. Vou conferir aqui se o pagamento já constou/aprovou no sistema da Shopee e te retorno com o próximo passo.',
+      'Entendi, obrigada pelo aviso. A Shopee faz a validação do pagamento; assim que aparecer aprovado aqui, o pedido segue para separação.',
+      'Pode deixar, vou acompanhar por aqui. Se a Shopee ainda estiver atualizando o pagamento, assim que constar no sistema eu te aviso.',
+    ];
+  }
   return [
     `Oi! Entendi. Vou verificar isso para te orientar corretamente sobre ${item}.`,
     `Claro, me manda só o detalhe que falta para eu te ajudar com mais precisão.`,

@@ -46,6 +46,7 @@ export type Intent =
   | 'product_card_only'
   | 'product_usage'
   | 'repeat_customer'
+  | 'payment_confirmation'
   | 'yes_no_question'
   | 'specs_question'
   | 'image_only'
@@ -214,6 +215,12 @@ export function productShortMention(
       ? 'o vaso redondo'
       : 'os vasos redondos';
   }
+  if (/\bpe[cç]as?\s+de\s+reposi[cç][aã]o\b/.test(normalized)) {
+    return 'as peças de reposição';
+  }
+  if (/\brodinhas?\b|\bhastes?\b/.test(normalized)) {
+    return 'as peças de reposição';
+  }
   if (/\bfloreiras?\b/.test(normalized)) {
     return /anti[-\s]?dengue/.test(normalized)
       ? 'as floreiras anti-dengue'
@@ -310,6 +317,8 @@ export function classifyIntent(
     /(usando|usar|uso\b|como (plantar|montar|encaixar|usar)|montagem|encaixe|encaixar|furo|pratinho|pe[cç]a(?:\s+avulsa)?|peca(?:\s+avulsa)?|p[eé]zinho|pezinho|rodinha|tampa|trava|parte|avuls|vende(?:ria|m)? s[oó]|vende(?:r)? separado|comprar separado|separado|so o|so a|compativel|compat[ií]vel|serve|cabe)/i;
   const repeatCustomerSignal =
     /(segunda|terceir[ao]|quarta|quinta).{0,24}(compro|compra|comprando|vcs|voces|voc[eê]s|loja)|compro.{0,24}(sempre|de novo|novamente|vcs|voces|voc[eê]s)/i;
+  const paymentSignal =
+    /(\bpaguei\b|\bpago\b|\bpagou\b|\bpagamento\b|\bfiz.{0,24}pagamento\b|\bpagamento.{0,24}(ontem|hoje|aprovad|feito|realizad)|\bpix\b|\bboleto\b|\bcart[aã]o\b|\bcomprovante\b)/i;
 
   // Image-only marker we inject ourselves
   if (/^\[\d* ?imagens? enviadas?\]$/i.test(text)) return 'image_only';
@@ -334,6 +343,10 @@ export function classifyIntent(
     if (redirectSignal.test(recentLower)) return 'shopee_redirect';
     if (complaintSignal.test(recentLower)) return 'complaint';
     return 'confused';
+  }
+
+  if (paymentSignal.test(lower) && !redirectSignal.test(lower)) {
+    return 'payment_confirmation';
   }
 
   // Questions about how to use a product, missing/avulsa parts, fit, or
@@ -538,6 +551,33 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       emoji: '✓',
       instruction:
         'STANCE: ofereça ajuda prática conectada ao que ela mandou agora: acompanhar retorno pendente, tirar dúvida do produto ou resolver problema. Sem inventar cupom, desconto ou item específico.',
+    },
+  ],
+
+  payment_confirmation: [
+    {
+      value: 'check_payment',
+      label: 'Conferir',
+      subtitle: 'Verifica pagamento',
+      emoji: '✓',
+      instruction:
+        'STANCE: o comprador informou que já fez o pagamento. Agradeça pelo aviso e diga que vai conferir se o pagamento já consta/aprovou no sistema da Shopee. NÃO responda sobre disponibilidade do produto, catálogo ou estoque. NÃO peça código do pedido.',
+    },
+    {
+      value: 'explain_processing',
+      label: 'Orientar',
+      subtitle: 'Explica aprovação',
+      emoji: '📋',
+      instruction:
+        'STANCE: explique de forma simples que a Shopee processa/valida o pagamento e que, assim que constar aprovado, o pedido segue para separação/envio. Seja acolhedor e objetivo. NÃO diga que a compra já entrou se isso não estiver visível no pedido.',
+    },
+    {
+      value: 'reassure_payment',
+      label: 'Tranquilizar',
+      subtitle: 'Acompanha o pedido',
+      emoji: '💛',
+      instruction:
+        'STANCE: tranquilize o comprador, reconheça que ele pagou ontem/hoje quando isso aparecer na mensagem, e diga que vai acompanhar por aqui. Se precisar, peça apenas para aguardar a atualização da Shopee; não peça confirmação do produto nem fale de peças compatíveis.',
     },
   ],
 
@@ -904,6 +944,11 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
     case 'repeat_customer':
       return [
         'SITUAÇÃO: comprador recorrente ou aguardando retorno. Reconheça a continuidade da conversa e a recorrência; não trate como início genérico.',
+      ];
+    case 'payment_confirmation':
+      return [
+        'SITUAÇÃO: comprador informou que já fez pagamento. A resposta deve acompanhar pagamento/pedido, não vender o produto de novo.',
+        'REGRA DE PAGAMENTO: agradeça o aviso, explique que a Shopee processa/valida o pagamento e diga que vai conferir/acompanhar no sistema. NÃO diga que o produto está disponível, NÃO fale de catálogo/estoque e NÃO peça código do pedido.',
       ];
     case 'image_only':
       return [
