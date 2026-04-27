@@ -133,6 +133,48 @@ function normalizeIntentText(value: string): string {
     .toLowerCase();
 }
 
+function titleKeywords(value: string): string[] {
+  const stopwords = new Set([
+    'kit',
+    'produto',
+    'com',
+    'para',
+    'de',
+    'do',
+    'da',
+    'dos',
+    'das',
+    'e',
+    'o',
+    'a',
+    'os',
+    'as',
+    'anti',
+    'diversas',
+    'diversos',
+    'pequeno',
+    'pequena',
+    'grande',
+    'principal',
+  ]);
+  return normalizeIntentText(value)
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(/\s+/)
+    .filter((word) => word.length >= 4 && !stopwords.has(word) && !/^\d+$/.test(word));
+}
+
+function titlesLookRelated(a?: string | null, b?: string | null): boolean {
+  const aText = (a ?? '').trim();
+  const bText = (b ?? '').trim();
+  if (!aText || !bText) return true;
+  const normalizedA = normalizeIntentText(aText).replace(/\s+/g, ' ').trim();
+  const normalizedB = normalizeIntentText(bText).replace(/\s+/g, ' ').trim();
+  if (normalizedA.includes(normalizedB) || normalizedB.includes(normalizedA)) return true;
+  const bWords = new Set(titleKeywords(bText));
+  const overlap = titleKeywords(aText).filter((word) => bWords.has(word));
+  return overlap.length >= 2;
+}
+
 function isProductCardOnlyText(text: string): boolean {
   const compact = (text || '').replace(/\s+/g, ' ').trim();
   if (/^\[produto enviado sem mensagem\]$/i.test(compact)) return true;
@@ -156,7 +198,7 @@ export function productShortMention(
   product: ScrapedProduct | null,
   order: ScrapedOrder | null,
 ): string {
-  const title = (order?.item?.title || product?.title || '')
+  const title = (product?.title || order?.item?.title || '')
     .replace(/\s+/g, ' ')
     .trim();
   if (!title) return '';
@@ -826,6 +868,7 @@ export function buildPromptMessages({
   const greeting = getGreeting(date);
   const isFirst = isFirstHumanSellerReply(scraped);
   const shortProductName = productShortMention(product, order);
+  const orderMatchesActiveProduct = titlesLookRelated(product?.title, order?.item?.title);
 
   // ---- Behavioral context (as a leading user message) --------------------
   const behaviour: string[] = [];
@@ -942,24 +985,31 @@ export function buildPromptMessages({
   // ---- Static context (produto, sidebar) --------------------------------
   const factual: string[] = [];
   if (product?.title) {
-    factual.push(`Produto: ${product.title}`);
+    factual.push(`Produto ativo da conversa: ${product.title}`);
+    if (order?.item?.title && !orderMatchesActiveProduct) {
+      behaviour.push(
+        'ATENÇÃO: a sidebar/pedido parece mencionar outro produto. Ignore esse nome divergente; responda sobre o produto ativo da conversa.',
+      );
+    }
+  } else if (order?.item?.title) {
+    factual.push(`Produto do pedido: ${order.item.title}`);
   }
   if (shortProductName) {
     factual.push(`Nome curto para falar do produto: ${shortProductName}`);
   }
-  if (order?.text) {
+  if (order?.text && (!product?.title || orderMatchesActiveProduct)) {
     const sidebarText = sidebarPromptText(order.text);
     if (sidebarText) factual.push(`Sidebar: ${sidebarText}`);
   }
-  if (order?.facts?.length) {
+  if (order?.facts?.length && (!product?.title || orderMatchesActiveProduct)) {
     factual.push(`Fatos confirmados do pedido: ${order.facts.join(' ')}`);
   }
-  if (order?.item?.variant) {
+  if (order?.item?.variant && (!product?.title || orderMatchesActiveProduct)) {
     behaviour.push(
       `DADO CONFIRMADO DO PEDIDO: a variação/cor comprada é "${order.item.variant}". NÃO peça para o comprador confirmar essa cor/variação novamente.`,
     );
   }
-  if (order?.item?.quantity) {
+  if (order?.item?.quantity && (!product?.title || orderMatchesActiveProduct)) {
     behaviour.push(
       `DADO CONFIRMADO DO PEDIDO: quantidade comprada ${order.item.quantity}. NÃO peça para confirmar quantidade se a dúvida não exigir.`,
     );
@@ -1028,13 +1078,14 @@ export function visibleContextKey(
   product: ScrapedProduct | null,
   order: ScrapedOrder | null,
 ): string {
+  const orderMatchesActiveProduct = titlesLookRelated(product?.title, order?.item?.title);
   return [
-    normalizeKeyPart(order?.item?.title || product?.title),
-    normalizeKeyPart(order?.item?.variant, 80),
-    normalizeKeyPart(order?.item?.sku, 80),
-    normalizeKeyPart(order?.item?.quantity, 20),
-    normalizeKeyPart(order?.item?.price, 60),
-    normalizeKeyPart(order?.status, 80),
+    normalizeKeyPart(product?.title || order?.item?.title),
+    normalizeKeyPart(!product?.title || orderMatchesActiveProduct ? order?.item?.variant : '', 80),
+    normalizeKeyPart(!product?.title || orderMatchesActiveProduct ? order?.item?.sku : '', 80),
+    normalizeKeyPart(!product?.title || orderMatchesActiveProduct ? order?.item?.quantity : '', 20),
+    normalizeKeyPart(!product?.title || orderMatchesActiveProduct ? order?.item?.price : '', 60),
+    normalizeKeyPart(!product?.title || orderMatchesActiveProduct ? order?.status : '', 80),
     normalizeKeyPart(product?.desc, 220),
   ].join('|');
 }

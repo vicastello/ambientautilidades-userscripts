@@ -32,6 +32,7 @@ const {
   getStancesForIntent,
   parseBatchResponse,
   productShortMention,
+  visibleContextKey,
 } = module.exports;
 if (typeof classifyIntent !== 'function') {
   throw new Error('classifyIntent was not exported');
@@ -41,7 +42,8 @@ if (
   typeof getSellerDraftStances !== 'function' ||
   typeof getStancesForIntent !== 'function' ||
   typeof parseBatchResponse !== 'function' ||
-  typeof productShortMention !== 'function'
+  typeof productShortMention !== 'function' ||
+  typeof visibleContextKey !== 'function'
 ) {
   throw new Error('Prompt helpers were not exported');
 }
@@ -194,6 +196,56 @@ const cuiaMention = productShortMention(
 if (cuiaMention !== 'os vasos cuia') {
   failed += 1;
   console.error(`FAIL product short mention for vasos cuia: ${cuiaMention}`);
+}
+
+const activeVaseProduct = {
+  img: '',
+  title: 'Kit 2 Vasos Redondos Pequeno 1,5L com Prato Anti-Dengue Plástico Resistente para Jardim e Varanda',
+  desc: '',
+};
+const staleCuttingBoardOrder = {
+  text: 'PRODUTO Tábua de Corte Retangular Bambu Cozinha R$29,90 PEDIDO',
+  item: {
+    title: 'Tábua de Corte Retangular Bambu Cozinha',
+    variant: 'Bambu',
+    sku: 'TABUA-1',
+    price: 'R$29,90',
+  },
+  facts: ['Produto comprado: Tábua de Corte Retangular Bambu Cozinha.'],
+};
+const activeProductMention = productShortMention(activeVaseProduct, staleCuttingBoardOrder);
+if (activeProductMention !== 'os vasos redondos') {
+  failed += 1;
+  console.error(`FAIL active chat product should beat stale sidebar product: ${activeProductMention}`);
+}
+const staleSidebarContextKey = visibleContextKey(activeVaseProduct, staleCuttingBoardOrder);
+if (/t[aá]bua|TABUA|Bambu/i.test(staleSidebarContextKey)) {
+  failed += 1;
+  console.error(`FAIL visible context key leaked stale sidebar product: ${staleSidebarContextKey}`);
+}
+
+const staleSidebarPrompt = buildBatchPromptMessages({
+  scraped: [buyer('[produto enviado sem mensagem]')],
+  product: activeVaseProduct,
+  order: staleCuttingBoardOrder,
+  intent: 'product_card_only',
+  stances: getStancesForIntent('product_card_only'),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+if (!staleSidebarPrompt.includes('Produto ativo da conversa')) {
+  failed += 1;
+  console.error('FAIL stale-sidebar prompt should mark active product');
+}
+if (!staleSidebarPrompt.includes('sidebar/pedido parece mencionar outro produto')) {
+  failed += 1;
+  console.error('FAIL stale-sidebar prompt should warn about divergent sidebar product');
+}
+if (/t[aá]bua de corte|TABUA|Bambu/i.test(staleSidebarPrompt)) {
+  failed += 1;
+  console.error(`FAIL stale-sidebar prompt leaked old product data: ${staleSidebarPrompt}`);
 }
 
 const productOnlyAfterAutoGreetingPrompt = buildBatchPromptMessages({

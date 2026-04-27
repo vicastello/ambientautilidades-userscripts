@@ -461,7 +461,9 @@ export function scrapeOrderSidebar(): ScrapedOrder | null {
  * that has an image + price string.
  */
 export function getProductContext(): ScrapedProduct | null {
-  const all = $$(`${SEL.msgBuyer},${SEL.msgSeller}`);
+  const c = getChatContainer();
+  if (!c) return null;
+  const all = $$(`${SEL.msgBuyer},${SEL.msgSeller}`, c);
   for (let i = all.length - 1; i >= 0; i--) {
     const node = all[i];
     const img = node.querySelector<HTMLImageElement>('img');
