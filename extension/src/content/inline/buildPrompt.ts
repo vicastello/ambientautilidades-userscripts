@@ -51,6 +51,7 @@ export type Intent =
   | 'specs_question'
   | 'image_only'
   | 'complaint'
+  | 'delivery_issue'
   | 'shopee_redirect'
   | 'confused'
   | 'open_question'
@@ -309,8 +310,10 @@ export function classifyIntent(
   const recentLower = normalizeIntentText(recentBuyerText);
   const hasQ = text.includes('?');
   const confusedSignal = text.length <= 6 && /^[?!.\s]+$/.test(text);
-  const redirectSignal =
-    /(reembols|devolu[cç][aã]o|devolver|estorno|transport|frete|correios|atrasad|entrega|encomenda|extravia|sumiu|rastreio|agencia|retir|n[aã]o chegou|nao chegou|n[aã]o recebi|nao recebi|\bn\s+(vou|irei|consigo|tenho)|nao\s+(vou|irei|consigo|tenho)\s+(retirar|buscar|pegar))/i;
+  const returnRedirectSignal =
+    /(reembols|devolu[cç][aã]o|devolver|estorno|solicita(?:r|[cç][aã]o).{0,18}devolu[cç][aã]o|pedido.{0,18}devolu[cç][aã]o)/i;
+  const deliverySignal =
+    /(atrasad|demora(?:ndo)?(?:\s+na\s+entrega)?|entrega.{0,24}(atras|demor|n[aã]o chegou|nao chegou)|pedido.{0,24}(atras|n[aã]o chegou|nao chegou)|rastreio|rastreamento|encomenda.{0,24}(atras|parou|sumiu|extravia)|extravia|sumiu|agencia|retir|transportadora|n[aã]o chegou|nao chegou|n[aã]o recebi|nao recebi|\bn\s+(vou|irei|consigo|tenho)|nao\s+(vou|irei|consigo|tenho)\s+(retirar|buscar|pegar))/i;
   const complaintSignal =
     /(falt(ou|ando)|veio faltando|n[aã]o fecha|nao fecha|n[aã]o gostei|nao gostei|n[aã]o compraria|nao compraria|quebrad|defeit|errad|trocar|troca\b|n[aã]o funciona|nao funciona|estragad|veio diferent|muito diferent|n[aã]o era|nao era|produto ruim|produto veio|pe[cç]a falt|peca falt)/i;
   const usageOrPartSignal =
@@ -340,12 +343,13 @@ export function classifyIntent(
 
   // Confused: just "?" or "????" or short nonsense
   if (confusedSignal) {
-    if (redirectSignal.test(recentLower)) return 'shopee_redirect';
+    if (returnRedirectSignal.test(recentLower)) return 'shopee_redirect';
+    if (deliverySignal.test(recentLower)) return 'delivery_issue';
     if (complaintSignal.test(recentLower)) return 'complaint';
     return 'confused';
   }
 
-  if (paymentSignal.test(lower) && !redirectSignal.test(lower)) {
+  if (paymentSignal.test(lower) && !returnRedirectSignal.test(lower) && !deliverySignal.test(lower)) {
     return 'payment_confirmation';
   }
 
@@ -362,10 +366,10 @@ export function classifyIntent(
     return 'product_usage';
   }
 
-  // Refund / shipping issues → direct to Shopee support. Use recent buyer
-  // context, because the latest message is often short ("não vou retirar")
-  // while the previous one mentions refund/delivery.
-  if (redirectSignal.test(recentLower)) return 'shopee_redirect';
+  // Refund/devolution and delivery/logistics are separate flows. A late
+  // package should not be treated as a return request.
+  if (returnRedirectSignal.test(recentLower)) return 'shopee_redirect';
+  if (deliverySignal.test(recentLower)) return 'delivery_issue';
 
   // Complaint keywords (high priority — overrides product-card detection).
   if (complaintSignal.test(recentLower)) {
@@ -377,7 +381,7 @@ export function classifyIntent(
   // Product inquiry: buyer shared a product card OR text is empty/very short and product context exists
   const productCardSignal = /R\$\s*\d|kit\s|produto|prato anti-?dengue/i.test(text);
   if (productCardSignal && text.length < 200) return 'product_inquiry';
-  if (hasProduct && text.length < 25) return 'product_inquiry';
+  if (hasProduct && text.length < 25 && !hasQ) return 'product_inquiry';
 
   // Greeting: short text, no question
   if (
@@ -689,6 +693,33 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
     },
   ],
 
+  delivery_issue: [
+    {
+      value: 'delivery_track_app',
+      label: 'Rastrear',
+      subtitle: 'Acompanha pelo app',
+      emoji: '📦',
+      instruction:
+        'STANCE: reconheça a demora/atraso na entrega com empatia e peça desculpas pelo incômodo. Oriente o comprador a acompanhar pelo app da Shopee em "Meus Pedidos > selecione esse pedido > Ver detalhes/Rastrear entrega". NÃO fale em devolução, NÃO fale em reembolso/estorno e NÃO use "Solicitar devolução".',
+    },
+    {
+      value: 'delivery_explain_logistics',
+      label: 'Logística',
+      subtitle: 'Explica transporte',
+      emoji: '🚚',
+      instruction:
+        'STANCE: explique de forma humana que entrega, rota e atualização de rastreio ficam com a logística/Shopee, e que a loja não consegue alterar a rota em tempo real. Ainda assim, demonstre acompanhamento e oriente a verificar o rastreio no app. NÃO sugira devolução se o comprador só reclamou de atraso.',
+    },
+    {
+      value: 'delivery_contact_support',
+      label: 'Suporte',
+      subtitle: 'Quando acionar Shopee',
+      emoji: '🆘',
+      instruction:
+        'STANCE: se a entrega está atrasada ou passou do prazo, oriente falar com o suporte da Shopee pelo app/chat para verificarem a logística do pedido. Pode dizer que vai conectar o comprador com a Shopee agora. NÃO mencione devolução, reembolso, estorno ou "Solicitar devolução" neste caso.',
+    },
+  ],
+
   shopee_redirect: [
     {
       value: 'redirect_now',
@@ -927,9 +958,16 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
         'SITUAÇÃO CRÍTICA: o comprador relatou problema/reclamação. Ele precisa sentir que foi ouvido.',
         'REGRA DE RECLAMAÇÃO: reconheça o problema específico em linguagem natural, peça desculpas quando couber e dê um próximo passo seguro. NUNCA responda com "agradecemos seu feedback" ou texto frio de avaliação.',
       ];
+    case 'delivery_issue':
+      return [
+        'SITUAÇÃO: atraso, demora, rastreio, entrega ou logística do pedido. Isso NÃO é devolução.',
+        'REGRA DE ATRASO: peça desculpas pelo incômodo, reconheça que esperar além do previsto é chato e oriente acompanhar pelo app da Shopee em "Meus Pedidos > selecione esse pedido > Ver detalhes/Rastrear entrega".',
+        'REGRA DE SUPORTE: se o prazo passou ou o rastreio não atualiza, oriente falar com o suporte da Shopee pelo app/chat para verificarem a logística. Você pode dizer que vai conectar com a Shopee agora.',
+        'PROIBIDO NESTE CASO: não fale em devolução, não fale em reembolso/estorno e não use "Solicitar devolução" quando o comprador só reclamou de atraso/demora na entrega.',
+      ];
     case 'shopee_redirect':
       return [
-        'SITUAÇÃO: problema de devolução, entrega, transporte ou produto que chegou quebrado/avariado. Seja acolhedor, explique com cuidado o caminho pela Shopee e evite jogar a responsabilidade de forma seca.',
+        'SITUAÇÃO: problema de devolução ou produto que chegou quebrado/avariado com pedido de devolução. Seja acolhedor, explique com cuidado o caminho pela Shopee e evite jogar a responsabilidade de forma seca.',
         'REGRA DE AVARIA/TRANSPORTE: quando o produto chegou quebrado, trate como problema de transporte/logística. Peça desculpas pelo transtorno, valide a chateação do comprador e encaminhe para pedido de devolução pelo app ou suporte da Shopee.',
         'REGRA DO APP: todas as 3 respostas de devolução/avaria devem mencionar explicitamente que o cliente pode solicitar a devolução pelo app da Shopee. Prefira o caminho: "Meus Pedidos > selecione esse pedido > Solicitar devolução".',
         'ABERTURA PROIBIDA: em devolução/avaria, não comece com "Claro", "Perfeito" ou "Sem problema"; isso soa inadequado diante de reclamação/dano. Comece com "Sinto muito", "Poxa, sinto muito" ou "Entendi, sinto muito".',

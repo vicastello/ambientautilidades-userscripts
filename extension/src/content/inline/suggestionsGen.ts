@@ -196,6 +196,14 @@ function fallbackTextsForIntent(
       `Vamos tentar resolver pela loja primeiro. Me envie um vídeo curto mostrando o defeito para eu confirmar o encaixe e te passar a melhor orientação.`,
     ];
   }
+  if (intent === 'delivery_issue') {
+    const sad = useEmojis ? ' 😔' : '';
+    return [
+      `Sinto muito pela demora na entrega${sad} Pelo app da Shopee, acompanhe em Meus Pedidos > selecione esse pedido > Ver detalhes/Rastrear entrega. Se o prazo já passou, o suporte da Shopee consegue verificar a logística.`,
+      `Entendo a chateação com esse atraso. A entrega e o rastreio são atualizados pela logística da Shopee, então o melhor caminho é acompanhar o pedido pelo app em Meus Pedidos > Ver detalhes/Rastrear entrega.`,
+      `Poxa, sinto muito pela espera. Se a entrega passou do prazo ou o rastreio não atualiza, fale com o suporte da Shopee pelo app/chat para verificarem a logística do pedido. Eu também posso te conectar com eles por aqui.`,
+    ];
+  }
   if (intent === 'shopee_redirect') {
     const sad = useEmojis ? ' 😔' : '';
     return [
@@ -402,8 +410,12 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
   };
 
   // Stances that should also trigger Shopee's "Falar com a Shopee" button
-  // after the user clicks "Enviar agora" — refunds + transport issues.
-  const SHOPEE_TRIGGER_STANCES = new Set(['redirect_now', 'redirect_apologetic']);
+  // after the user clicks "Enviar agora" — return flow or explicit delivery support.
+  const SHOPEE_TRIGGER_STANCES = new Set([
+    'redirect_now',
+    'redirect_apologetic',
+    'delivery_contact_support',
+  ]);
 
   // SINGLE batched call: one prompt → JSON with 3 stances → ~3x faster +
   // ~3x cheaper than firing 3 parallel chat:complete requests.

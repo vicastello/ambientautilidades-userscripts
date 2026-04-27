@@ -133,6 +133,18 @@ const cases = [
     intent: 'shopee_redirect',
   },
   {
+    name: 'late delivery is tracking/support, not return flow',
+    messages: [buyer('Demora na entrega'), buyer('Entrega atrasada')],
+    hasProduct: true,
+    intent: 'delivery_issue',
+  },
+  {
+    name: 'freight question is not treated as late delivery',
+    messages: [buyer('Qual o valor do frete?')],
+    hasProduct: true,
+    intent: 'open_question',
+  },
+  {
     name: 'confused follow-up after wrong-item complaint stays complaint',
     messages: [
       buyer('Veio seis vasos, dois grandes e quatro pequenos. Muito diferente do meu pedido'),
@@ -694,6 +706,49 @@ for (const required of [
   if (!shopeeRedirectPrompt.includes(required)) {
     failed += 1;
     console.error(`FAIL Shopee redirect prompt missing safer return guardrail: ${required}`);
+  }
+}
+
+const deliveryIssuePrompt = buildBatchPromptMessages({
+  scraped: [buyer('Demora na entrega'), buyer('Entrega atrasada')],
+  product: {
+    img: '',
+    title: 'Marmita Retangular Plástica com Tampa',
+    desc: '',
+  },
+  order: {
+    text: 'PEDIDO A Enviar Total de pedidos: R$22,87',
+    status: 'A Enviar',
+    item: {
+      title: 'Marmita Retangular Plástica com Tampa',
+      price: 'R$22,87',
+    },
+    facts: ['Status do pedido: A Enviar.'],
+  },
+  intent: 'delivery_issue',
+  stances: getStancesForIntent('delivery_issue'),
+  length: 'curto',
+  useEmojis: true,
+})
+  .map((m) => m.content)
+  .join('\n');
+
+for (const required of [
+  'SITUAÇÃO: atraso, demora, rastreio, entrega ou logística do pedido',
+  'Isso NÃO é devolução',
+  'Ver detalhes/Rastrear entrega',
+  'suporte da Shopee pelo app/chat',
+  'NÃO fale em devolução',
+]) {
+  if (!deliveryIssuePrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL delivery issue prompt missing tracking guardrail: ${required}`);
+  }
+}
+for (const forbidden of ['todas as 3 respostas de devolução', 'pedido de devolução pelo app']) {
+  if (deliveryIssuePrompt.includes(forbidden)) {
+    failed += 1;
+    console.error(`FAIL delivery issue prompt leaked return instruction: ${forbidden}`);
   }
 }
 
