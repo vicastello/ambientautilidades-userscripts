@@ -220,9 +220,6 @@ export function productShortMention(
   if (/\bpe[cç]as?\s+de\s+reposi[cç][aã]o\b/.test(normalized)) {
     return 'as peças de reposição';
   }
-  if (/\brodinhas?\b|\bhastes?\b/.test(normalized)) {
-    return 'as peças de reposição';
-  }
   if (/\bfloreiras?\b/.test(normalized)) {
     return /anti[-\s]?dengue/.test(normalized)
       ? 'as floreiras anti-dengue'
@@ -230,6 +227,7 @@ export function productShortMention(
   }
   if (/\bfruteiras?\b/.test(normalized)) return 'a fruteira';
   if (/\bmarmit(as?|eiras?)\b/.test(normalized)) return 'a marmita';
+  if (/\brodinhas?\b/.test(normalized)) return 'as rodinhas';
   if (/\bhastes?\b/.test(normalized)) return 'as hastes';
   if (/\bpratinhos?\b|\bpratos?\b/.test(normalized)) return 'os pratinhos';
   if (/\borganizad(or|ora|ores|oras)\b|\bcestos?\b/.test(normalized)) {

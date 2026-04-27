@@ -271,6 +271,43 @@ if (replacementPartsMention !== 'as peças de reposição') {
   console.error(`FAIL product short mention for replacement parts: ${replacementPartsMention}`);
 }
 
+const fruitStandMention = productShortMention(
+  {
+    img: '',
+    title: 'Fruteira de Chão 3 ou 4 Andares com Rodinhas Cesto Organizador Plástico Multiuso para Cozinha Frutas',
+    desc: '',
+  },
+  null,
+);
+if (fruitStandMention !== 'a fruteira') {
+  failed += 1;
+  console.error(`FAIL fruteira with rodinhas should not become replacement parts: ${fruitStandMention}`);
+}
+
+const fruitStandPrompt = buildBatchPromptMessages({
+  scraped: [buyer('[produto enviado sem mensagem]')],
+  product: {
+    img: '',
+    title: 'Fruteira de Chão 3 ou 4 Andares com Rodinhas Cesto Organizador Plástico Multiuso para Cozinha Frutas',
+    desc: '',
+  },
+  order: null,
+  intent: 'product_card_only',
+  stances: getStancesForIntent('product_card_only'),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+if (!fruitStandPrompt.includes('Nome curto para falar do produto: a fruteira')) {
+  failed += 1;
+  console.error('FAIL fruteira prompt missing correct short product name');
+}
+if (fruitStandPrompt.includes('Nome curto para falar do produto: as peças de reposição')) {
+  failed += 1;
+  console.error('FAIL fruteira prompt leaked replacement parts short name');
+}
+
 const paymentPrompt = buildBatchPromptMessages({
   scraped: [
     buyer('ProdutoPeças de Reposição para Fruteira Rainha 3 e 4 Andares Cestas Hastes e Rodinhas Plástico ResistenteR$12,90 - R$48,90'),
