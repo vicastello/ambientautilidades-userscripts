@@ -174,6 +174,13 @@ function fallbackTextsForIntent(
       'Por nada! Ficamos à disposição para ajudar no que precisar.',
     ];
   }
+  if (intent === 'acknowledgement') {
+    return [
+      `Perfeito, qualquer coisa estamos à disposição.${smile}`,
+      'Combinado. Se precisar de mais alguma coisa, é só chamar.',
+      'Tá bom, seguimos à disposição para ajudar no que precisar.',
+    ];
+  }
   if (intent === 'product_card_only') {
     return [
       `Oi, boa noite! Me fala qual é sua dúvida sobre ${item} que eu te ajudo.`,

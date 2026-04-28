@@ -117,6 +117,22 @@ const cases = [
     intent: 'gratitude',
   },
   {
+    name: 'short ok after resolved delivery stays acknowledgement',
+    messages: [
+      buyer('Obrigado chegou em casa com sucesso'),
+      seller('Que bom que seu pedido chegou! Se precisar de algo mais, estamos aqui para ajudar.'),
+      buyer('Ok'),
+    ],
+    hasProduct: true,
+    intent: 'acknowledgement',
+  },
+  {
+    name: 'standalone confirmation is not product inquiry',
+    messages: [buyer('Tá bom')],
+    hasProduct: true,
+    intent: 'acknowledgement',
+  },
+  {
     name: 'payment update with product context is not product inquiry',
     messages: [
       buyer('ProdutoPeças de Reposição para Fruteira Rainha 3 e 4 Andares Cestas Hastes e Rodinhas Plástico ResistenteR$12,90 - R$48,90'),
@@ -497,6 +513,45 @@ if (gratitudePrompt.includes('confirme que o produto compartilhado está dispon�
   console.error('FAIL gratitude prompt leaked product_inquiry stance');
 }
 
+const acknowledgementPrompt = buildBatchPromptMessages({
+  scraped: [
+    buyer('Obrigado chegou em casa com sucesso'),
+    seller('Que bom que seu pedido chegou! Se precisar de algo mais, estamos aqui para ajudar.'),
+    buyer('Ok'),
+  ],
+  product: {
+    img: '',
+    title: 'Kit 3 Floreiras com Prato Anti-Dengue 11,5L Jardineiras Vasos Plásticos Retangulares',
+    desc: '',
+  },
+  order: null,
+  intent: 'acknowledgement',
+  stances: getStancesForIntent('acknowledgement'),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+
+for (const required of [
+  'comprador respondeu apenas uma confirmação curta',
+  'É fechamento de conversa',
+  'Perfeito, qualquer coisa estamos à disposição.',
+  'PROIBIDO NESTE CASO: não mencione entrega',
+  'não dê nova saudação',
+]) {
+  if (!acknowledgementPrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL acknowledgement prompt missing closure guardrail: ${required}`);
+  }
+}
+for (const forbidden of ['Ver detalhes/Rastrear entrega', 'botão de contato direto com o suporte da Shopee']) {
+  if (acknowledgementPrompt.includes(forbidden)) {
+    failed += 1;
+    console.error(`FAIL acknowledgement prompt leaked delivery guardrail: ${forbidden}`);
+  }
+}
+
 const polished = parseBatchResponse(
   '{"stances":[{"key":"offer_product_help","text":"Posso te ajudar com: medidas, variações, envio ou compra. Me fala qual é o que você quer saber."},{"key":"orient_usage","text":"Já vou te enviar o link da peça avulsa para você comprar p/ substituir."},{"key":"ask_product_question","text":"Oi, boa noite! Me fala qual é sua dúvida sobre esse produto que te ajudo."}]}',
 ).get('offer_product_help');
@@ -533,6 +588,13 @@ if (
 ) {
   failed += 1;
   console.error(`FAIL product-card agreement opener polishing produced: ${polishedProductHelp}`);
+}
+const polishedAcknowledgement = parseBatchResponse(
+  '{"stances":[{"key":"ack_perfect","text":"Entendi, vale acompanhar em Meus Pedidos > Ver detalhes/Rastrear entrega. Vou enviar o botão do suporte da Shopee."}]}',
+).get('ack_perfect');
+if (polishedAcknowledgement !== 'Perfeito, qualquer coisa estamos à disposição.') {
+  failed += 1;
+  console.error(`FAIL acknowledgement polishing produced: ${polishedAcknowledgement}`);
 }
 
 const usageMessages = [

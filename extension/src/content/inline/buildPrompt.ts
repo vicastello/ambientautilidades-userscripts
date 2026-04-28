@@ -43,6 +43,7 @@ export type AttendantGender = 'masculino' | 'feminino' | 'neutro';
 export type Intent =
   | 'greeting'
   | 'gratitude'
+  | 'acknowledgement'
   | 'product_inquiry'
   | 'product_card_only'
   | 'product_usage'
@@ -341,6 +342,16 @@ export function classifyIntent(
   }
 
   if (
+    text.length < 50 &&
+    !hasQ &&
+    /^(?:ok|okay|blz|beleza|certo|certinho|ta|t[aá]|ta bom|t[aá] bom|tudo bem|td bem|show|combinado|fechado|tranquilo|tranquila|perfeito)(?:\s+(?:entao|ent[aã]o|obrigad[ao]|obg|valeu|vlw))*[!.]*$/.test(
+      greetingText,
+    )
+  ) {
+    return 'acknowledgement';
+  }
+
+  if (
     text.length < 40 &&
     (/^(oi+|oie+|ola+|opa|bom dia|boa tarde|boa noite|e ai|eai|beleza|blz)( tudo bem)?$/.test(
       greetingText,
@@ -483,6 +494,33 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       emoji: '🤝',
       instruction:
         'STANCE: faça um fechamento cordial e curto, reforçando que estamos à disposição para qualquer outra dúvida. NÃO acrescente detalhes do histórico, cupom, pedido ou produto.',
+    },
+  ],
+
+  acknowledgement: [
+    {
+      value: 'ack_perfect',
+      label: 'Perfeito',
+      subtitle: 'Fecha simples',
+      emoji: '✓',
+      instruction:
+        'STANCE: responda apenas à confirmação curta do comprador ("ok", "certo", "tá bom"). Faça um fechamento simples e humano, como "Perfeito, qualquer coisa estamos à disposição." NÃO mencione produto, entrega, rastreio, pedido, Shopee, cupom ou outro assunto anterior.',
+    },
+    {
+      value: 'ack_combined',
+      label: 'Combinado',
+      subtitle: 'Cordial',
+      emoji: '🤝',
+      instruction:
+        'STANCE: use uma variação cordial como "Combinado" ou "Tá bom" e finalize com disponibilidade curta. NÃO puxe novo assunto e NÃO ofereça acompanhar nada.',
+    },
+    {
+      value: 'ack_available',
+      label: 'À disposição',
+      subtitle: 'Disponibilidade',
+      emoji: '💛',
+      instruction:
+        'STANCE: diga que fica à disposição se precisar de mais alguma coisa. Resposta bem curta. NÃO fale de entrega, produto, suporte, pedido ou rastreio.',
     },
   ],
 
@@ -1014,6 +1052,12 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
         'REGRA DE AGRADECIMENTO: responda curto e natural com variações de "De nada", "Imagina" ou "Por nada", e finalize com disponibilidade para ajudar se precisar.',
         'PROIBIDO NESTE CASO: não mencione produto, cupom, pedido, estoque, preço, compra, venda, prazo ou qualquer detalhe anterior. Não faça pergunta nova.',
       ];
+    case 'acknowledgement':
+      return [
+        'SITUAÇÃO: o comprador respondeu apenas uma confirmação curta, como "Ok", "Certo", "Tá bom" ou "Combinado". É fechamento de conversa.',
+        'REGRA DE CONFIRMAÇÃO CURTA: responda de forma breve e cordial, sem abrir novo assunto. Exemplos de estilo: "Perfeito, qualquer coisa estamos à disposição." ou "Combinado, seguimos à disposição."',
+        'PROIBIDO NESTE CASO: não mencione entrega, rastreio, transportadora, Shopee, suporte, pedido, produto, cupom, preço ou qualquer detalhe anterior. Não faça pergunta nova.',
+      ];
     case 'complaint':
       return [
         'SITUAÇÃO CRÍTICA: o comprador relatou problema/reclamação. Ele precisa sentir que foi ouvido.',
@@ -1098,6 +1142,10 @@ export function buildPromptMessages({
     behaviour.push(
       'FECHAMENTO: o comprador agradeceu. Não abra nova venda, não retome produto/cupom/pedido e não dê nova saudação. Responda como fechamento curto e humano.',
     );
+  } else if (intent === 'acknowledgement') {
+    behaviour.push(
+      'FECHAMENTO: o comprador só confirmou com "Ok/Certo/Tá bom". Não abra nova venda, não retome produto/entrega/pedido e não dê nova saudação. Uma frase curta basta.',
+    );
   } else if (isFirst) {
     behaviour.push(
       `1ª resposta humana — comece com uma saudação curta como "Olá, ${greeting}!" ou "Oi, ${greeting}!". Não comece seco com "Me fala..." ou "Posso te ajudar..." sem saudação.`,
@@ -1123,7 +1171,7 @@ export function buildPromptMessages({
   behaviour.push(
     'PADRÃO DE ATENDIMENTO: respostas boas têm escuta ativa, contexto específico e próximo passo. Não basta trocar palavras; a mensagem precisa soar como atendimento humano da loja.',
   );
-  if (shortProductName) {
+  if (shortProductName && intent !== 'gratitude' && intent !== 'acknowledgement') {
     behaviour.push(
       `PERSONALIZAÇÃO: o cliente está vendo ${shortProductName}. Use esse nome curto uma vez quando soar natural, especialmente em vez de "esse produto". Exemplo: "sobre ${shortProductName}". Não use o título completo do anúncio.`,
     );
@@ -1422,6 +1470,12 @@ const PRODUCT_CARD_ONLY_STANCE_KEYS = new Set([
   'clarify_intent',
 ]);
 
+const ACKNOWLEDGEMENT_STANCE_KEYS = new Set([
+  'ack_perfect',
+  'ack_combined',
+  'ack_available',
+]);
+
 function polishReturnSuggestionText(text: string): string {
   let out = text
     .replace(/^(?:claro|perfeito|sem problema),?\s+/i, '')
@@ -1439,6 +1493,20 @@ function polishProductCardOnlySuggestionText(text: string): string {
     .replace(/^(?:claro|perfeito|entendi|certo|sem problema)[!,.]?\s+/i, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function polishAcknowledgementSuggestionText(text: string, stanceKey?: string): string {
+  const compact = text.replace(/\s+/g, ' ').trim();
+  if (!/\b(entrega|rastreio|rastrear|transportadora|shopee|suporte|pedido|produto|cupom|devolu[cç][aã]o|reembolso)\b/i.test(compact)) {
+    return compact;
+  }
+  if (stanceKey === 'ack_combined') {
+    return 'Combinado. Se precisar de mais alguma coisa, é só chamar.';
+  }
+  if (stanceKey === 'ack_available') {
+    return 'Seguimos à disposição para ajudar no que precisar.';
+  }
+  return 'Perfeito, qualquer coisa estamos à disposição.';
 }
 
 function polishSellerDraftText(text: string): string {
@@ -1496,6 +1564,8 @@ function polishSuggestionText(text: string, stanceKey?: string): string {
     ? polishReturnSuggestionText(polished)
     : stanceKey && PRODUCT_CARD_ONLY_STANCE_KEYS.has(stanceKey)
       ? polishProductCardOnlySuggestionText(polished)
+    : stanceKey && ACKNOWLEDGEMENT_STANCE_KEYS.has(stanceKey)
+      ? polishAcknowledgementSuggestionText(polished, stanceKey)
     : stanceKey?.startsWith('draft_')
       ? polishSellerDraftText(polished)
     : polished;
