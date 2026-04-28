@@ -27,6 +27,14 @@ const expectations = [
     name: 'stale spacer is removed on deck unmount or parent changes',
     test: (source.match(/removeDeckSpacer\(\)/g) ?? []).length >= 4,
   },
+  {
+    name: 'wheel events over the shadow deck are forwarded to Shopee scroll',
+    test:
+      /bindDeckWheelForwarding/.test(source) &&
+      /addEventListener\(\s*['"]wheel['"]/.test(source) &&
+      /passive:\s*false/.test(source) &&
+      /virtual\.list\.scrollTop\s*=\s*next/.test(source),
+  },
 ];
 
 let failed = 0;

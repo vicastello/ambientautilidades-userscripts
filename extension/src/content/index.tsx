@@ -1175,6 +1175,60 @@ function removeDeckSpacer(): void {
   }
 }
 
+function isEditableWheelTarget(event: WheelEvent): boolean {
+  return event.composedPath().some((target) => {
+    if (!(target instanceof HTMLElement)) return false;
+    const tag = target.tagName.toLowerCase();
+    return (
+      tag === 'input' ||
+      tag === 'textarea' ||
+      tag === 'select' ||
+      target.isContentEditable
+    );
+  });
+}
+
+function wheelDeltaPx(event: WheelEvent, virtualList: HTMLElement): number {
+  if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+    return event.deltaY * 16;
+  }
+  if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
+    return event.deltaY * virtualList.clientHeight;
+  }
+  return event.deltaY;
+}
+
+function bindDeckWheelForwarding(host: HTMLElement): void {
+  if (host.dataset.voltWheelForwarding === '1') return;
+  host.dataset.voltWheelForwarding = '1';
+  host.addEventListener(
+    'wheel',
+    (event) => {
+      if (event.defaultPrevented || isEditableWheelTarget(event)) return;
+      const msgsContainer = document.querySelector<HTMLElement>(
+        '[data-cy="webchat-conversation-detail-message-container"]',
+      );
+      const virtual = msgsContainer ? getMessageVirtualList(msgsContainer) : null;
+      if (!virtual || host.parentElement !== virtual.inner) return;
+      const maxScrollTop = Math.max(
+        0,
+        virtual.list.scrollHeight - virtual.list.clientHeight,
+      );
+      if (maxScrollTop <= 0) return;
+      const before = virtual.list.scrollTop;
+      const next = Math.min(
+        maxScrollTop,
+        Math.max(0, before + wheelDeltaPx(event, virtual.list)),
+      );
+      if (next === before) return;
+      virtual.list.scrollTop = next;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    { passive: false },
+  );
+}
+
 function currentDeckPlacementKey(): string {
   const state = panelStore.getState();
   return [
@@ -1271,6 +1325,7 @@ function syncVirtualDeckPlacement(
     host.style.width = '100%';
     host.style.boxSizing = 'border-box';
     host.style.zIndex = '1';
+    bindDeckWheelForwarding(host);
 
     const hostHeight = Math.ceil(
       host.getBoundingClientRect().height || host.scrollHeight || 0,
