@@ -1154,6 +1154,27 @@ function setStyleIfChanged(
   el.style.setProperty(prop, value);
 }
 
+const VOLT_DECK_SPACER_ID = 'volt-inline-suggestion-deck-spacer-v2';
+
+function getDeckSpacer(inner: HTMLElement): HTMLElement {
+  const existing = inner.querySelector<HTMLElement>(`#${VOLT_DECK_SPACER_ID}`);
+  if (existing) return existing;
+  const spacer = document.createElement('div');
+  spacer.id = VOLT_DECK_SPACER_ID;
+  spacer.dataset.voltKeep = '1';
+  spacer.setAttribute('aria-hidden', 'true');
+  inner.appendChild(spacer);
+  return spacer;
+}
+
+function removeDeckSpacer(): void {
+  try {
+    document.getElementById(VOLT_DECK_SPACER_ID)?.remove();
+  } catch {
+    /* keep Shopee rendering intact */
+  }
+}
+
 function currentDeckPlacementKey(): string {
   const state = panelStore.getState();
   return [
@@ -1164,17 +1185,26 @@ function currentDeckPlacementKey(): string {
 
 function resetVirtualDeckPlacement(host: HTMLElement | null | undefined): void {
   if (!host) return;
+  removeDeckSpacer();
   delete host.dataset.voltVirtualPlacementKey;
   delete host.dataset.voltVirtualBase;
   delete host.dataset.voltVirtualReserve;
   delete host.dataset.voltVirtualHeight;
+  delete host.dataset.voltVirtualHostHeight;
+  delete host.dataset.voltVirtualSafeArea;
   host.style.top = '0px';
 }
 
 function virtualRowsEnd(inner: HTMLElement, host: HTMLElement): number {
   let end = 0;
   for (const child of Array.from(inner.children)) {
-    if (child === host || !(child instanceof HTMLElement)) continue;
+    if (
+      child === host ||
+      !(child instanceof HTMLElement) ||
+      child.id === VOLT_DECK_SPACER_ID
+    ) {
+      continue;
+    }
     const top =
       numericStylePx(child.style.top) ||
       Math.max(0, child.offsetTop);
@@ -1245,21 +1275,34 @@ function syncVirtualDeckPlacement(
     const hostHeight = Math.ceil(
       host.getBoundingClientRect().height || host.scrollHeight || 0,
     );
-    // Reserve extra scroll space below the deck. Shopee's input/toolbar sits
-    // immediately after the virtual list and can visually trap the last card
-    // at the bottom edge unless the virtualized inner surface has a small
-    // safe area beyond the deck itself.
-    const reserve = hostHeight > 0 ? hostHeight + deckBottomSafeArea(virtualList) : 0;
-    const nextHeight = Math.ceil(base + reserve);
+    const safeArea = hostHeight > 0 ? deckBottomSafeArea(virtualList) : 0;
+    const reserve = hostHeight + safeArea;
+    const deckEnd = Math.ceil(base + hostHeight);
+    const nextHeight = Math.ceil(deckEnd + safeArea);
 
     host.dataset.voltVirtualPlacementKey = placementKey;
     host.dataset.voltVirtualBase = String(Math.ceil(base));
     host.dataset.voltVirtualReserve = String(reserve);
     host.dataset.voltVirtualHeight = String(nextHeight);
+    host.dataset.voltVirtualHostHeight = String(hostHeight);
+    host.dataset.voltVirtualSafeArea = String(safeArea);
+
+    const spacer = getDeckSpacer(inner);
+    spacer.dataset.voltVirtualPlacementKey = placementKey;
+    spacer.style.position = 'absolute';
+    spacer.style.left = '0px';
+    spacer.style.top = `${deckEnd}px`;
+    spacer.style.width = '1px';
+    spacer.style.height = `${safeArea}px`;
+    spacer.style.visibility = 'hidden';
+    spacer.style.pointerEvents = 'none';
+
     const nextHeightPx = `${nextHeight}px`;
     setStyleIfChanged(inner, 'height', nextHeightPx);
     setStyleIfChanged(inner, 'min-height', nextHeightPx);
-    setStyleIfChanged(inner, 'max-height', nextHeightPx);
+    if (inner.style.getPropertyValue('max-height')) {
+      inner.style.removeProperty('max-height');
+    }
 
     const revealNewDeck =
       (!isSamePlacement || previousReserve === 0) && reserve > 0;
@@ -1268,21 +1311,28 @@ function syncVirtualDeckPlacement(
       (wasNearBottom || revealNewDeck) &&
       virtualList.clientHeight > 0
     ) {
-      const maxScrollTop = Math.max(0, nextHeight - virtualList.clientHeight);
-      const targetScrollTop = Math.min(
-        maxScrollTop,
-        reserve > virtualList.clientHeight
-          ? base
-          : Math.max(0, nextHeight - virtualList.clientHeight),
-      );
-      virtualList.scrollTop = targetScrollTop;
-      if (revealNewDeck) {
-        requestAnimationFrame(() => {
-          if (host.isConnected && virtualList.isConnected) {
-            virtualList.scrollTop = targetScrollTop;
-          }
-        });
-      }
+      const scrollDeckIntoReach = () => {
+        const maxScrollTop = Math.max(
+          0,
+          virtualList.scrollHeight - virtualList.clientHeight,
+        );
+        virtualList.scrollTop = Math.min(
+          maxScrollTop,
+          Math.max(0, deckEnd - 16),
+        );
+      };
+      scrollDeckIntoReach();
+      requestAnimationFrame(() => {
+        if (!host.isConnected || !virtualList.isConnected) return;
+        scrollDeckIntoReach();
+        if (revealNewDeck) {
+          requestAnimationFrame(() => {
+            if (host.isConnected && virtualList.isConnected) {
+              scrollDeckIntoReach();
+            }
+          });
+        }
+      });
     }
   } catch {
     /* keep native Shopee scroll intact on placement failures */
@@ -1298,9 +1348,21 @@ function isDeckPlacementHealthy(
   }
   const expectedHeight = Number(deck.dataset.voltVirtualHeight ?? '0') || 0;
   if (expectedHeight <= 0) return true;
+  const spacer = virtual.inner.querySelector<HTMLElement>(
+    `#${VOLT_DECK_SPACER_ID}`,
+  );
+  if (
+    !spacer ||
+    spacer.dataset.voltVirtualPlacementKey !== currentDeckPlacementKey()
+  ) {
+    return false;
+  }
+  const spacerEnd =
+    numericStylePx(spacer.style.top) + numericStylePx(spacer.style.height);
   const actualHeight = Math.max(
     numericStylePx(virtual.inner.style.height),
     numericStylePx(virtual.inner.style.minHeight),
+    spacerEnd,
     virtual.inner.scrollHeight,
   );
   return actualHeight + 2 >= expectedHeight;
@@ -1319,6 +1381,7 @@ function mountSuggestionDeck(): void {
     if (slots.deck.host || existing) {
       slots.deck.root?.unmount();
       (slots.deck.host ?? existing)?.remove();
+      removeDeckSpacer();
       slots.deck.root = null;
       slots.deck.host = null;
       try { slots.deck.metricsObserver?.disconnect(); } catch { /* swallow */ }
@@ -1335,6 +1398,7 @@ function mountSuggestionDeck(): void {
     try { slots.deck.root?.unmount(); } catch { /* swallow */ }
     try { slots.deck.metricsObserver?.disconnect(); } catch { /* swallow */ }
     try { slots.deck.resizeObserver?.disconnect(); } catch { /* swallow */ }
+    removeDeckSpacer();
     slots.deck.root = null;
     slots.deck.host = null;
     slots.deck.metricsObserver = null;
@@ -1349,6 +1413,7 @@ function mountSuggestionDeck(): void {
       try { slots.deck.metricsObserver?.disconnect(); } catch { /* swallow */ }
       try { slots.deck.resizeObserver?.disconnect(); } catch { /* swallow */ }
       try { existing.remove(); } catch { /* swallow */ }
+      removeDeckSpacer();
       slots.deck.root = null;
       slots.deck.host = null;
       slots.deck.metricsObserver = null;
