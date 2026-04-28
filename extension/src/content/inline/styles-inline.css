@@ -633,6 +633,15 @@
   border: none;
   box-sizing: border-box;
   font-size: 13px;
+  pointer-events: none;
+}
+
+.vi-deck-floating-controls,
+.vi-bubble,
+.vi-error,
+.vi-no-credits,
+.vi-card-inline {
+  pointer-events: auto;
 }
 
 /* Collapsed state: shrink to a thin strip so it doesn't reserve message-

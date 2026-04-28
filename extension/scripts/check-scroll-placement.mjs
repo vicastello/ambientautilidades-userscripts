@@ -4,7 +4,11 @@ import path from 'node:path';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const sourcePath = path.resolve(__dirname, '../src/content/index.tsx');
+const cssPath = path.resolve(__dirname, '../src/content/inline/styles-inline.css');
 const source = readFileSync(sourcePath, 'utf8');
+const css = readFileSync(cssPath, 'utf8');
+const syncPlacementSource =
+  source.match(/function syncVirtualDeckPlacement[\s\S]*?function isDeckPlacementHealthy/)?.[0] ?? '';
 
 const expectations = [
   {
@@ -28,16 +32,25 @@ const expectations = [
     test: (source.match(/removeDeckSpacer\(\)/g) ?? []).length >= 4,
   },
   {
-    name: 'wheel events over the shadow deck are forwarded to Shopee scroll',
+    name: 'wheel events over the conversation surface are forwarded to Shopee scroll',
     test:
-      /bindDeckWheelForwarding/.test(source) &&
+      /bindConversationWheelForwarding/.test(source) &&
+      /scrollVirtualListByWheel/.test(source) &&
       /addEventListener\(\s*['"]wheel['"]/.test(source) &&
+      /capture:\s*true/.test(source) &&
       /passive:\s*false/.test(source) &&
-      /virtual\.list\.scrollTop\s*=\s*next/.test(source),
+      /virtualList\.scrollTop\s*=\s*next/.test(source),
   },
   {
     name: 'placement sync does not auto-snap Shopee scroll',
-    test: !/virtualList\.scrollTop\s*=/.test(source),
+    test: !/\.scrollTop\s*=/.test(syncPlacementSource),
+  },
+  {
+    name: 'transparent deck host does not block Shopee scrollbar hit-testing',
+    test:
+      /host\.style\.pointerEvents\s*=\s*['"]none['"]/.test(source) &&
+      /\.vi-deck-inline\s*\{[\s\S]*?pointer-events:\s*none;/.test(css) &&
+      /\.vi-bubble,[\s\S]*?\{[\s\S]*?pointer-events:\s*auto;/.test(css),
   },
 ];
 

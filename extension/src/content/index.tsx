@@ -1198,32 +1198,53 @@ function wheelDeltaPx(event: WheelEvent, virtualList: HTMLElement): number {
   return event.deltaY;
 }
 
+function scrollVirtualListByWheel(
+  event: WheelEvent,
+  virtualList: HTMLElement,
+): boolean {
+  if (event.defaultPrevented || isEditableWheelTarget(event)) return false;
+  const delta = wheelDeltaPx(event, virtualList);
+  if (!delta) return false;
+  const maxScrollTop = Math.max(
+    0,
+    virtualList.scrollHeight - virtualList.clientHeight,
+  );
+  if (maxScrollTop <= 0) return false;
+  const before = virtualList.scrollTop;
+  const next = Math.min(maxScrollTop, Math.max(0, before + delta));
+  if (next === before) return false;
+  virtualList.scrollTop = next;
+  event.preventDefault();
+  event.stopPropagation();
+  return true;
+}
+
+function bindConversationWheelForwarding(msgsContainer: HTMLElement): void {
+  if (msgsContainer.dataset.voltWheelForwarding === '1') return;
+  msgsContainer.dataset.voltWheelForwarding = '1';
+  msgsContainer.addEventListener(
+    'wheel',
+    (event) => {
+      const virtual = getMessageVirtualList(msgsContainer);
+      if (!virtual) return;
+      scrollVirtualListByWheel(event, virtual.list);
+    },
+    { capture: true, passive: false },
+  );
+}
+
 function bindDeckWheelForwarding(host: HTMLElement): void {
   if (host.dataset.voltWheelForwarding === '1') return;
   host.dataset.voltWheelForwarding = '1';
   host.addEventListener(
     'wheel',
     (event) => {
-      if (event.defaultPrevented || isEditableWheelTarget(event)) return;
       const msgsContainer = document.querySelector<HTMLElement>(
         '[data-cy="webchat-conversation-detail-message-container"]',
       );
       const virtual = msgsContainer ? getMessageVirtualList(msgsContainer) : null;
       if (!virtual || host.parentElement !== virtual.inner) return;
-      const maxScrollTop = Math.max(
-        0,
-        virtual.list.scrollHeight - virtual.list.clientHeight,
-      );
-      if (maxScrollTop <= 0) return;
-      const before = virtual.list.scrollTop;
-      const next = Math.min(
-        maxScrollTop,
-        Math.max(0, before + wheelDeltaPx(event, virtual.list)),
-      );
-      if (next === before) return;
-      virtual.list.scrollTop = next;
-      event.preventDefault();
-      event.stopPropagation();
+      scrollVirtualListByWheel(event, virtual.list);
     },
     { passive: false },
   );
@@ -1316,6 +1337,7 @@ function syncVirtualDeckPlacement(
     host.style.width = '100%';
     host.style.boxSizing = 'border-box';
     host.style.zIndex = '1';
+    host.style.pointerEvents = 'none';
     bindDeckWheelForwarding(host);
 
     const hostHeight = Math.ceil(
@@ -1408,6 +1430,7 @@ function mountSuggestionDeck(): void {
   }
 
   const targetParent = virtual.inner;
+  bindConversationWheelForwarding(msgsContainer);
 
   if (slots.deck.host && !slots.deck.host.isConnected) {
     try { slots.deck.root?.unmount(); } catch { /* swallow */ }
