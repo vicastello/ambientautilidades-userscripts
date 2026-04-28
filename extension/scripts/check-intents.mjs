@@ -7,6 +7,10 @@ import ts from 'typescript';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const sourcePath = path.resolve(__dirname, '../src/content/inline/buildPrompt.ts');
 const source = readFileSync(sourcePath, 'utf8');
+const suggestionsGenSource = readFileSync(
+  path.resolve(__dirname, '../src/content/inline/suggestionsGen.ts'),
+  'utf8',
+);
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: {
     module: ts.ModuleKind.CommonJS,
@@ -227,6 +231,7 @@ const productOnlyPrompt = buildBatchPromptMessages({
   stances: getStancesForIntent(productOnlyIntent),
   length: 'curto',
   useEmojis: false,
+  variationProfile: 'mais conversacional: frases curtas, naturais e próximas, como chat real',
 })
   .map((m) => m.content)
   .join('\n');
@@ -246,18 +251,23 @@ for (const forbidden of ['Claro! Posso te ajudar', 'começar com conector ("Clar
 for (const required of [
   'REGRA DE DIVERSIDADE CRÍTICA',
   'PRODUTO SEM PERGUNTA',
+  'PERFIL DE VARIAÇÃO DESTA RODADA',
+  'VARIAÇÃO DESTA GERAÇÃO',
+  'mais conversacional',
   'nenhuma resposta deve começar com "Claro"',
   'não comece com "Claro"',
   'ABERTURA diferente',
   'ESTRUTURA diferente',
   'ÂNGULO diferente',
+  'FINAL diferente',
+  'VOCABULÁRIO diferente',
+  'não termine as 3 respostas com "que eu te ajudo"',
   'escuta ativa + contexto específico + próximo passo',
   'As 3 respostas precisam ser realmente diferentes',
   '1ª resposta humana',
   'Olá,',
   'Nome curto para falar do produto: os vasos redondos',
   'sobre os vasos redondos',
-  'que eu te ajudo',
   'MENU DE OPÇÕES',
   'ACOLHEDORA',
   'PADRÃO DE ATENDIMENTO',
@@ -280,6 +290,18 @@ const cuiaMention = productShortMention(
 if (cuiaMention !== 'os vasos cuia') {
   failed += 1;
   console.error(`FAIL product short mention for vasos cuia: ${cuiaMention}`);
+}
+
+for (const required of [
+  'VARIATION_PROFILES',
+  'pickVariationProfile',
+  'variationProfile',
+  'force: opts.force',
+]) {
+  if (!suggestionsGenSource.includes(required)) {
+    failed += 1;
+    console.error(`FAIL suggestions generation missing variation support: ${required}`);
+  }
 }
 
 const replacementPartsMention = productShortMention(

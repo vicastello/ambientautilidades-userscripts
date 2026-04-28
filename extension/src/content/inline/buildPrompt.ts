@@ -88,6 +88,8 @@ export interface BuildArgs {
   useEmojis?: boolean;
   /** ISO datetime to derive greeting from. Defaults to now. */
   now?: Date;
+  /** Per-generation style nudge. Changes on regenerate so outputs do not converge. */
+  variationProfile?: string;
 }
 
 /**
@@ -558,7 +560,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Descobre a dúvida',
       emoji: '?',
       instruction:
-        'STANCE #1 DIRETA: o comprador enviou apenas um produto, sem texto/pergunta. Faça uma pergunta objetiva e aberta, com abertura humana se for a primeira resposta humana. Se houver nome curto do produto, use-o no lugar de "esse produto". Exemplo: "Oi, boa noite! Me fala qual é sua dúvida sobre os vasos cuia que eu te ajudo." NÃO confirme disponibilidade, NÃO venda, NÃO cite o nome completo do produto e NÃO use a palavra "card".',
+        'STANCE #1 DIRETA: o comprador enviou apenas um produto, sem texto/pergunta. Faça uma pergunta objetiva e aberta, com abertura humana se for a primeira resposta humana. Se houver nome curto do produto, use-o no lugar de "esse produto". Exemplo de estilo: "Oi, boa noite! Me fala qual dúvida surgiu sobre os vasos cuia." NÃO termine igual às outras opções, NÃO confirme disponibilidade, NÃO venda, NÃO cite o nome completo do produto e NÃO use a palavra "card".',
     },
     {
       value: 'offer_product_help',
@@ -566,7 +568,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Oferece opções de ajuda',
       emoji: '✓',
       instruction:
-        'STANCE #2 MENU DE OPÇÕES: ofereça tópicos específicos de ajuda sem perguntar a mesma coisa da stance Perguntar. Soe próximo, não seco. Como o comprador não fez pedido nem pergunta, NÃO comece com "Claro", "Perfeito", "Entendi" ou outro conector de concordância. Se houver nome curto do produto, use-o naturalmente. Exemplo: "Posso te ajudar com montagem, medidas, rodinhas ou organização da fruteira. Qual ponto você quer confirmar?" Adapte as categorias ao produto: para vaso suspenso, cite gancho/instalação; para fruteira, cite montagem/rodinhas/cestos; para marmita, cite tampa/encaixe. Sem dois-pontos/lista, sem nome completo do produto e sem linguagem interna.',
+        'STANCE #2 MENU DE OPÇÕES: ofereça tópicos específicos de ajuda sem perguntar a mesma coisa da stance Perguntar. Soe próximo, não seco. Como o comprador não fez pedido nem pergunta, NÃO comece com "Claro", "Perfeito", "Entendi" ou outro conector de concordância. Se houver nome curto do produto, use-o naturalmente. Exemplo de estilo: "Posso orientar sobre medidas, montagem, uso ou quantidade das floreiras. Qual ponto você quer ver?" Adapte as categorias ao produto: para vaso suspenso, cite gancho/instalação; para fruteira, cite montagem/rodinhas/cestos; para marmita, cite tampa/encaixe. Sem dois-pontos/lista, sem nome completo do produto e sem linguagem interna.',
     },
     {
       value: 'clarify_intent',
@@ -574,7 +576,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Convida a conversa',
       emoji: '🔎',
       instruction:
-        'STANCE #3 ACOLHEDORA: convide a conversa de forma livre e humana, sem soar como venda. Mencione o nome curto do produto quando existir, mas não force fechamento de compra. Exemplo: "Fico à disposição pra te orientar sobre os vasos cuia. Me conta o que você quer confirmar que eu te ajudo com calma." Sem afirmar estoque, prazo ou benefício.',
+        'STANCE #3 ACOLHEDORA: convide a conversa de forma livre e humana, sem soar como venda. Mencione o nome curto do produto quando existir, mas não force fechamento de compra. Exemplo de estilo: "Fico por aqui pra te orientar sobre os vasos cuia. Me manda sua dúvida que vejo certinho." Sem afirmar estoque, prazo ou benefício.',
     },
   ],
 
@@ -1040,6 +1042,7 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
       return [
         `SITUAÇÃO: o comprador só enviou/selecionou ${item}, sem pergunta escrita. Não tente adivinhar a dúvida, não descreva preço/prazo/estoque e não faça venda forçada.`,
         `PADRÃO ESPERADO: cumprimente se for a primeira resposta humana, mencione ${item} de forma curta e termine com uma pergunta aberta. Cada opção deve perguntar de um jeito diferente: direta, menu de ajuda e acolhedora.`,
+        'EVITE REPETIÇÃO: não termine todas as respostas com "que eu te ajudo"; use finais variados como "qual dúvida surgiu?", "qual ponto você quer ver?" ou "me manda sua dúvida".',
         'ABERTURA PROIBIDA NESTE CASO: não comece com "Claro", "Perfeito", "Entendi", "Certo" ou "Sem problema", porque o comprador ainda não pediu nada para você concordar. Comece com saudação ou com ajuda direta.',
       ];
     case 'greeting':
@@ -1111,6 +1114,15 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
   }
 }
 
+function variationGuidance(profile?: string): string[] {
+  if (!profile) return [];
+  return [
+    `VARIAÇÃO DESTA GERAÇÃO: ${profile}`,
+    'Use essa variação como direção de escrita desta rodada. Se o vendedor clicar em regenerar, a nova rodada deve mudar abertura, ritmo e fechamento sem perder os fatos.',
+    'Não repita a mesma frase-base das sugestões anteriores da conversa. Evite repetir "que eu te ajudo", "fico à disposição" ou "posso te ajudar" em mais de uma opção.',
+  ];
+}
+
 export function buildPromptMessages({
   scraped,
   product,
@@ -1122,6 +1134,7 @@ export function buildPromptMessages({
   length,
   useEmojis = false,
   now,
+  variationProfile,
 }: BuildArgs): Array<{ role: MessageRole; content: string }> {
   const out: Array<{ role: MessageRole; content: string }> = [];
   const date = now ?? new Date();
@@ -1251,6 +1264,7 @@ export function buildPromptMessages({
     );
     behaviour.push(...situationGuidance(intent, shortProductName));
   }
+  behaviour.push(...variationGuidance(variationProfile));
 
   if (stance) behaviour.push(stanceInstruction(stance));
 
@@ -1408,6 +1422,8 @@ export function buildBatchPromptMessages(
           '- ABERTURA diferente: uma pode cumprimentar com horário, outra pode começar com "Posso te ajudar...", outra pode se colocar à disposição.',
           '- ESTRUTURA diferente: uma pergunta aberta, uma oferta de tópicos de ajuda, uma mensagem acolhedora curta.',
           '- ÂNGULO diferente: dúvida geral, menu de ajuda e acolhimento.',
+          '- FINAL diferente: não termine as 3 respostas com "que eu te ajudo"; use finais e verbos diferentes.',
+          '- VOCABULÁRIO diferente: não repita a mesma frase-base, nem o mesmo começo, nem o mesmo fechamento em duas opções.',
           '- Não confirme estoque, não venda, não cite preço/prazo e não invente benefício.',
           '- Cada opção deve mencionar o nome curto do produto quando soar natural, sem usar o título completo.',
           '- Cada opção deve ter escuta ativa + contexto específico + próximo passo leve, mesmo quando for curta.',
@@ -1434,6 +1450,9 @@ export function buildBatchPromptMessages(
   base.push({
     role: 'user',
     content: [
+      args.variationProfile
+        ? `PERFIL DE VARIAÇÃO DESTA RODADA: ${args.variationProfile}`
+        : '',
       customMode
         ? 'Gere AGORA 3 versões aprimoradas do rascunho do vendedor, uma por key abaixo. O rascunho é a fonte factual principal; melhore linguagem, empatia e clareza sem acrescentar assunto externo.'
         : 'Gere AGORA 3 respostas DISTINTAS pra essa conversa, uma por stance abaixo:',

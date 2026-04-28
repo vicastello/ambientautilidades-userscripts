@@ -58,6 +58,37 @@ const suggestCache = new Map<string, CachedSuggestions>();
 let suggestionRequestSeq = 0;
 const activeRequestBySignature = new Map<string, number>();
 
+const VARIATION_PROFILES = [
+  'mais consultiva: soe como atendente que orienta com calma, sem frase pronta',
+  'mais conversacional: frases curtas, naturais e próximas, como chat real',
+  'mais acolhedora: abertura calorosa e fechamento leve, sem ficar meloso',
+  'mais objetiva-com-humano: direta, mas com contexto específico e sem secura',
+  'mais prática: foco no próximo passo útil, com pergunta diferente das anteriores',
+] as const;
+
+function hashString(value: string): number {
+  let hash = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    hash = (hash * 31 + value.charCodeAt(i)) >>> 0;
+  }
+  return hash;
+}
+
+function pickVariationProfile(params: {
+  key: string;
+  intent: Intent;
+  force?: boolean;
+  customInstruction?: string;
+}): string {
+  const salt = params.force
+    ? `${Date.now()}|${Math.random()}|${suggestionRequestSeq}`
+    : params.key;
+  const index = hashString(
+    `${params.intent}|${params.customInstruction ?? ''}|${salt}`,
+  ) % VARIATION_PROFILES.length;
+  return VARIATION_PROFILES[index];
+}
+
 function logSuggest(event: string, details?: Record<string, unknown>): void {
   try {
     // Avoid logging buyer ids or message text; timing/status is enough for diagnostics.
@@ -356,6 +387,12 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
   const stances = hasCustomDraft ? getSellerDraftStances() : getStancesForIntent(intent);
   const shortProductName = productShortMention(s.product, s.order);
   const knownBuyerFacts = extractKnownBuyerFacts(s.scraped);
+  const variationProfile = pickVariationProfile({
+    key,
+    intent,
+    force: opts.force,
+    customInstruction: targetCustomInstruction,
+  });
 
   // ---- Cache hit: instant render, zero network ----
   const ck = cacheKey(
@@ -388,7 +425,12 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
 
   const requestId = ++suggestionRequestSeq;
   activeRequestBySignature.set(targetSignature, requestId);
-  logSuggest('start', { requestId, force: Boolean(opts.force), intent });
+  logSuggest('start', {
+    requestId,
+    force: Boolean(opts.force),
+    intent,
+    variationProfile,
+  });
 
   // Pre-allocate placeholder slots so the deck can render skeleton bubbles
   // with the correct labels for the detected intent — and fill them as
@@ -421,6 +463,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
     length: targetLength,
     useEmojis,
     intent,
+    variationProfile,
   };
 
   // Stances that should also trigger Shopee's "Falar com a Shopee" button
