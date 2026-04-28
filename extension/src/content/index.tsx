@@ -1187,6 +1187,23 @@ function virtualRowsEnd(inner: HTMLElement, host: HTMLElement): number {
   return end;
 }
 
+function deckBottomSafeArea(virtualList: HTMLElement): number {
+  const fallback = 112;
+  try {
+    const inputWrap = shopee.getInputWrap();
+    if (!inputWrap) return fallback;
+    const listRect = virtualList.getBoundingClientRect();
+    const inputRect = inputWrap.getBoundingClientRect();
+    const overlap = Math.max(0, listRect.bottom - inputRect.top);
+    const inputHeight = Math.max(0, inputRect.height);
+    return Math.ceil(
+      Math.min(220, Math.max(fallback, overlap + 24, inputHeight + 20)),
+    );
+  } catch {
+    return fallback;
+  }
+}
+
 function syncVirtualDeckPlacement(
   host: HTMLElement,
   virtualList: HTMLElement,
@@ -1228,7 +1245,11 @@ function syncVirtualDeckPlacement(
     const hostHeight = Math.ceil(
       host.getBoundingClientRect().height || host.scrollHeight || 0,
     );
-    const reserve = hostHeight > 0 ? hostHeight + 12 : 0;
+    // Reserve extra scroll space below the deck. Shopee's input/toolbar sits
+    // immediately after the virtual list and can visually trap the last card
+    // at the bottom edge unless the virtualized inner surface has a small
+    // safe area beyond the deck itself.
+    const reserve = hostHeight > 0 ? hostHeight + deckBottomSafeArea(virtualList) : 0;
     const nextHeight = Math.ceil(base + reserve);
 
     host.dataset.voltVirtualPlacementKey = placementKey;
