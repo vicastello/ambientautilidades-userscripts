@@ -1310,15 +1310,6 @@ function syncVirtualDeckPlacement(
     const freshBase = rowsEnd > 0 ? rowsEnd : inferredBase;
     const base =
       previousBase > 0 ? Math.max(previousBase, freshBase) : freshBase;
-    const wasNearBottom =
-      virtualList.scrollHeight -
-        virtualList.scrollTop -
-        virtualList.clientHeight <
-      48;
-    const activeInsideDeck =
-      !!host.shadowRoot?.activeElement &&
-      host.shadowRoot.activeElement instanceof HTMLElement;
-
     host.style.position = 'absolute';
     host.style.left = '0px';
     host.style.top = `${base}px`;
@@ -1357,37 +1348,6 @@ function syncVirtualDeckPlacement(
     setStyleIfChanged(inner, 'min-height', nextHeightPx);
     if (inner.style.getPropertyValue('max-height')) {
       inner.style.removeProperty('max-height');
-    }
-
-    const revealNewDeck =
-      (!isSamePlacement || previousReserve === 0) && reserve > 0;
-    if (
-      !activeInsideDeck &&
-      (wasNearBottom || revealNewDeck) &&
-      virtualList.clientHeight > 0
-    ) {
-      const scrollDeckIntoReach = () => {
-        const maxScrollTop = Math.max(
-          0,
-          virtualList.scrollHeight - virtualList.clientHeight,
-        );
-        virtualList.scrollTop = Math.min(
-          maxScrollTop,
-          Math.max(0, deckEnd - 16),
-        );
-      };
-      scrollDeckIntoReach();
-      requestAnimationFrame(() => {
-        if (!host.isConnected || !virtualList.isConnected) return;
-        scrollDeckIntoReach();
-        if (revealNewDeck) {
-          requestAnimationFrame(() => {
-            if (host.isConnected && virtualList.isConnected) {
-              scrollDeckIntoReach();
-            }
-          });
-        }
-      });
     }
   } catch {
     /* keep native Shopee scroll intact on placement failures */

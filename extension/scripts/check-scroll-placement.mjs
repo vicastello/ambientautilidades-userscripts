@@ -35,6 +35,10 @@ const expectations = [
       /passive:\s*false/.test(source) &&
       /virtual\.list\.scrollTop\s*=\s*next/.test(source),
   },
+  {
+    name: 'placement sync does not auto-snap Shopee scroll',
+    test: !/virtualList\.scrollTop\s*=/.test(source),
+  },
 ];
 
 let failed = 0;
