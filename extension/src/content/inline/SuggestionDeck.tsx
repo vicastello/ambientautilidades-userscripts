@@ -43,6 +43,7 @@ const autoTriggeredKeys = new Map<string, number>();
 const persistentImprovementOpen = new Map<string, boolean>();
 const persistentImprovementText = new Map<string, string>();
 let pendingDebounce: ReturnType<typeof setTimeout> | null = null;
+let lastAutoAttemptBuyerId: string | null = null;
 const MAX_AUTO_TRIGGER_KEYS = 50;
 const AUTO_TRIGGER_KEY_TTL_MS = 5 * 60 * 1000;
 
@@ -86,6 +87,35 @@ function hasFreshAutoTriggerKey(key: string): boolean {
     return false;
   }
   return true;
+}
+
+function normalizeForAutoTrigger(value: string): string {
+  return (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function isAutomatedSellerText(text: string): boolean {
+  const normalized = normalizeForAutoTrigger(text);
+  return (
+    /resposta automatica/.test(normalized) ||
+    /voce esta falando com a equipe/.test(normalized) ||
+    /envie sua pergunta ou pedido/.test(normalized) ||
+    /retornaremos o mais rapido possivel/.test(normalized)
+  );
+}
+
+function latestBuyerTurnNeedingReply(scraped: ScrapedMessage[]): ScrapedMessage | null {
+  for (let i = scraped.length - 1; i >= 0; i -= 1) {
+    const message = scraped[i];
+    if (message.role === 'seller') {
+      if (isAutomatedSellerText(message.text)) continue;
+      return null;
+    }
+    if (message.role === 'buyer') return message;
+  }
+  return null;
 }
 
 function openUpgrade(): void {
@@ -258,20 +288,24 @@ export function SuggestionDeck() {
     if (!state.user || !state.user.termsAcceptedAt) return;
     if (!state.buyerId) return;
     if (state.scraped.length === 0) return;
-    if (!shopee.isConversationNearBottom()) return;
-    const last = state.scraped[state.scraped.length - 1];
-    if (last.role !== 'buyer') return;
+    const replyTarget = latestBuyerTurnNeedingReply(state.scraped);
+    if (!replyTarget) return;
 
     const targetAutoKey = getAutoTriggerKey(state);
     const hasCurrentSuggestions =
       state.suggestionsBuyerId === state.buyerId &&
       state.suggestionsKey === activeSuggestionKey &&
       (state.suggestions.length > 0 || state.suggestionsLoading);
+    const buyerChangedSinceLastAttempt = lastAutoAttemptBuyerId !== state.buyerId;
+    const canAutoGenerateFromScrollState =
+      shopee.isConversationNearBottom() || buyerChangedSinceLastAttempt || hasCurrentSuggestions;
+    if (!canAutoGenerateFromScrollState) return;
 
     // Already auto-generated for this exact conversation. If suggestions were
     // reset by a remount/chat switch, try a cache-only restore; never spend
     // credits again from this branch.
     if (hasFreshAutoTriggerKey(targetAutoKey)) {
+      lastAutoAttemptBuyerId = state.buyerId;
       if (!hasCurrentSuggestions) {
         void generateSuggestions({ cacheOnly: true });
       }
@@ -289,10 +323,12 @@ export function SuggestionDeck() {
       if (suggestionKey(current.scraped, current.product, current.order) !== targetSuggestionKey) return;
       const currentAutoKey = getAutoTriggerKey(current);
       if (hasFreshAutoTriggerKey(currentAutoKey)) {
+        lastAutoAttemptBuyerId = current.buyerId;
         void generateSuggestions({ cacheOnly: true });
         return;
       }
       rememberAutoTriggerKey(currentAutoKey);
+      lastAutoAttemptBuyerId = current.buyerId;
       void generateSuggestions();
     }, AUTO_TRIGGER_DEBOUNCE_MS);
 
@@ -312,7 +348,7 @@ export function SuggestionDeck() {
     // first render bails on `scraped.length === 0` and we never re-fire when
     // the messages eventually arrive.
     state.scraped.length,
-    state.scraped[state.scraped.length - 1]?.text ?? '',
+    latestBuyerTurnNeedingReply(state.scraped)?.text ?? '',
     activeSuggestionKey,
     state.suggestionsBuyerId,
     state.suggestionsKey,
@@ -324,8 +360,8 @@ export function SuggestionDeck() {
   if (!state.buyerId) return null;
   if (state.scraped.length === 0 && state.suggestions.length === 0 && !state.suggestionsLoading) return null;
 
-  const lastIsBuyer = state.scraped[state.scraped.length - 1]?.role === 'buyer';
-  if (!lastIsBuyer && state.suggestions.length === 0 && !state.suggestionsLoading) {
+  const hasBuyerTurnNeedingReply = Boolean(latestBuyerTurnNeedingReply(state.scraped));
+  if (!hasBuyerTurnNeedingReply && state.suggestions.length === 0 && !state.suggestionsLoading) {
     return null;
   }
 

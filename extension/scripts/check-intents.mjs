@@ -11,6 +11,10 @@ const suggestionsGenSource = readFileSync(
   path.resolve(__dirname, '../src/content/inline/suggestionsGen.ts'),
   'utf8',
 );
+const suggestionDeckSource = readFileSync(
+  path.resolve(__dirname, '../src/content/inline/SuggestionDeck.tsx'),
+  'utf8',
+);
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: {
     module: ts.ModuleKind.CommonJS,
@@ -1225,6 +1229,22 @@ if (!waitingReturnPrompt.includes('CONTEXTO DE RETORNO')) {
 if (!waitingReturnPrompt.includes('NÃO invente peça, defeito, trinca')) {
   failed += 1;
   console.error('FAIL waiting-return prompt should prevent invented pending issue');
+}
+
+for (const required of [
+  'latestBuyerTurnNeedingReply',
+  'buyerChangedSinceLastAttempt',
+  'canAutoGenerateFromScrollState',
+  'isConversationNearBottom() || buyerChangedSinceLastAttempt',
+]) {
+  if (!suggestionDeckSource.includes(required)) {
+    failed += 1;
+    console.error(`FAIL SuggestionDeck auto-trigger missing chat-switch guard: ${required}`);
+  }
+}
+if (/const\s+last\s*=\s*state\.scraped\[state\.scraped\.length - 1\][\s\S]{0,160}last\.role !== 'buyer'/.test(suggestionDeckSource)) {
+  failed += 1;
+  console.error('FAIL SuggestionDeck should not require the final rendered message to be buyer');
 }
 
 if (failed > 0) {
