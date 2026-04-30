@@ -129,6 +129,15 @@ const cases = [
     intent: 'gratitude',
   },
   {
+    name: 'thanks plus resolved blessing is gratitude closure',
+    messages: [
+      seller('Perfeito! Separei um cupom pra você resgatar 2 rodinhas. O código é AMBIH6RAS.'),
+      buyer('Muito obrigada, que Deus te abençoe sempre, deu certo 🙏'),
+    ],
+    hasProduct: true,
+    intent: 'gratitude',
+  },
+  {
     name: 'short ok after resolved delivery stays acknowledgement',
     messages: [
       buyer('Obrigado chegou em casa com sucesso'),
@@ -576,6 +585,42 @@ if (gratitudePrompt.includes('confirme que o produto compartilhado está dispon�
   console.error('FAIL gratitude prompt leaked product_inquiry stance');
 }
 
+const resolvedGratitudePrompt = buildBatchPromptMessages({
+  scraped: [
+    buyer('Boa tarde tudo bem? Eu comprei a fruteira e vieram dois pezinhos trincados.'),
+    seller('Perfeito! Separei um cupom pra você resgatar 2 rodinhas. O código é AMBIH6RAS.'),
+    buyer('Muito obrigada, que Deus te abençoe sempre, deu certo 🙏'),
+  ],
+  product: {
+    img: '',
+    title: 'Fruteira de Chão 4 Andares com Rodinhas Cesto Organizador Plástico Multiuso para Cozinha e Frutas',
+    desc: '',
+  },
+  order: null,
+  intent: 'gratitude',
+  stances: getStancesForIntent('gratitude'),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+
+for (const required of [
+  'agradeceu e confirmou que deu certo',
+  'SE DISSE "DEU CERTO"',
+  'sem retomar detalhes do caso',
+  'Amém',
+]) {
+  if (!resolvedGratitudePrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL resolved gratitude prompt missing guardrail: ${required}`);
+  }
+}
+if (/confirme que o produto/i.test(resolvedGratitudePrompt)) {
+  failed += 1;
+  console.error('FAIL resolved gratitude prompt leaked product/sales guidance');
+}
+
 const acknowledgementPrompt = buildBatchPromptMessages({
   scraped: [
     buyer('Obrigado chegou em casa com sucesso'),
@@ -675,6 +720,19 @@ const polishedAcknowledgement = parseBatchResponse(
 if (polishedAcknowledgement !== 'Perfeito, qualquer coisa estamos à disposição.') {
   failed += 1;
   console.error(`FAIL acknowledgement polishing produced: ${polishedAcknowledgement}`);
+}
+const polishedGratitude = parseBatchResponse(
+  '{"stances":[{"key":"thanks_welcome","text":"Que bom que deu certo! Fico feliz mesmo por ter resolvido com a fruteira 😊 Se mais pra frente você precisar de outra peça, me chama por aqui que eu acompanho com você."},{"key":"thanks_imagine","text":"Entendi, fico contente que tenha funcionado 🙏 Como é a terceira compra sua com a gente, vou deixar isso registrado por aqui. Se aparecer qualquer dúvida com a fruteira, é só me chamar."},{"key":"thanks_available","text":"Perfeito, que bom saber disso! Se quiser, me fala só qual peça você resgatou agora na fruteira, que eu já deixo sua próxima solicitação mais fácil por aqui 😊"}]}',
+);
+for (const [key, text] of polishedGratitude) {
+  if (/\b(fruteira|pe[cç]a|cupom|pedido|resgat|acompanho|pr[oó]xima solicita[cç][aã]o)\b/i.test(text)) {
+    failed += 1;
+    console.error(`FAIL gratitude polishing leaked previous context for ${key}: ${text}`);
+  }
+  if (text.includes('?')) {
+    failed += 1;
+    console.error(`FAIL gratitude polishing still asks a question for ${key}: ${text}`);
+  }
 }
 
 const usageMessages = [

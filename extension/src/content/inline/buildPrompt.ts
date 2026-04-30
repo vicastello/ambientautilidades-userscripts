@@ -350,12 +350,21 @@ export function classifyIntent(
   // "Oi" in a chat with product context becomes a sales/product inquiry and
   // the assistant sounds pushy instead of simply welcoming the buyer.
   const greetingText = lower.replace(/[^a-z0-9]+/g, ' ').trim();
+  const gratitudeWordSignal =
+    /\b(obrigad[ao]s?|obg|brigad[ao]s?|valeu|vlw|agradeco|agradecid[ao]|gratidao)\b/i;
+  const resolvedClosureSignal =
+    /\b(deu certo|funcionou|consegui|resolvid[ao]|deus te abencoe|deus abencoe|abencoe sempre)\b/i;
+  const stillNeedsHelpSignal =
+    /\b(como|faco|fa[cç]o|fazer|resgatar|problema|duvida|d[uú]vida|quebrad|faltou|nao|n[aã]o)\b/i;
   if (
-    text.length < 90 &&
+    text.length < 160 &&
     !hasQ &&
-    /^(?:(?:ta bom|t[aá] bom|ta|t[aá]|ok|certo|beleza)\s+)?(?:(?:muito|mt|mto)\s+)?(?:obrigad[ao]s?|obg|brigad[ao]s?|valeu|vlw|agradeco|agradecid[ao]|gratidao)(?:\s+(?:viu|ta|t[aá]|mesmo|pela ajuda|pela atencao|por enquanto))*$/.test(
-      greetingText,
-    )
+    gratitudeWordSignal.test(greetingText) &&
+    (resolvedClosureSignal.test(greetingText) ||
+      /^(?:(?:ta bom|t[aá] bom|ta|t[aá]|ok|certo|beleza)\s+)?(?:(?:muito|mt|mto)\s+)?(?:obrigad[ao]s?|obg|brigad[ao]s?|valeu|vlw|agradeco|agradecid[ao]|gratidao)(?:\s+(?:viu|ta|t[aá]|mesmo|pela ajuda|pela atencao|por enquanto))*$/.test(
+        greetingText,
+      )) &&
+    !stillNeedsHelpSignal.test(greetingText.replace(/\bdeu certo\b/g, ''))
   ) {
     return 'gratitude';
   }
@@ -509,7 +518,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Fecha com leveza',
       emoji: '✓',
       instruction:
-        'STANCE: responda só ao agradecimento. Use algo natural como "De nada" e feche com disponibilidade curta. NÃO mencione produto, cupom, pedido, estoque, compra ou venda.',
+        'STANCE: responda só ao agradecimento. Use algo natural como "De nada" e feche com disponibilidade curta. Se o comprador disse que deu certo, reconheça que ficou feliz que resolveu. NÃO mencione produto, cupom, pedido, estoque, compra ou venda.',
     },
     {
       value: 'thanks_imagine',
@@ -517,7 +526,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Tom próximo',
       emoji: '💛',
       instruction:
-        'STANCE: responda de forma mais próxima, tipo "Imagina" ou "Por nada", e diga que segue à disposição se precisar de algo. NÃO retome o assunto anterior nem ofereça novo produto.',
+        'STANCE: responda de forma mais próxima, tipo "Imagina" ou "Por nada", e diga que segue à disposição se precisar de algo. Se o comprador mandou bênção, pode responder "Amém" de forma breve e natural. NÃO retome o assunto anterior nem ofereça novo produto.',
     },
     {
       value: 'thanks_available',
@@ -1081,8 +1090,9 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
       ];
     case 'gratitude':
       return [
-        'SITUAÇÃO: o comprador apenas agradeceu. É fechamento de conversa, não oportunidade de venda.',
-        'REGRA DE AGRADECIMENTO: responda curto e natural com variações de "De nada", "Imagina" ou "Por nada", e finalize com disponibilidade para ajudar se precisar.',
+        'SITUAÇÃO: o comprador apenas agradeceu ou agradeceu e confirmou que deu certo. É fechamento de conversa, não oportunidade de venda.',
+        'REGRA DE AGRADECIMENTO: responda curto e natural com variações de "De nada", "Imagina", "Por nada" ou "Amém" quando houver bênção, e finalize com disponibilidade para ajudar se precisar.',
+        'SE DISSE "DEU CERTO": diga que fica feliz que resolveu/deu certo, sem retomar detalhes do caso.',
         'PROIBIDO NESTE CASO: não mencione produto, cupom, pedido, estoque, preço, compra, venda, prazo ou qualquer detalhe anterior. Não faça pergunta nova.',
       ];
     case 'acknowledgement':
@@ -1535,6 +1545,12 @@ const ACKNOWLEDGEMENT_STANCE_KEYS = new Set([
   'ack_available',
 ]);
 
+const GRATITUDE_STANCE_KEYS = new Set([
+  'thanks_welcome',
+  'thanks_imagine',
+  'thanks_available',
+]);
+
 function polishReturnSuggestionText(text: string): string {
   let out = text
     .replace(/^(?:claro|perfeito|sem problema),?\s+/i, '')
@@ -1580,6 +1596,22 @@ function polishAcknowledgementSuggestionText(text: string, stanceKey?: string): 
     return 'Seguimos à disposição para ajudar no que precisar.';
   }
   return 'Perfeito, qualquer coisa estamos à disposição.';
+}
+
+function polishGratitudeSuggestionText(text: string, stanceKey?: string): string {
+  const compact = text.replace(/\s+/g, ' ').trim();
+  const leaksPreviousContext =
+    /\b(produto|fruteira|floreira|marmita|vaso|rodinha|pezinho|pe[cç]a|cupom|pedido|compra|comprar|resgatar|resgatou|solicita[cç][aã]o|estoque|rastreio|shopee|devolu[cç][aã]o|reembolso|acompanho|acompanhar|pr[oó]xima solicita[cç][aã]o)\b/i;
+  if (!compact.includes('?') && !leaksPreviousContext.test(compact) && compact.length <= 180) {
+    return compact;
+  }
+  if (stanceKey === 'thanks_imagine') {
+    return 'Imagina! Fico feliz que deu certo. Se precisar de algo mais, sigo à disposição.';
+  }
+  if (stanceKey === 'thanks_available') {
+    return 'Amém! Ficamos à disposição para ajudar no que precisar.';
+  }
+  return 'Que bom que deu certo! De nada, qualquer coisa estamos à disposição.';
 }
 
 function polishSellerDraftText(text: string): string {
@@ -1639,6 +1671,8 @@ function polishSuggestionText(text: string, stanceKey?: string): string {
       ? polishProductCardOnlySuggestionText(polished)
     : stanceKey && ACKNOWLEDGEMENT_STANCE_KEYS.has(stanceKey)
       ? polishAcknowledgementSuggestionText(polished, stanceKey)
+    : stanceKey && GRATITUDE_STANCE_KEYS.has(stanceKey)
+      ? polishGratitudeSuggestionText(polished, stanceKey)
     : stanceKey?.startsWith('draft_')
       ? polishSellerDraftText(polished)
     : polished;
