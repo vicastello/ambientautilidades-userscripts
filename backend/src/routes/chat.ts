@@ -28,6 +28,7 @@ import {
   buildResponseMemoryMessages,
   inferSuggestionContextFromMessages,
   loadRelevantResponseMemories,
+  shouldReuseContextualExample,
 } from '../lib/responseMemory.js';
 import { requireAuth, type AuthedRequest } from '../middleware/auth.js';
 import { chatLimiter } from '../middleware/rateLimit.js';
@@ -198,6 +199,12 @@ function buildSuggestionTrainingMessages(
   const hasSellerDraft = !!context?.customInstruction?.trim();
   const approved = rows
     .filter((row) => row.feedbackAction === 'accepted' || row.feedbackAction === 'edited')
+    .filter((row) =>
+      shouldReuseContextualExample({
+        sourceMetadata: row.metadataJson,
+        targetContext: context,
+      }),
+    )
     .slice(0, 3)
     .map(exampleAssistantText)
     .filter(Boolean);

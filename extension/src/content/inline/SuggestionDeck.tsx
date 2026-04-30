@@ -412,7 +412,7 @@ export function SuggestionDeck() {
         <div className="vi-deck-inline-bubbles">
           {(state.suggestionsLoading
             ? getStancesForIntent(
-                classifyIntent(state.scraped, !!state.product),
+                classifyIntent(state.scraped, !!state.product, state.order),
               ).map((st): Suggestion => ({
                 stance: st.value,
                 label: st.label,

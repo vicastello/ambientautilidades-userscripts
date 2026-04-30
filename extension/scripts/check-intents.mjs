@@ -100,6 +100,14 @@ const cases = [
     intent: 'product_card_only',
   },
   {
+    name: 'Shopee question-card shell without buyer text is product_card_only',
+    messages: [
+      buyer('Você está perguntando sobre esse produto Porta Escovas de Dente e Pasta com Tampa Plástico Para 5 Escovas Organizador Banheiro Viagem R$22,88 - R$22,90 R$27,90 Visualizar na Loja Visualizar na Central de Vendas'),
+    ],
+    hasProduct: true,
+    intent: 'product_card_only',
+  },
+  {
     name: 'pure greeting with product context stays greeting',
     messages: [buyer('Oii, tudo bem?')],
     hasProduct: true,
@@ -145,6 +153,22 @@ const cases = [
       buyer('Já fiz ontem o pagamento'),
     ],
     hasProduct: true,
+    intent: 'payment_confirmation',
+  },
+  {
+    name: 'pending order checkout help stays payment_confirmation',
+    messages: [
+      buyer('Oii boa tarde'),
+      buyer('Tudo bem? Meu nome é Amanda... vi que gostou dos nossos tênis! Posso te ajudar com algo pra finalizar a compra?'),
+    ],
+    hasProduct: true,
+    order: {
+      text: 'Status do pedido: A Pagar. Total do pedido: R$163,48.',
+      status: 'A Pagar',
+      item: {
+        title: 'Tênis Casual preto branco academia e corrida',
+      },
+    },
     intent: 'payment_confirmation',
   },
   {
@@ -210,7 +234,7 @@ const cases = [
 
 let failed = 0;
 for (const item of cases) {
-  const actual = classifyIntent(item.messages, item.hasProduct);
+  const actual = classifyIntent(item.messages, item.hasProduct, item.order ?? null);
   if (actual !== item.intent) {
     failed += 1;
     console.error(`FAIL ${item.name}: expected ${item.intent}, got ${actual}`);
@@ -272,6 +296,9 @@ for (const required of [
   'ACOLHEDORA',
   'PADRÃO DE ATENDIMENTO',
   'comprador só enviou/selecionou os vasos redondos',
+  'sem pergunta escrita',
+  'disponibilidade/catálogo/variação/boa saída',
+  'Não confirme estoque, disponibilidade, catálogo, boa saída ou variação',
 ]) {
   if (!productOnlyPrompt.includes(required)) {
     failed += 1;
@@ -328,6 +355,20 @@ const fruitStandMention = productShortMention(
 if (fruitStandMention !== 'a fruteira') {
   failed += 1;
   console.error(`FAIL fruteira with rodinhas should not become replacement parts: ${fruitStandMention}`);
+}
+
+const toothbrushHolderMention = productShortMention(
+  {
+    img: '',
+    title: 'Porta Escovas de Dente e Pasta com Tampa Plástico Para 5 Escovas Organizador Banheiro Viagem',
+    desc: '',
+  },
+  null,
+  null,
+);
+if (toothbrushHolderMention !== 'o porta escovas') {
+  failed += 1;
+  console.error(`FAIL porta escovas should get specific short mention: ${toothbrushHolderMention}`);
 }
 
 const fruitStandPrompt = buildBatchPromptMessages({
@@ -579,7 +620,7 @@ const polished = parseBatchResponse(
 ).get('offer_product_help');
 if (
   polished !==
-  'Posso te ajudar com medidas, variações, envio ou compra. Me fala o que você quer saber.'
+  'Posso te orientar sobre medidas, detalhes ou uso desse produto. Qual ponto você quer ver?'
 ) {
   failed += 1;
   console.error(`FAIL suggestion polishing produced: ${polished}`);
@@ -610,6 +651,23 @@ if (
 ) {
   failed += 1;
   console.error(`FAIL product-card agreement opener polishing produced: ${polishedProductHelp}`);
+}
+const sanitizedProductOnlyTexts = parseBatchResponse(
+  '{"stances":[{"key":"ask_product_question","text":"Claro! Temos esse produto disponível em estoque e ele é de boa saída. Quer comprar?"},{"key":"offer_product_help","text":"Entendi, posso te mostrar as variações do catálogo para você comprar."},{"key":"clarify_intent","text":"Perfeito, a fruteira está disponível para venda. Qual variação você quer?"}]}',
+);
+for (const [key, text] of sanitizedProductOnlyTexts) {
+  if (/^(claro|entendi|perfeito|certo|sem problema)\b/i.test(text)) {
+    failed += 1;
+    console.error(`FAIL product-card-only sanitized text still has agreement opener for ${key}: ${text}`);
+  }
+  if (/\b(dispon[ií]vel|disponibilidade|estoque|cat[aá]logo|boa sa[ií]da|varia[cç][aãõ]o|varia[cç][oõ]es|vende(?:r|mos)?|venda|comprar)\b/i.test(text)) {
+    failed += 1;
+    console.error(`FAIL product-card-only sanitized text still has sales/availability assertion for ${key}: ${text}`);
+  }
+  if (!/\b(d[uú]vida|qual ponto|me manda)\b/i.test(text)) {
+    failed += 1;
+    console.error(`FAIL product-card-only sanitized text does not ask the buyer doubt for ${key}: ${text}`);
+  }
 }
 const polishedAcknowledgement = parseBatchResponse(
   '{"stances":[{"key":"ack_perfect","text":"Entendi, vale acompanhar em Meus Pedidos > Ver detalhes/Rastrear entrega. Vou enviar o botão do suporte da Shopee."}]}',

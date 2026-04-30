@@ -27,7 +27,7 @@ export function buildSuggestionTrainingContext(
     length: state.length,
     useEmojis: state.useEmojis,
     customInstruction: truncateText(state.customInstruction, 500) ?? null,
-    intent: classifyIntent(state.scraped, !!state.product),
+    intent: classifyIntent(state.scraped, !!state.product, state.order),
     selectedStance,
     messages: state.scraped
       .slice(-10)

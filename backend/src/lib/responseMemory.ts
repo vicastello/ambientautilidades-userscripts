@@ -50,6 +50,10 @@ export interface MemoryCandidate {
   memoryHash: string;
 }
 
+type ContextBoundRow = Pick<AiResponseMemory, 'intent' | 'productKey' | 'keywordsJson' | 'weight'> & {
+  contextJson?: unknown;
+};
+
 const STOPWORDS = new Set([
   'ainda',
   'algo',
@@ -147,6 +151,38 @@ const IMPORTANT_TERMS = [
   'dimensao',
 ];
 
+const GENERIC_MATCH_TERMS = new Set([
+  'pedido',
+  'produto',
+  'comprado',
+  'visivel',
+  'valor',
+  'item',
+  'enviado',
+  'mensagem',
+  'fallback',
+  'complaint',
+  'product',
+  'usage',
+  'open',
+  'question',
+  'user',
+  'assistant',
+  'vamos',
+  'vou',
+  'pode',
+  'podemos',
+  'ajudar',
+  'ajudo',
+  'orientar',
+  'oriento',
+  'retorno',
+  'enviar',
+  'envio',
+  'link',
+  'shopee',
+]);
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -183,6 +219,103 @@ function wordsFrom(value: string): string[] {
     .split(/\s+/)
     .map((word) => word.trim())
     .filter((word) => word.length >= 4 && !STOPWORDS.has(word));
+}
+
+function isSpecificMatchKeyword(value: string): boolean {
+  const normalized = normalize(value);
+  return Boolean(normalized) && !GENERIC_MATCH_TERMS.has(normalized);
+}
+
+function productKeysLookRelated(a: string | null | undefined, b: string | null | undefined): boolean {
+  const left = normalize(a).replace(/\s+/g, ' ').trim();
+  const right = normalize(b).replace(/\s+/g, ' ').trim();
+  if (!left || !right) return true;
+  if (left === right) return true;
+  if (left.includes(right) || right.includes(left)) return true;
+  const leftWords = left.split(' ').filter((word) => word.length >= 4);
+  const rightWords = new Set(right.split(' ').filter((word) => word.length >= 4));
+  const overlap = leftWords.filter((word) => rightWords.has(word));
+  return overlap.length >= 2;
+}
+
+function contextProductTitle(context: SuggestionContextLike | null): string | null {
+  return (
+    cleanText(context?.order?.item?.title, 240) ||
+    cleanText(context?.product?.title, 240) ||
+    null
+  );
+}
+
+function contextProductKey(context: SuggestionContextLike | null): string | null {
+  return productKeyFromTitle(contextProductTitle(context));
+}
+
+function normalizedOrderStatus(context: SuggestionContextLike | null): string {
+  return normalize(context?.order?.status).replace(/\s+/g, ' ').trim();
+}
+
+function isAPagarStatus(context: SuggestionContextLike | null): boolean {
+  const status = normalizedOrderStatus(context);
+  return status === 'a pagar' || status === 'aguardando pagamento';
+}
+
+function isProductCardOnlyContext(context: SuggestionContextLike | null): boolean {
+  const values = [context?.source, context?.intent, context?.selectedStance]
+    .map((value) => normalize(value))
+    .filter(Boolean);
+  return values.some((value) => value.includes('product_card_only'));
+}
+
+function requiresProductIsolation(context: SuggestionContextLike | null): boolean {
+  return isProductCardOnlyContext(context) || isAPagarStatus(context);
+}
+
+function extractSuggestionContextFromMetadata(metadata: unknown): SuggestionContextLike | null {
+  if (!isRecord(metadata)) return null;
+  return parseContext(metadata.suggestionContext);
+}
+
+export function shouldReuseContextualExample(params: {
+  sourceContext?: unknown;
+  sourceMetadata?: unknown;
+  targetContext: SuggestionContextLike | null;
+}): boolean {
+  const targetContext = params.targetContext;
+  const sourceContext =
+    parseContext(params.sourceContext) ?? extractSuggestionContextFromMetadata(params.sourceMetadata);
+
+  if (!targetContext) return false;
+  if (!sourceContext) return !requiresProductIsolation(targetContext);
+  if (sourceContext.intent && targetContext.intent && sourceContext.intent !== targetContext.intent) {
+    return false;
+  }
+
+  const sourceProductKey = contextProductKey(sourceContext);
+  const targetProductKey = contextProductKey(targetContext);
+  if (sourceProductKey && targetProductKey && !productKeysLookRelated(sourceProductKey, targetProductKey)) {
+    return false;
+  }
+
+  const sourceStatus = normalizedOrderStatus(sourceContext);
+  const targetStatus = normalizedOrderStatus(targetContext);
+  if (
+    (isAPagarStatus(sourceContext) || isAPagarStatus(targetContext)) &&
+    sourceStatus &&
+    targetStatus &&
+    sourceStatus !== targetStatus
+  ) {
+    return false;
+  }
+
+  if (requiresProductIsolation(sourceContext) || requiresProductIsolation(targetContext)) {
+    return Boolean(
+      sourceProductKey &&
+        targetProductKey &&
+        productKeysLookRelated(sourceProductKey, targetProductKey),
+    );
+  }
+
+  return true;
 }
 
 export function extractMemoryKeywords(
@@ -308,31 +441,47 @@ function overlapScore(a: string[], b: string[]): number {
 }
 
 export function scoreMemoryForContext(
-  row: Pick<AiResponseMemory, 'intent' | 'productKey' | 'keywordsJson' | 'weight'>,
+  row: ContextBoundRow,
   context: SuggestionContextLike | null,
 ): number {
   if (!context) return 0;
   if (row.intent && context.intent && row.intent !== context.intent) return 0;
 
-  const contextProductTitle =
-    cleanText(context.order?.item?.title, 240) ||
-    cleanText(context.product?.title, 240) ||
-    null;
-  const contextProductKey = productKeyFromTitle(contextProductTitle);
-  const contextKeywords = extractMemoryKeywords('', context);
-  const memoryKeywords = keywordsFromRow(row);
+  const rowContext = parseContext(row.contextJson);
+  if (
+    rowContext &&
+    !shouldReuseContextualExample({
+      sourceContext: rowContext,
+      targetContext: context,
+    })
+  ) {
+    return 0;
+  }
+
+  const targetProductKey = contextProductKey(context);
+  if (
+    row.productKey &&
+    targetProductKey &&
+    !productKeysLookRelated(row.productKey, targetProductKey)
+  ) {
+    return 0;
+  }
+
+  const contextKeywords = extractMemoryKeywords('', context).filter(isSpecificMatchKeyword);
+  const memoryKeywords = keywordsFromRow(row).filter(isSpecificMatchKeyword);
 
   let score = 0;
   let productScore = 0;
   if (row.intent && context.intent && row.intent === context.intent) score += 5;
-  if (row.productKey && contextProductKey) {
-    if (row.productKey === contextProductKey) productScore = 6;
-    else if (row.productKey.includes(contextProductKey) || contextProductKey.includes(row.productKey)) {
+  if (row.productKey && targetProductKey) {
+    if (row.productKey === targetProductKey) productScore = 6;
+    else if (row.productKey.includes(targetProductKey) || targetProductKey.includes(row.productKey)) {
       productScore = 3;
     }
   }
   const keywordOverlap = overlapScore(memoryKeywords, contextKeywords);
-  if (productScore === 0 && keywordOverlap === 0) return 0;
+  if (requiresProductIsolation(context) && targetProductKey && productScore === 0) return 0;
+  if (productScore === 0 && keywordOverlap < 2) return 0;
   score += productScore;
   score += Math.min(keywordOverlap * 2, 12);
   score += Math.min(Math.max(row.weight - 1, 0), 3);

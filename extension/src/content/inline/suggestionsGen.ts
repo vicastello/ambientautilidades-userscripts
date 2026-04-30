@@ -215,7 +215,7 @@ function fallbackTextsForIntent(
   if (intent === 'product_card_only') {
     return [
       `Oi, boa noite! Me fala qual é sua dúvida sobre ${item} que eu te ajudo.`,
-      `Posso te ajudar com medidas, detalhes, envio ou compra de ${item}. Qual ponto você quer ver primeiro?`,
+      `Posso te orientar sobre medidas, detalhes ou uso de ${item}. Qual ponto você quer ver primeiro?`,
       `Fico à disposição pra te orientar sobre ${item}. Me conta o que você quer confirmar que eu te ajudo com calma.${smile}`,
     ];
   }
@@ -383,7 +383,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
   const useEmojis = targetUseEmojis;
 
   // Classify intent + pick stance triplet for this conversation type.
-  const intent = classifyIntent(s.scraped, !!s.product);
+  const intent = classifyIntent(s.scraped, !!s.product, s.order);
   const stances = hasCustomDraft ? getSellerDraftStances() : getStancesForIntent(intent);
   const shortProductName = productShortMention(s.product, s.order);
   const knownBuyerFacts = extractKnownBuyerFacts(s.scraped);

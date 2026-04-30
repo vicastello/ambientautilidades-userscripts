@@ -5,6 +5,7 @@ import {
   inferSuggestionContextFromMessages,
   productKeyFromTitle,
   scoreMemoryForContext,
+  shouldReuseContextualExample,
 } from '../lib/responseMemory.js';
 
 const context = {
@@ -116,6 +117,138 @@ const keywords = extractMemoryKeywords('Não peça confirmação de cor visível
 });
 assert.ok(keywords.includes('pedido'));
 assert.ok(keywords.includes('marrom'));
+
+assert.equal(
+  scoreMemoryForContext(
+    {
+      intent: 'fallback',
+      productKey: productKeyFromTitle('Kit Vasos Cuia N28 4,4L Suspensos com Gancho'),
+      keywordsJson: ['pedido', 'produto', 'fallback', 'link'],
+      weight: 1,
+    },
+    {
+      intent: 'fallback',
+      order: {
+        status: 'A Pagar',
+        item: { title: 'Tênis Casual preto branco academia e corrida' },
+      },
+      messages: [
+        {
+          role: 'user',
+          content: 'Oii boa tarde. Posso te ajudar com algo pra finalizar a compra?',
+        },
+      ],
+    },
+  ),
+  0,
+);
+
+const productCardOnlyContext = {
+  version: 1 as const,
+  source: 'product_card_only',
+  intent: 'product_card_only',
+  product: { title: 'Tênis Casual preto branco academia e corrida' },
+  messages: [{ role: 'user', content: 'Produto sem mensagem do comprador.' }],
+};
+assert.equal(
+  scoreMemoryForContext(
+    {
+      intent: 'product_card_only',
+      productKey: null,
+      keywordsJson: ['produto sem mensagem', 'foto', 'link'],
+      weight: 4,
+    },
+    productCardOnlyContext,
+  ),
+  0,
+);
+assert.equal(
+  scoreMemoryForContext(
+    {
+      intent: 'product_card_only',
+      productKey: productKeyFromTitle('Kit Vasos Cuia N28 4,4L Suspensos com Gancho'),
+      keywordsJson: ['produto sem mensagem', 'foto', 'link'],
+      weight: 4,
+      contextJson: {
+        source: 'product_card_only',
+        intent: 'product_card_only',
+        product: { title: 'Kit Vasos Cuia N28 4,4L Suspensos com Gancho' },
+      },
+    },
+    productCardOnlyContext,
+  ),
+  0,
+);
+assert.ok(
+  scoreMemoryForContext(
+    {
+      intent: 'product_card_only',
+      productKey: productKeyFromTitle('Tênis Casual preto branco academia e corrida'),
+      keywordsJson: ['produto sem mensagem', 'foto', 'corrida'],
+      weight: 2,
+      contextJson: productCardOnlyContext,
+    },
+    productCardOnlyContext,
+  ) >= 10,
+);
+
+const pagarTenisContext = {
+  intent: 'fallback',
+  order: {
+    status: 'A Pagar',
+    item: { title: 'Tênis Casual preto branco academia e corrida' },
+  },
+  messages: [{ role: 'user', content: 'Oii boa tarde. Posso ajudar a finalizar a compra?' }],
+};
+assert.equal(
+  scoreMemoryForContext(
+    {
+      intent: 'fallback',
+      productKey: null,
+      keywordsJson: ['finalizar', 'compra', 'link', 'ajudar'],
+      weight: 5,
+    },
+    pagarTenisContext,
+  ),
+  0,
+);
+assert.equal(
+  shouldReuseContextualExample({
+    sourceMetadata: {
+      suggestionContext: {
+        intent: 'fallback',
+        order: {
+          status: 'A Pagar',
+          item: { title: 'Kit Vasos Cuia N28 4,4L Suspensos com Gancho' },
+        },
+      },
+    },
+    targetContext: pagarTenisContext,
+  }),
+  false,
+);
+assert.equal(
+  shouldReuseContextualExample({
+    sourceMetadata: {
+      suggestionContext: {
+        intent: 'fallback',
+        order: {
+          status: 'A Pagar',
+          item: { title: 'Tênis Casual preto branco academia e corrida' },
+        },
+      },
+    },
+    targetContext: pagarTenisContext,
+  }),
+  true,
+);
+assert.equal(
+  shouldReuseContextualExample({
+    sourceMetadata: null,
+    targetContext: productCardOnlyContext,
+  }),
+  false,
+);
 
 // eslint-disable-next-line no-console
 console.log('[response-memory] checks passed');

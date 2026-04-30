@@ -243,10 +243,22 @@ function cleanProductTitleFromText(raw: string): string {
 
 function isBareProductCardText(text: string): boolean {
   const cleaned = (text || '').replace(/\s+/g, ' ').trim();
-  if (!/^Produto/i.test(cleaned)) return false;
-  if (!/R\$\s*\d/.test(cleaned)) return false;
   const normalized = normalizeForIntent(cleaned);
-  return !/(tem|possui|possuem|vende|serve|cabe|funciona|como|qual|quais|quando|porque|por que|pode|consegue|duvida|d[uú]vida|\?)/i.test(
+
+  const startsAsProductCard =
+    /^produto\b/i.test(cleaned) ||
+    /^voce esta perguntando sobre (?:esse|este) produto\b/i.test(normalized) ||
+    /^o cliente esta perguntando sobre (?:esse|este) produto\b/i.test(normalized);
+  if (!startsAsProductCard) return false;
+
+  const hasProductPayload =
+    /R\$\s*\d/.test(cleaned) ||
+    /\bvisualizar na loja\b/i.test(normalized) ||
+    /\bcentral de vendas\b/i.test(normalized) ||
+    cleaned.length > 70;
+  if (!hasProductPayload) return false;
+
+  return !/(^|\s)(tem|possui|possuem|vende|serve|cabe|funciona|como|qual|quais|quando|porque|por que|pode|consegue|duvida|d[uú]vida)(\s|$)|\?/i.test(
     normalized,
   );
 }
