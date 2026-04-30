@@ -32,6 +32,7 @@ vm.runInNewContext(outputText, context, { filename: 'buildPrompt.cjs' });
 const {
   buildBatchPromptMessages,
   classifyIntent,
+  conversationSubjectShortMention,
   getSellerDraftStances,
   getStancesForIntent,
   parseBatchResponse,
@@ -44,6 +45,7 @@ if (typeof classifyIntent !== 'function') {
 }
 if (
   typeof buildBatchPromptMessages !== 'function' ||
+  typeof conversationSubjectShortMention !== 'function' ||
   typeof getSellerDraftStances !== 'function' ||
   typeof getStancesForIntent !== 'function' ||
   typeof parseBatchResponse !== 'function' ||
@@ -402,6 +404,49 @@ if (!fruitStandPrompt.includes('Nome curto para falar do produto: a fruteira')) 
 if (fruitStandPrompt.includes('Nome curto para falar do produto: as peças de reposição')) {
   failed += 1;
   console.error('FAIL fruteira prompt leaked replacement parts short name');
+}
+
+const wallmeilanProduct = {
+  img: '',
+  title: 'Fruteira de Chão 4 Andares com Rodinhas Cesto Organizador Plástico Multiuso para Cozinha e Frutas',
+  desc: '',
+};
+const wallmeilanWithReplacementLink = [
+  buyer('Boa tarde tudo bem? Eu comprei a fruteira, essa já é a terceira que compro com vcs, mas veio dois pezinhos trincados.'),
+  seller('Perfeito! Separei um cupom pra você resgatar 2 rodinhas 😊 O código é AMBIH6RAS.'),
+  seller('Escolhemos para você - compre agora! Peças de Reposição para Fruteira Rainha Rodinha,Kit com 2 R$18,90 x1 Visualizado'),
+  buyer('Como faço para resgatar?'),
+];
+const wallmeilanSubject = conversationSubjectShortMention(
+  wallmeilanWithReplacementLink,
+  wallmeilanProduct,
+  null,
+);
+if (wallmeilanSubject !== 'as rodinhas') {
+  failed += 1;
+  console.error(`FAIL recent replacement link should become active subject: ${wallmeilanSubject}`);
+}
+const wallmeilanRedeemPrompt = buildBatchPromptMessages({
+  scraped: wallmeilanWithReplacementLink,
+  product: wallmeilanProduct,
+  order: null,
+  intent: 'open_question',
+  stances: getStancesForIntent('open_question'),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+for (const required of [
+  'Assunto mais recente da conversa: Peças de Reposição para Fruteira Rainha Rodinha,Kit com 2',
+  'Produto do topo da conversa: Fruteira de Chão 4 Andares',
+  'Nome curto para falar do produto: as rodinhas',
+  'o produto do topo da conversa é anterior',
+]) {
+  if (!wallmeilanRedeemPrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL replacement-link prompt missing recent-subject guardrail: ${required}`);
+  }
 }
 
 const paymentPrompt = buildBatchPromptMessages({

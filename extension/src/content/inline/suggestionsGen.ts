@@ -17,11 +17,11 @@ import { panelStore, type Suggestion } from '../state/panelStore';
 import {
   buildBatchPromptMessages,
   classifyIntent,
+  conversationSubjectShortMention,
   extractKnownBuyerFacts,
   getStancesForIntent,
   getSellerDraftStances,
   parseBatchResponse,
-  productShortMention,
   SELLER_DRAFT_REWRITE_FIDELITY,
   suggestionKey,
   type AttendantGender,
@@ -385,7 +385,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
   // Classify intent + pick stance triplet for this conversation type.
   const intent = classifyIntent(s.scraped, !!s.product, s.order);
   const stances = hasCustomDraft ? getSellerDraftStances() : getStancesForIntent(intent);
-  const shortProductName = productShortMention(s.product, s.order);
+  const shortProductName = conversationSubjectShortMention(s.scraped, s.product, s.order);
   const knownBuyerFacts = extractKnownBuyerFacts(s.scraped);
   const variationProfile = pickVariationProfile({
     key,

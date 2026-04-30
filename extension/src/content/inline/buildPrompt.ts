@@ -181,6 +181,69 @@ function titlesLookRelated(a?: string | null, b?: string | null): boolean {
   return overlap.length >= 2;
 }
 
+function titleFromProductCardText(text: string): string {
+  let compact = (text || '').replace(/\s+/g, ' ').trim();
+  if (!compact) return '';
+  const hasCardMarker =
+    /Escolhemos para voc[eê]\s*-\s*compre agora!?/i.test(compact) ||
+    /Voc[eê] est[aá] perguntando sobre (?:esse|este) produto/i.test(compact) ||
+    /O cliente est[aá] perguntando sobre (?:esse|este) produto/i.test(compact) ||
+    /^Produto\b/i.test(compact) ||
+    (/R\$\s*\d/.test(compact) && /\b(?:Visualizado|x\s*\d+|Adicionar ao carrinho|Convite de Compra)\b/i.test(compact));
+  if (!hasCardMarker) return '';
+  compact = compact
+    .replace(/^.*?Escolhemos para voc[eê]\s*-\s*compre agora!?\s*/i, '')
+    .replace(/^.*?Voc[eê] est[aá] perguntando sobre (?:esse|este) produto\s*/i, '')
+    .replace(/^.*?O cliente est[aá] perguntando sobre (?:esse|este) produto\s*/i, '')
+    .replace(/^Produto\s*/i, '')
+    .replace(/\bVisualizado\b.*$/i, '')
+    .trim();
+  const priceIndex = compact.search(/R\$\s*\d/);
+  if (priceIndex > 0) compact = compact.slice(0, priceIndex);
+  compact = compact
+    .replace(/\b(?:Adicionar ao carrinho|Concluir compra|Convite de Compra)\b.*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (compact.length < 8 || compact.length > 240) return '';
+  if (/^(ol[aá]|oi|boa noite|boa tarde|bom dia)\b/i.test(compact)) return '';
+  return compact;
+}
+
+function subjectTitleFromRecentText(text: string): string {
+  const normalized = normalizeIntentText(text);
+  if (/\b(?:resgatar|cupom|link|comprar|peca|pe[cç]a|reposi[cç][aã]o|avulsa)\b.{0,80}\brodinhas?\b|\brodinhas?\b.{0,80}\b(?:resgatar|cupom|link|comprar|peca|pe[cç]a|reposi[cç][aã]o|avulsa)\b/i.test(normalized)) {
+    return 'Rodinhas de reposição';
+  }
+  if (/\b(?:resgatar|cupom|link|comprar|peca|pe[cç]a|reposi[cç][aã]o|avulsa)\b.{0,80}\bp[eé]zinhos?\b|\bp[eé]zinhos?\b.{0,80}\b(?:resgatar|cupom|link|comprar|peca|pe[cç]a|reposi[cç][aã]o|avulsa)\b/i.test(normalized)) {
+    return 'Pezinhos de reposição';
+  }
+  return '';
+}
+
+export function conversationSubjectProduct(
+  scraped: ScrapedMessage[],
+  product: ScrapedProduct | null,
+  order: ScrapedOrder | null,
+): ScrapedProduct | null {
+  const recent = scraped.slice(-8).reverse();
+  for (const message of recent) {
+    const text = (message.text || '').replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    const cardTitle = message.role === 'seller' ? titleFromProductCardText(text) : '';
+    const inferredTitle = message.role === 'seller' ? subjectTitleFromRecentText(text) : '';
+    const title = cardTitle || inferredTitle;
+    if (!title) continue;
+    const subject: ScrapedProduct = { img: '', title, desc: '' };
+    const mention = productShortMention(subject, null);
+    if (!mention) continue;
+    const baseTitle = product?.title || order?.item?.title || '';
+    if (!baseTitle || !titlesLookRelated(title, baseTitle) || /\brodinhas?|p[eé]zinhos?\b/i.test(normalizeIntentText(title))) {
+      return subject;
+    }
+  }
+  return null;
+}
+
 function isProductCardOnlyText(text: string): boolean {
   const compact = (text || '').replace(/\s+/g, ' ').trim();
   if (/^\[produto enviado sem mensagem\]$/i.test(compact)) return true;
@@ -229,6 +292,13 @@ export function productShortMention(
       ? 'o vaso redondo'
       : 'os vasos redondos';
   }
+  if (
+    /\brodinhas?\b/.test(normalized) &&
+    (/\brodinha\s*,?\s*kit\b/.test(normalized) || /\bkit\s+com\s+\d+\b/.test(normalized))
+  ) {
+    return 'as rodinhas';
+  }
+  if (/\bp[eé]zinhos?\b/.test(normalized)) return 'os pezinhos';
   if (/\bpe[cç]as?\s+de\s+reposi[cç][aã]o\b/.test(normalized)) {
     return 'as peças de reposição';
   }
@@ -270,6 +340,14 @@ export function productShortMention(
   if (!words.length) return '';
   const phrase = words.join(' ');
   return phrase.endsWith('s') ? `os ${phrase}` : `o ${phrase}`;
+}
+
+export function conversationSubjectShortMention(
+  scraped: ScrapedMessage[],
+  product: ScrapedProduct | null,
+  order: ScrapedOrder | null,
+): string {
+  return productShortMention(conversationSubjectProduct(scraped, product, order) ?? product, order);
 }
 
 export interface KnownBuyerFacts {
@@ -1181,8 +1259,12 @@ export function buildPromptMessages({
   const date = now ?? new Date();
   const greeting = getGreeting(date);
   const isFirst = isFirstHumanSellerReply(scraped);
-  const shortProductName = productShortMention(product, order);
+  const recentSubjectProduct = conversationSubjectProduct(scraped, product, order);
+  const contextProduct = recentSubjectProduct ?? product;
+  const shortProductName = productShortMention(contextProduct, recentSubjectProduct ? null : order);
   const orderMatchesActiveProduct = titlesLookRelated(product?.title, order?.item?.title);
+  const recentSubjectDiffersFromHeader =
+    !!recentSubjectProduct?.title && !!product?.title && !titlesLookRelated(recentSubjectProduct.title, product.title);
 
   // ---- Behavioral context (as a leading user message) --------------------
   const behaviour: string[] = [];
@@ -1233,6 +1315,16 @@ export function buildPromptMessages({
     behaviour.push(
       `PERSONALIZAÇÃO: o cliente está vendo ${shortProductName}. Use esse nome curto uma vez quando soar natural, especialmente em vez de "esse produto". Exemplo: "sobre ${shortProductName}". Não use o título completo do anúncio.`,
     );
+  }
+  if (recentSubjectProduct?.title) {
+    behaviour.push(
+      `ASSUNTO RECENTE: a conversa passou a tratar de "${recentSubjectProduct.title}". Use esse assunto recente para interpretar a dúvida atual.`,
+    );
+    if (recentSubjectDiffersFromHeader) {
+      behaviour.push(
+        'ATENÇÃO DE CONTEXTO: o produto do topo da conversa é anterior. Não responda como se a dúvida atual ainda fosse sobre ele quando o histórico recente fala da peça/link enviado depois.',
+      );
+    }
   }
   const recentBuyerText = scraped
     .filter((m) => m.role === 'buyer')
@@ -1315,9 +1407,16 @@ export function buildPromptMessages({
 
   // ---- Static context (produto, sidebar) --------------------------------
   const factual: string[] = [];
+  if (recentSubjectProduct?.title) {
+    factual.push(`Assunto mais recente da conversa: ${recentSubjectProduct.title}`);
+  }
   if (product?.title) {
-    factual.push(`Produto ativo da conversa: ${product.title}`);
-    if (order?.item?.title && !orderMatchesActiveProduct) {
+    factual.push(
+      recentSubjectDiffersFromHeader
+        ? `Produto do topo da conversa: ${product.title}`
+        : `Produto ativo da conversa: ${product.title}`,
+    );
+    if (!recentSubjectProduct?.title && order?.item?.title && !orderMatchesActiveProduct) {
       behaviour.push(
         'ATENÇÃO: a sidebar/pedido parece mencionar outro produto. Ignore esse nome divergente; responda sobre o produto ativo da conversa.',
       );
@@ -1431,7 +1530,8 @@ export function suggestionKey(
   product: ScrapedProduct | null,
   order: ScrapedOrder | null,
 ): string {
-  return `${conversationKey(scraped)}|ctx:${visibleContextKey(product, order)}`;
+  const subject = conversationSubjectProduct(scraped, product, order);
+  return `${conversationKey(scraped)}|topic:${normalizeKeyPart(subject?.title)}|ctx:${visibleContextKey(product, order)}`;
 }
 
 /**

@@ -1,6 +1,6 @@
 import type { SuggestionTrainingContext } from '@/shared/types';
 import { panelStore } from '../state/panelStore';
-import { classifyIntent, suggestionKey } from './buildPrompt';
+import { classifyIntent, conversationSubjectProduct, suggestionKey } from './buildPrompt';
 
 function truncateText(value: string | undefined, max: number): string | undefined {
   const text = (value ?? '').replace(/\s+/g, ' ').trim();
@@ -15,6 +15,8 @@ export function buildSuggestionTrainingContext(
   const visibleFacts = (state.order?.facts ?? []).filter(
     (fact) => !/^ID do pedido visível:/i.test(fact),
   );
+  const subjectProduct = conversationSubjectProduct(state.scraped, state.product, state.order);
+  const contextProduct = subjectProduct ?? state.product;
 
   return {
     version: 1,
@@ -36,10 +38,10 @@ export function buildSuggestionTrainingContext(
         content: truncateText(msg.text, 1_000) ?? '',
       }))
       .filter((msg) => msg.content.length > 0),
-    product: state.product
+    product: contextProduct
       ? {
-          title: truncateText(state.product.title, 240),
-          desc: truncateText(state.product.desc, 320),
+          title: truncateText(contextProduct.title, 240),
+          desc: truncateText(contextProduct.desc, 320),
         }
       : null,
     order: state.order
