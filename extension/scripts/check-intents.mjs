@@ -114,6 +114,14 @@ const cases = [
     intent: 'product_card_only',
   },
   {
+    name: 'product title containing rodinhas is product_card_only, not usage',
+    messages: [
+      buyer('Fruteira de Chão 4 Andares com Rodinhas Cesto Organizador Plástico Multiuso para Cozinha e Frutas R$67,89 R$98,90 Visualizar na Loja Visualizar na Central de Vendas'),
+    ],
+    hasProduct: true,
+    intent: 'product_card_only',
+  },
+  {
     name: 'pure greeting with product context stays greeting',
     messages: [buyer('Oii, tudo bem?')],
     hasProduct: true,
@@ -408,6 +416,44 @@ if (!fruitStandPrompt.includes('Nome curto para falar do produto: a fruteira')) 
 if (fruitStandPrompt.includes('Nome curto para falar do produto: as peças de reposição')) {
   failed += 1;
   console.error('FAIL fruteira prompt leaked replacement parts short name');
+}
+
+const fruitStandTitleOnlyMessages = [
+  buyer(
+    'Fruteira de Chão 4 Andares com Rodinhas Cesto Organizador Plástico Multiuso para Cozinha e Frutas R$67,89 R$98,90 Visualizar na Loja Visualizar na Central de Vendas',
+  ),
+];
+const fruitStandTitleOnlyIntent = classifyIntent(fruitStandTitleOnlyMessages, true);
+const fruitStandTitleOnlyPrompt = buildBatchPromptMessages({
+  scraped: fruitStandTitleOnlyMessages,
+  product: {
+    img: '',
+    title: 'Fruteira de Chão 4 Andares com Rodinhas Cesto Organizador Plástico Multiuso para Cozinha e Frutas',
+    desc: '',
+  },
+  order: null,
+  intent: fruitStandTitleOnlyIntent,
+  stances: getStancesForIntent(fruitStandTitleOnlyIntent),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+if (!fruitStandTitleOnlyPrompt.includes('comprador só enviou/selecionou a fruteira')) {
+  failed += 1;
+  console.error('FAIL fruteira title-only prompt did not stay in product-only flow');
+}
+if (!fruitStandTitleOnlyPrompt.includes('[comprador enviou/selecionou o produto sem pergunta escrita]')) {
+  failed += 1;
+  console.error('FAIL fruteira title-only prompt did not sanitize buyer title in history');
+}
+if (fruitStandTitleOnlyPrompt.includes('DADO INFORMADO PELO COMPRADOR: peça mencionada: rodinha')) {
+  failed += 1;
+  console.error('FAIL fruteira title-only prompt treated title rodinhas as buyer fact');
+}
+if (!fruitStandTitleOnlyPrompt.includes('palavras do nome do produto, como rodinha')) {
+  failed += 1;
+  console.error('FAIL fruteira title-only prompt missing title-word guardrail');
 }
 
 const wallmeilanProduct = {
@@ -741,10 +787,17 @@ const polishedProductHelp = parseBatchResponse(
 ).get('offer_product_help');
 if (
   polishedProductHelp !==
-  'Na fruteira eu posso te orientar sobre montagem, rodinhas ou organização dos cestos.'
+  'Posso te orientar sobre medidas, detalhes ou uso desse produto. Qual ponto você quer ver?'
 ) {
   failed += 1;
   console.error(`FAIL product-card agreement opener polishing produced: ${polishedProductHelp}`);
+}
+const polishedProductPartGuess = parseBatchResponse(
+  '{"stances":[{"key":"ask_product_question","text":"Entendi, é a rodinha da fruteira. Para eu te orientar certinho, me manda uma foto da peça e do encaixe."}]}',
+).get('ask_product_question');
+if (/\brodinha|pe[cç]a|foto|encaixe\b/i.test(polishedProductPartGuess || '')) {
+  failed += 1;
+  console.error(`FAIL product-card-only polishing kept guessed part from title: ${polishedProductPartGuess}`);
 }
 const sanitizedProductOnlyTexts = parseBatchResponse(
   '{"stances":[{"key":"ask_product_question","text":"Claro! Temos esse produto disponível em estoque e ele é de boa saída. Quer comprar?"},{"key":"offer_product_help","text":"Entendi, posso te mostrar as variações do catálogo para você comprar."},{"key":"clarify_intent","text":"Perfeito, a fruteira está disponível para venda. Qual variação você quer?"}]}',

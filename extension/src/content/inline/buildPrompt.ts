@@ -265,11 +265,49 @@ function isProductCardOnlyText(text: string): boolean {
   return !nonCardQuestion.test(normalized);
 }
 
+function isLikelyProductTitleOnlyText(text: string, hasProduct: boolean): boolean {
+  if (!hasProduct) return false;
+  const compact = (text || '').replace(/\s+/g, ' ').trim();
+  if (!compact || compact.includes('?')) return false;
+  if (isProductCardOnlyText(compact)) return true;
+  const normalized = normalizeIntentText(compact);
+  const hasCustomerAction =
+    /(^|\s)(comprei|comprou|veio|chegou|gostaria|queria|quero|preciso|procuro|vcs|voces|voc[eê]s|tem|t[eê]m|vende|como|faco|fa[cç]o|nao|n[aã]o|falt|quebr|trinc|defeit|paguei|pagamento|obrigad|valeu|demora|entrega|resgatar|cupom|deu certo)(\s|$)/i.test(
+      normalized,
+    );
+  if (hasCustomerAction) return false;
+  const hasTitleShape =
+    /R\$\s*\d/.test(compact) ||
+    /\b(?:visualizar na loja|central de vendas)\b/i.test(normalized) ||
+    /^(kit|fruteira|escorredor|porta|pe[cç]as?|vasos?|vaso|marmita|t[eê]nis|organizador)\b/i.test(
+      normalized,
+    );
+  return hasTitleShape && compact.length >= 25 && compact.length <= 260 && titleKeywords(compact).length >= 3;
+}
+
 function describeLastBuyerForPrompt(text: string): string {
-  if (isProductCardOnlyText(text)) {
+  if (isProductCardOnlyText(text) || isLikelyProductTitleOnlyText(text, true)) {
     return 'o comprador enviou apenas um produto, sem escrever pergunta. Use o nome curto do produto se existir e pergunte qual é a dúvida dele de forma curta, calorosa e natural.';
   }
   return `responda especificamente à última mensagem real do comprador: "${text.slice(0, 280)}"`;
+}
+
+function buyerTypedTextForPromptFacts(text: string, hasProduct: boolean): string {
+  if (isProductCardOnlyText(text) || isLikelyProductTitleOnlyText(text, hasProduct)) {
+    return '';
+  }
+  return text;
+}
+
+function conversationHistoryTextForPrompt(message: ScrapedMessage, hasProduct: boolean): string {
+  const text = (message.text ?? '').replace(/\s+/g, ' ').trim();
+  if (
+    message.role === 'buyer' &&
+    (isProductCardOnlyText(text) || isLikelyProductTitleOnlyText(text, hasProduct))
+  ) {
+    return '[comprador enviou/selecionou o produto sem pergunta escrita]';
+  }
+  return text;
 }
 
 export function productShortMention(
@@ -359,7 +397,7 @@ export function extractKnownBuyerFacts(scraped: ScrapedMessage[]): KnownBuyerFac
   const typedText = scraped
     .filter((m) => m.role === 'buyer')
     .slice(-4)
-    .map((m) => (isProductCardOnlyText(m.text) ? '' : m.text))
+    .map((m) => buyerTypedTextForPromptFacts(m.text, true))
     .join(' ');
   const normalized = normalizeIntentText(typedText);
   const parts: string[] = [];
@@ -423,6 +461,7 @@ export function classifyIntent(
   // Image-only marker we inject ourselves
   if (/^\[\d* ?imagens? enviadas?\]$/i.test(text)) return 'image_only';
   if (isProductCardOnlyText(text)) return 'product_card_only';
+  if (isLikelyProductTitleOnlyText(text, hasProduct)) return 'product_card_only';
 
   // Pure greeting must win over "has product + very short text". Otherwise
   // "Oi" in a chat with product context becomes a sales/product inquiry and
@@ -685,7 +724,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Oferece opções de ajuda',
       emoji: '✓',
       instruction:
-        'STANCE #2 MENU DE OPÇÕES: ofereça tópicos específicos de ajuda sem perguntar a mesma coisa da stance Perguntar. Soe próximo, não seco. Como o comprador não fez pedido nem pergunta, NÃO comece com "Claro", "Perfeito", "Entendi" ou outro conector de concordância. Se houver nome curto do produto, use-o naturalmente. Exemplo de estilo: "Posso orientar sobre medidas, montagem ou uso das floreiras. Qual ponto você quer ver?" Adapte as categorias ao produto: para vaso suspenso, cite gancho/instalação; para fruteira, cite montagem/rodinhas/cestos; para marmita, cite tampa/encaixe. Sem disponibilidade, estoque, catálogo, venda, variação, boa saída, dois-pontos/lista, nome completo do produto e linguagem interna.',
+        'STANCE #2 MENU DE OPÇÕES: ofereça tópicos específicos de ajuda sem perguntar a mesma coisa da stance Perguntar. Soe próximo, não seco. Como o comprador não fez pedido nem pergunta, NÃO comece com "Claro", "Perfeito", "Entendi" ou outro conector de concordância. Se houver nome curto do produto, use-o naturalmente. Exemplo de estilo: "Posso orientar sobre medidas, detalhes ou uso das floreiras. Qual ponto você quer ver?" NÃO escolha uma peça interna do título (rodinha, pezinho, pratinho, cesto, tampa, haste) como se fosse a dúvida do comprador. Sem disponibilidade, estoque, catálogo, venda, variação, boa saída, dois-pontos/lista, nome completo do produto e linguagem interna.',
     },
     {
       value: 'clarify_intent',
@@ -1159,6 +1198,7 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
       return [
         `SITUAÇÃO: o comprador só enviou/selecionou ${item}, sem pergunta escrita. Não tente adivinhar a dúvida, não descreva preço/prazo/estoque/disponibilidade/catálogo/variação/boa saída e não faça venda forçada.`,
         `PADRÃO ESPERADO: cumprimente se for a primeira resposta humana, mencione ${item} de forma curta e termine com uma pergunta aberta. Cada opção deve perguntar de um jeito diferente: direta, menu de ajuda e acolhedora.`,
+        'REGRA DE TÍTULO: palavras do nome do produto, como rodinha, pezinho, pratinho, cesto, tampa, haste, gancho ou suporte, NÃO são dúvida do comprador. Só fale de uma peça específica se o comprador escreveu essa peça em uma mensagem real.',
         'EVITE REPETIÇÃO: não termine todas as respostas com "que eu te ajudo"; use finais variados como "qual dúvida surgiu?", "qual ponto você quer ver?" ou "me manda sua dúvida".',
         'ABERTURA PROIBIDA NESTE CASO: não comece com "Claro", "Perfeito", "Entendi", "Certo" ou "Sem problema", porque o comprador ainda não pediu nada para você concordar. Comece com saudação ou com ajuda direta.',
       ];
@@ -1329,7 +1369,7 @@ export function buildPromptMessages({
   const recentBuyerText = scraped
     .filter((m) => m.role === 'buyer')
     .slice(-4)
-    .map((m) => m.text)
+    .map((m) => buyerTypedTextForPromptFacts(m.text, !!contextProduct || !!order))
     .join(' ');
   const knownBuyerFacts = extractKnownBuyerFacts(scraped);
   if (knownBuyerFacts.parts.length) {
@@ -1462,7 +1502,7 @@ export function buildPromptMessages({
   // ---- Conversation history (alternated user/assistant) ------------------
   const sliced = scraped.slice(-MAX_MSGS);
   for (const m of sliced) {
-    const text = (m.text ?? '').trim();
+    const text = conversationHistoryTextForPrompt(m, !!contextProduct || !!order);
     if (!text) continue;
     out.push({
       role: m.role === 'buyer' ? 'user' : 'assistant',
@@ -1663,25 +1703,37 @@ function polishReturnSuggestionText(text: string): string {
   return out;
 }
 
-function polishProductCardOnlySuggestionText(text: string): string {
+function polishProductCardOnlySuggestionText(text: string, stanceKey?: string): string {
   const compact = text
     .replace(/^(?:claro|perfeito|entendi|certo|sem problema)[!,.]?\s+/i, '')
     .replace(/\s+/g, ' ')
     .trim();
+  const fallbackByStance = (stanceKey?: string): string => {
+    if (stanceKey === 'offer_product_help') {
+      return 'Posso te orientar sobre medidas, detalhes ou uso desse produto. Qual ponto você quer ver?';
+    }
+    if (stanceKey === 'clarify_intent') {
+      return 'Fico por aqui para te orientar sobre esse produto. Me manda sua dúvida que vejo certinho.';
+    }
+    return 'Oi! Me fala qual dúvida surgiu sobre esse produto que eu te ajudo.';
+  };
   const forbiddenSalesAssertion =
     /\b(?:temos|est[aá]|segue|continua|fica|produto)\b.{0,40}\b(?:dispon[ií]vel|disponibilidade|estoque|cat[aá]logo|varia[cç][aãõ]o|varia[cç][oõ]es|boa sa[ií]da|vende(?:mos|r)?|vendendo)\b/i;
   const forbiddenDirectPhrase =
     /\b(?:dispon[ií]vel|disponibilidade|estoque|cat[aá]logo|boa sa[ií]da|varia[cç][aãõ]o|varia[cç][oõ]es|vender|venda|comprar|temos para venda|temos esse produto|produto vende bem)\b/i;
-  if (!forbiddenSalesAssertion.test(compact) && !forbiddenDirectPhrase.test(compact)) {
+  const partAssumption =
+    /\b(?:rodinhas?|p[eé]zinhos?|pratinhos?|pratos?|cestos?|tampas?|hastes?|ganchos?|suportes?|encaixes?)\b/i.test(compact) &&
+    /\b(?:pe[cç]a|parte|encaixe|me manda|envia|foto|verificar|confirmar|qual|sobre|da fruteira|do vaso|do produto)\b/i.test(compact);
+  if (!forbiddenSalesAssertion.test(compact) && !forbiddenDirectPhrase.test(compact) && !partAssumption) {
     return compact;
   }
   if (/medidas|montagem|uso|detalhes|encaixe|instala[cç][aã]o|tampa|rodinhas|cestos/i.test(compact)) {
-    return 'Posso te orientar sobre medidas, detalhes ou uso desse produto. Qual ponto você quer ver?';
+    return fallbackByStance(stanceKey);
   }
   if (/fico|disposi[cç][aã]o|orientar|ajudar/i.test(compact)) {
-    return 'Fico por aqui para te orientar sobre esse produto. Me manda sua dúvida que vejo certinho.';
+    return fallbackByStance(stanceKey);
   }
-  return 'Oi! Me fala qual dúvida surgiu sobre esse produto que eu te ajudo.';
+  return fallbackByStance(stanceKey);
 }
 
 function polishAcknowledgementSuggestionText(text: string, stanceKey?: string): string {
@@ -1768,7 +1820,7 @@ function polishSuggestionText(text: string, stanceKey?: string): string {
   return stanceKey && RETURN_STANCE_KEYS.has(stanceKey)
     ? polishReturnSuggestionText(polished)
     : stanceKey && PRODUCT_CARD_ONLY_STANCE_KEYS.has(stanceKey)
-      ? polishProductCardOnlySuggestionText(polished)
+      ? polishProductCardOnlySuggestionText(polished, stanceKey)
     : stanceKey && ACKNOWLEDGEMENT_STANCE_KEYS.has(stanceKey)
       ? polishAcknowledgementSuggestionText(polished, stanceKey)
     : stanceKey && GRATITUDE_STANCE_KEYS.has(stanceKey)
