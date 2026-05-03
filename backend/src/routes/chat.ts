@@ -138,11 +138,13 @@ function buildSystemPrompt(opts: {
     `Use tom "${opts.tone}", comprimento "${opts.length}" (alvo ~${targetWords} palavras),`,
     `fidelidade ${opts.fidelity.toFixed(2)} (0=mais criativo, 1=mais fiel ao histórico).`,
     'NÃO invente políticas da loja. NÃO prometa prazos.',
+    'NÃO confirme estoque, disponibilidade, link, desconto, reembolso, prazo, medida ou solução técnica se isso não aparecer no contexto visível.',
     'Responda em português do Brasil, com naturalidade de chat. Seja claro e objetivo, mas nunca seco ou robótico.',
     'Toda resposta boa deve ter escuta ativa, contexto específico e próximo passo claro. Evite responder só com uma pergunta isolada.',
     'Em reclamações, reconheça o problema específico, peça desculpas quando couber e mostre cuidado antes do caminho de solução. Nunca use "agradecemos seu feedback" para cliente frustrado.',
     'Se houver rascunho do vendedor, use como base factual e aprimore de verdade: reescreva com mais empatia, clareza e proximidade; não copie a estrutura se ela estiver dura ou robótica.',
     'Quando houver produto, pedido ou dúvida visível, personalize a resposta citando esse contexto em linguagem curta e natural.',
+    'Se faltar informação operacional, diga que vai verificar ou peça apenas o dado realmente ausente.',
   ].join(' ');
 }
 
@@ -197,19 +199,20 @@ function buildSuggestionTrainingMessages(
   context: ReturnType<typeof inferSuggestionContextFromMessages>,
 ): ChatMessage[] {
   const hasSellerDraft = !!context?.customInstruction?.trim();
-  const approved = rows
+  const contextualRows = rows.filter((row) =>
+    shouldReuseContextualExample({
+      sourceMetadata: row.metadataJson,
+      targetContext: context,
+    }),
+  );
+
+  const approved = contextualRows
     .filter((row) => row.feedbackAction === 'accepted' || row.feedbackAction === 'edited')
-    .filter((row) =>
-      shouldReuseContextualExample({
-        sourceMetadata: row.metadataJson,
-        targetContext: context,
-      }),
-    )
     .slice(0, 3)
     .map(exampleAssistantText)
     .filter(Boolean);
   const rejectedReasons = new Set(
-    rows
+    contextualRows
       .filter((row) => row.feedbackAction === 'rejected')
       .map((row) => row.model?.replace(/^volt-suggestion-feedback:/, '') ?? '')
       .filter(Boolean),
@@ -246,8 +249,75 @@ function buildSuggestionTrainingMessages(
   if (rules.length === 0) return [];
   return [
     {
-      role: 'user',
-      content: `PREFERÊNCIAS APRENDIDAS DESTE VENDEDOR:\n${rules.join('\n')}`,
+      role: 'system',
+      content: [
+        'PREFERÊNCIAS APRENDIDAS DESTE VENDEDOR:',
+        'Use estas preferências como instruções de estilo e qualidade; não trate como fala do comprador.',
+        rules.join('\n'),
+      ].join('\n'),
+    },
+  ];
+}
+
+function compactContextText(value: string | null | undefined, max = 240): string {
+  return (value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function buildSuggestionVisibleContextMessages(
+  context: ReturnType<typeof inferSuggestionContextFromMessages>,
+): ChatMessage[] {
+  if (!context) return [];
+
+  const lines: string[] = [
+    'CONTEXTO VISÍVEL DA CONVERSA SHOPEE:',
+    'Use estes dados como fatos. Não peça confirmação de dado que já aparece aqui.',
+  ];
+
+  const intent = compactContextText(context.intent, 80);
+  const productTitle = compactContextText(context.product?.title, 240);
+  const productDesc = compactContextText(context.product?.desc, 320);
+  const orderStatus = compactContextText(context.order?.status, 80);
+  const orderItem = context.order?.item;
+  const orderTitle = compactContextText(orderItem?.title, 240);
+  const orderVariant = compactContextText(orderItem?.variant, 120);
+  const orderSku = compactContextText(orderItem?.sku, 80);
+  const orderPrice = compactContextText(orderItem?.price, 60);
+  const orderFacts = (context.order?.facts ?? [])
+    .map((fact) => compactContextText(fact, 220))
+    .filter(Boolean)
+    .slice(0, 12);
+
+  if (intent) lines.push(`Intent detectado: ${intent}`);
+  if (productTitle) lines.push(`Produto ativo/visível: ${productTitle}`);
+  if (productDesc) lines.push(`Descrição visível do produto: ${productDesc}`);
+  if (orderStatus) lines.push(`Status visível do pedido: ${orderStatus}`);
+  if (orderTitle) lines.push(`Produto comprado/visível no pedido: ${orderTitle}`);
+  if (orderVariant) lines.push(`Variação/cor visível: ${orderVariant}`);
+  if (orderSku) lines.push(`SKU visível: ${orderSku}`);
+  if (typeof orderItem?.quantity === 'number') lines.push(`Quantidade visível: ${orderItem.quantity}`);
+  if (orderPrice) lines.push(`Preço visível: ${orderPrice}`);
+  if (orderFacts.length) lines.push(`Fatos visíveis do pedido: ${orderFacts.join(' | ')}`);
+
+  if (context.messages?.length) {
+    const recent = context.messages
+      .slice(-6)
+      .map((message) => {
+        const label = message.role === 'assistant' ? 'Atendente' : 'Comprador';
+        return `${label}: ${compactContextText(message.content, 260)}`;
+      })
+      .filter(Boolean)
+      .join('\n');
+    if (recent) lines.push(`Histórico recente visível:\n${recent}`);
+  }
+
+  lines.push(
+    'Regras factuais: não invente estoque, disponibilidade, prazo, link, cupom, política, medida, garantia ou decisão de reembolso. Se faltar dado, responda com o próximo passo seguro: verificar internamente, orientar pelo app/Shopee quando for logística, ou pedir somente a informação ausente.',
+  );
+
+  return [
+    {
+      role: 'system',
+      content: lines.join('\n'),
     },
   ];
 }
@@ -594,9 +664,11 @@ router.post(
     ]);
     const contextualMemoryMessages = buildResponseMemoryMessages(responseMemories);
     const trainingMessages = buildSuggestionTrainingMessages(trainingRows, suggestionContext);
+    const visibleContextMessages = buildSuggestionVisibleContextMessages(suggestionContext);
 
     const assembled: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
+      ...visibleContextMessages,
       ...contextualMemoryMessages,
       ...trainingMessages,
       ...incoming,

@@ -589,10 +589,11 @@ export function buildResponseMemoryMessages(memories: AiResponseMemory[]): ChatM
 
   return [
     {
-      role: 'user',
+      role: 'system',
       content: [
         'MEMÓRIAS CONTEXTUAIS DA LOJA:',
-        'Use as regras abaixo somente quando combinarem com a dúvida atual do comprador. Elas têm prioridade sobre preferências genéricas, mas não contradizem dados visíveis do pedido nem a instrução atual do vendedor.',
+        'Use as regras abaixo somente quando combinarem com a dúvida atual do comprador.',
+        'Não trate estas memórias como mensagem do comprador. Elas têm prioridade sobre preferências genéricas, mas não contradizem dados visíveis do pedido nem a instrução atual do vendedor.',
         lines.join('\n'),
       ].join('\n'),
     },
