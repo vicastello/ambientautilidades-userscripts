@@ -443,7 +443,7 @@ export function classifyIntent(
   const returnRedirectSignal =
     /(reembols|devolu[cç][aã]o|devolver|estorno|solicita(?:r|[cç][aã]o).{0,18}devolu[cç][aã]o|pedido.{0,18}devolu[cç][aã]o)/i;
   const deliverySignal =
-    /(atrasad|demora(?:ndo)?(?:\s+na\s+entrega)?|entrega.{0,24}(atras|demor|n[aã]o chegou|nao chegou)|pedido.{0,24}(atras|n[aã]o chegou|nao chegou)|rastreio|rastreamento|encomenda.{0,24}(atras|parou|sumiu|extravia)|extravia|sumiu|agencia|retir|transportadora|n[aã]o chegou|nao chegou|n[aã]o recebi|nao recebi|\bn\s+(vou|irei|consigo|tenho)|nao\s+(vou|irei|consigo|tenho)\s+(retirar|buscar|pegar))/i;
+    /(atrasad|demora(?:ndo)?(?:\s+na\s+entrega)?|entrega.{0,24}(atras|demor|n[aã]o chegou|nao chegou)|pedido.{0,24}(atras|n[aã]o chegou|nao chegou|n[aã]o recebi|nao recebi|\bn\s+recebi)|rastreio|rastreamento|encomenda.{0,24}(atras|parou|sumiu|extravia)|extravia|sumiu|agencia|retir|transportadora|n[aã]o chegou|nao chegou|n[aã]o recebi|nao recebi|\bn\s+recebi|deu baixa.{0,60}(sem|n[aã]o|nao).{0,24}entreg|baixa.{0,40}(sem|n[aã]o|nao).{0,24}entreg|entregador.{0,60}(n[aã]o|nao|sem).{0,24}entreg|\bn\s+(vou|irei|consigo|tenho)|nao\s+(vou|irei|consigo|tenho)\s+(retirar|buscar|pegar))/i;
   const complaintSignal =
     /(falt(ou|ando)|veio faltando|n[aã]o fecha|nao fecha|n[aã]o gostei|nao gostei|n[aã]o compraria|nao compraria|quebrad|defeit|errad|trocar|troca\b|n[aã]o funciona|nao funciona|estragad|veio diferent|muito diferent|n[aã]o era|nao era|produto ruim|produto veio|pe[cç]a falt|peca falt)/i;
   const usageOrPartSignal =
@@ -1228,6 +1228,7 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
       return [
         'SITUAÇÃO: atraso, demora, rastreio, entrega ou logística do pedido. Isso NÃO é devolução.',
         'REGRA DE ATRASO: peça desculpas pelo incômodo, reconheça que esperar além do previsto é chato e oriente acompanhar pelo app da Shopee em "Meus Pedidos > selecione esse pedido > Ver detalhes/Rastrear entrega".',
+        'REGRA DE BAIXA SEM ENTREGA: se o comprador diz que o entregador deu baixa/concluiu como entregue sem entregar, NÃO peça para ele explicar de novo. Reconheça exatamente isso e direcione para rastreio/suporte da Shopee.',
         'REGRA DE TRANSPORTADORA: explique que a loja não tem contato direto com a transportadora e não consegue alterar rota/prazo em tempo real.',
         'REGRA DE SUPORTE: diga que vai enviar abaixo o botão de contato direto com o suporte da Shopee, para eles verificarem a logística/rastreio do pedido.',
         'PROIBIDO NESTE CASO: não fale em devolução, não fale em reembolso/estorno e não use "Solicitar devolução" quando o comprador só reclamou de atraso/demora na entrega.',
@@ -1673,6 +1674,12 @@ const RETURN_STANCE_KEYS = new Set([
   'redirect_apologetic',
 ]);
 
+const DELIVERY_STANCE_KEYS = new Set([
+  'delivery_track_app',
+  'delivery_explain_logistics',
+  'delivery_contact_support',
+]);
+
 const PRODUCT_CARD_ONLY_STANCE_KEYS = new Set([
   'ask_product_question',
   'offer_product_help',
@@ -1701,6 +1708,28 @@ function polishReturnSuggestionText(text: string): string {
     out = `${out} Pelo app, o caminho é Meus Pedidos > selecione esse pedido > Solicitar devolução.`;
   }
   return out;
+}
+
+function polishDeliverySuggestionText(text: string): string {
+  let out = text
+    .replace(
+      /\bMe conta(?:\s+s[oó])?\s+o que aconteceu[^.?!]*[.?!]?/gi,
+      '',
+    )
+    .replace(
+      /\b(?:abrir|fazer|solicitar|seguir com)?\s*(?:a\s+)?(?:solicita[cç][aã]o\s+de\s+)?devolu[cç][aã]o(?:\s+pelo app da Shopee)?\b/gi,
+      'falar com o suporte da Shopee',
+    )
+    .replace(/\bSolicitar devolu[cç][aã]o\b/gi, 'falar com o suporte da Shopee')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!/\btransportadora\b/i.test(out)) {
+    out = `${out} A loja não tem contato direto com a transportadora.`;
+  }
+  if (!/\bsuporte da Shopee\b|\bchat da Shopee\b|\bbot[aã]o\b/i.test(out)) {
+    out = `${out} Vou enviar abaixo o botão para falar direto com o suporte da Shopee.`;
+  }
+  return out.replace(/\s+/g, ' ').trim();
 }
 
 function polishProductCardOnlySuggestionText(text: string, stanceKey?: string): string {
@@ -1819,6 +1848,8 @@ function polishSuggestionText(text: string, stanceKey?: string): string {
     .trim();
   return stanceKey && RETURN_STANCE_KEYS.has(stanceKey)
     ? polishReturnSuggestionText(polished)
+    : stanceKey && DELIVERY_STANCE_KEYS.has(stanceKey)
+      ? polishDeliverySuggestionText(polished)
     : stanceKey && PRODUCT_CARD_ONLY_STANCE_KEYS.has(stanceKey)
       ? polishProductCardOnlySuggestionText(polished, stanceKey)
     : stanceKey && ACKNOWLEDGEMENT_STANCE_KEYS.has(stanceKey)

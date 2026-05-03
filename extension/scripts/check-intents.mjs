@@ -221,6 +221,16 @@ const cases = [
     intent: 'delivery_issue',
   },
   {
+    name: 'delivered status without delivery is tracking/support',
+    messages: [
+      buyer('Eu n recebi meu pedido'),
+      buyer('O entregador deu baixa sem me entregar o produto'),
+      buyer('No dia 25 d abril as 20:23'),
+    ],
+    hasProduct: true,
+    intent: 'delivery_issue',
+  },
+  {
     name: 'freight question is not treated as late delivery',
     messages: [buyer('Qual o valor do frete?')],
     hasProduct: true,
@@ -1194,6 +1204,7 @@ const deliveryIssuePrompt = buildBatchPromptMessages({
 for (const required of [
   'SITUAÇÃO: atraso, demora, rastreio, entrega ou logística do pedido',
   'Isso NÃO é devolução',
+  'REGRA DE BAIXA SEM ENTREGA',
   'Ver detalhes/Rastrear entrega',
   'loja não tem contato direto com a transportadora',
   'não consegue alterar rota/prazo em tempo real',
@@ -1210,6 +1221,20 @@ for (const forbidden of ['todas as 3 respostas de devolução', 'pedido de devol
   if (deliveryIssuePrompt.includes(forbidden)) {
     failed += 1;
     console.error(`FAIL delivery issue prompt leaked return instruction: ${forbidden}`);
+  }
+}
+
+const polishedFalseDelivery = parseBatchResponse(
+  '{"stances":[{"key":"delivery_track_app","text":"Oi, boa tarde! Sinto muito por isso. Vi que a entrega deu como concluída sem você receber. Me conta só o que aconteceu no dia 25 de abril pra eu entender certinho e te orientar melhor."}]}',
+).get('delivery_track_app');
+if (/me conta/i.test(polishedFalseDelivery || '')) {
+  failed += 1;
+  console.error(`FAIL false-delivery polishing still asks repeated details: ${polishedFalseDelivery}`);
+}
+for (const required of ['transportadora', 'suporte da Shopee']) {
+  if (!polishedFalseDelivery?.includes(required)) {
+    failed += 1;
+    console.error(`FAIL false-delivery polishing missing ${required}: ${polishedFalseDelivery}`);
   }
 }
 
