@@ -41,6 +41,7 @@ const {
   buildBatchPromptMessages,
   classifyIntent,
   conversationSubjectShortMention,
+  extractKnownBuyerFacts,
   getSellerDraftStances,
   getStancesForIntent,
   parseBatchResponse,
@@ -54,6 +55,7 @@ if (typeof classifyIntent !== 'function') {
 if (
   typeof buildBatchPromptMessages !== 'function' ||
   typeof conversationSubjectShortMention !== 'function' ||
+  typeof extractKnownBuyerFacts !== 'function' ||
   typeof getSellerDraftStances !== 'function' ||
   typeof getStancesForIntent !== 'function' ||
   typeof parseBatchResponse !== 'function' ||
@@ -379,6 +381,8 @@ for (const required of [
   'pickVariationProfile',
   'variationProfile',
   'force: opts.force',
+  'facts.colors.length',
+  'não vamos mandar aleatória',
 ]) {
   if (!suggestionsGenSource.includes(required)) {
     failed += 1;
@@ -620,6 +624,54 @@ for (const forbidden of [
   if (deliveredConfirmationPrompt.includes(forbidden)) {
     failed += 1;
     console.error(`FAIL delivered-confirmation prompt leaked delivery/return flow: ${forbidden}`);
+  }
+}
+
+const colorPreferenceMessages = [
+  buyer('Boa noite, efetuei a compra e só pra confirmar a cor é cinza, na falta por favor me avisa pra estar vendo outra, nao mandar aleatória.. é pra um menino..'),
+];
+const colorPreferenceFacts = extractKnownBuyerFacts(colorPreferenceMessages);
+if (!colorPreferenceFacts.colors.includes('cinza')) {
+  failed += 1;
+  console.error(`FAIL color preference facts did not capture cinza: ${JSON.stringify(colorPreferenceFacts)}`);
+}
+const colorPreferencePrompt = buildBatchPromptMessages({
+  scraped: colorPreferenceMessages,
+  product: {
+    img: '',
+    title: 'Marmita 900ml c/ Porta Talheres e Travas Pote Reutilizável Micro-ondas Freezer Plástico BPA Free',
+    desc: '',
+  },
+  order: {
+    text: 'PEDIDO A Enviar Marmita 900ml c/ Porta Talheres e Travas R$26,90',
+    status: 'A Enviar',
+    item: {
+      title: 'Marmita 900ml c/ Porta Talheres e Travas',
+      price: 'R$26,90',
+    },
+  },
+  intent: 'fallback',
+  stances: getStancesForIntent('fallback'),
+  length: 'medio',
+  useEmojis: true,
+})
+  .map((m) => m.content)
+  .join('\n');
+
+for (const required of [
+  'PLANO DE ATENDIMENTO ANTES DE ESCREVER',
+  'action',
+  'facts_to_use',
+  'forbidden_topics',
+  'order_preference',
+  'vamos seguir com a cor pedida/cinza',
+  'não mandar aleatória',
+  'cor/variação mencionada: cinza',
+  'NÃO peça para confirmar essa mesma cor',
+]) {
+  if (!colorPreferencePrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL smart color-preference prompt missing planner guardrail: ${required}`);
   }
 }
 

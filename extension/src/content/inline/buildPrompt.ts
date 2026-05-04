@@ -394,6 +394,25 @@ export interface KnownBuyerFacts {
   colors: string[];
 }
 
+const KNOWN_COLOR_WORDS = [
+  'amarelo',
+  'azul',
+  'bege',
+  'branco',
+  'cinza',
+  'dourado',
+  'grafite',
+  'laranja',
+  'marrom',
+  'preto',
+  'rosa',
+  'roxo',
+  'transparente',
+  'verde',
+  'vermelho',
+  'violeta',
+] as const;
+
 export function extractKnownBuyerFacts(scraped: ScrapedMessage[]): KnownBuyerFacts {
   const typedText = scraped
     .filter((m) => m.role === 'buyer')
@@ -408,7 +427,9 @@ export function extractKnownBuyerFacts(scraped: ScrapedMessage[]): KnownBuyerFac
   if (/\brodinhas?\b/.test(normalized)) parts.push('rodinha');
   if (/\btampas?\b/.test(normalized)) parts.push('tampa');
   if (/\btravas?\b/.test(normalized)) parts.push('trava');
-  if (/\bmarrom\b/.test(normalized)) colors.push('marrom');
+  for (const color of KNOWN_COLOR_WORDS) {
+    if (new RegExp(`\\b${color}\\b`).test(normalized)) colors.push(color);
+  }
   return {
     parts: [...new Set(parts)],
     colors: [...new Set(colors)],
@@ -1231,6 +1252,33 @@ function sellerDraftStanceInstruction(stance: StanceMeta, index: number): string
   return `- key: "${stance.value}" — ${variants[index] ?? variants[0]} Preserve intenção e fatos centrais, mas melhore tom, clareza e relacionamento. Não invente acompanhamento ou próximo passo que o rascunho não pediu.`;
 }
 
+function smartPlannerContract(args: {
+  intent?: Intent;
+  customMode: boolean;
+  stances: readonly StanceMeta[];
+}): string {
+  const stanceKeys = args.stances.map((stance) => stance.value).join(', ');
+  return [
+    'MÉTODO OBRIGATÓRIO — PLANO DE ATENDIMENTO ANTES DE ESCREVER:',
+    'Antes de escrever as respostas, faça uma análise estruturada e use a análise como fonte principal. O intent detectado pelo código é só uma pista fraca; a ÚLTIMA mensagem real do comprador manda mais que qualquer regex ou stance.',
+    'Classifique mentalmente a situação em uma destas ações: greeting, thanks_close, acknowledgement_close, delivered_positive_close, order_preference, payment_followup, product_question, product_card_only, product_usage, complaint_store_solution, logistics_support, return_or_broken_transport, needs_clarification.',
+    'Extraia fatos obrigatórios: produto/assunto atual, pedido/status, cor/variação/quantidade citada, problema declarado, pedido explícito do comprador e próximo passo seguro.',
+    'Liste assuntos proibidos para este caso: não fale de Shopee/logística se o comprador só avisou que entregou; não fale de devolução se é só atraso; não peça confirmação de cor/variação já dita; não venda se ele só quer confirmar pedido; não invente estoque/link/cupom/prazo.',
+    'Se a instrução de stance conflitar com a última mensagem ou com o plano, preserve apenas a key para a UI e escreva a resposta correta pelo plano.',
+    'CASOS-ÂNCORA:',
+    '- Comprador: "o meu pedido foi entregue hj" => ação delivered_positive_close. Responda "Que bom que chegou", agradeça o aviso e feche com disponibilidade. Proibido rastreio, transportadora, suporte Shopee, devolução.',
+    '- Comprador: "não recebi / deu baixa sem entregar / entrega atrasada" => ação logistics_support. Peça desculpa, diga que a loja não tem contato direto com a transportadora, oriente rastrear no app e diga que vai enviar o botão do suporte da Shopee.',
+    '- Comprador: "confirma a cor cinza, se não tiver me avisa, não mandar aleatória" => ação order_preference. Confirme que vamos seguir com a cor pedida/cinza e que, se houver qualquer problema com essa cor, avisaremos antes de enviar. Proibido pedir para confirmar a cor de novo.',
+    '- Comprador só mandou produto/card sem texto => ação product_card_only. Pergunte qual dúvida surgiu sobre o produto de forma natural. Proibido confirmar estoque/disponibilidade.',
+    '- Comprador agradeceu ou disse "ok/deu certo" => ação de fechamento. Responda curto, sem retomar produto/pedido/suporte.',
+    'O JSON final deve incluir um campo "plan" resumindo essa análise e um array "stances". O campo "plan" é para auditoria; os textos em "stances" devem seguir o plano.',
+    `Keys esperadas para stances: ${stanceKeys}.`,
+    args.customMode
+      ? 'Como há rascunho do vendedor, o plano deve tratar o rascunho como fonte factual principal, mas ainda precisa validar se ele condiz com a última mensagem.'
+      : `Intent heurístico recebido: ${args.intent ?? 'fallback'}. Use só como pista; corrija mentalmente se a última mensagem indicar outra ação.`,
+  ].join('\n');
+}
+
 function situationGuidance(intent: Intent | undefined, shortProductName: string): string[] {
   const item = shortProductName || 'o produto';
   switch (intent) {
@@ -1435,9 +1483,9 @@ export function buildPromptMessages({
       ].join(', ')}. NÃO pergunte "qual parte/peça" se essa informação já basta; use a peça citada e peça foto só se precisar avaliar encaixe/modelo.`,
     );
   }
-  if (knownBuyerFacts.colors.includes('marrom')) {
+  if (knownBuyerFacts.colors.length) {
     behaviour.push(
-      'DADO INFORMADO PELO COMPRADOR: a cor mencionada é marrom. NÃO peça para confirmar que é marrom; use essa informação.',
+      `DADO INFORMADO PELO COMPRADOR: cor/variação mencionada: ${knownBuyerFacts.colors.join(', ')}. NÃO peça para confirmar essa mesma cor/variação; use essa informação.`,
     );
   }
   const productAndBuyerContext = normalizeIntentText(
@@ -1702,11 +1750,16 @@ export function buildBatchPromptMessages(
       customMode
         ? 'Gere AGORA 3 versões aprimoradas do rascunho do vendedor, uma por key abaixo. O rascunho é a fonte factual principal; melhore linguagem, empatia e clareza sem acrescentar assunto externo.'
         : 'Gere AGORA 3 respostas DISTINTAS pra essa conversa, uma por stance abaixo:',
+      smartPlannerContract({
+        intent: args.intent,
+        customMode,
+        stances: args.stances,
+      }),
       diversityGuardrail,
       stanceBlock,
       '',
       'Responda APENAS com JSON válido (sem markdown, sem texto antes ou depois), no formato exato:',
-      '{"stances":[{"key":"...","text":"..."},{"key":"...","text":"..."},{"key":"...","text":"..."}]}',
+      '{"plan":{"action":"...","last_buyer_meaning":"...","facts_to_use":["..."],"forbidden_topics":["..."],"safe_next_step":"..."},"stances":[{"key":"...","text":"..."},{"key":"...","text":"..."},{"key":"...","text":"..."}]}',
       'Cada "text" deve ser a mensagem completa pronta pra enviar pro comprador, respeitando todas as instruções acima.',
       customMode
         ? 'As 3 respostas devem ser visivelmente melhores que o rascunho e diferentes entre si. Preserve intenção e fatos centrais, mas não copie a estrutura original se ela estiver fraca.'

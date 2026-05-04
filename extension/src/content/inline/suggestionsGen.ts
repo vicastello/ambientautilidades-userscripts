@@ -271,6 +271,21 @@ function fallbackTextsForIntent(
       'Pode deixar, vou acompanhar por aqui. Se a Shopee ainda estiver atualizando o pagamento, assim que constar no sistema eu te aviso.',
     ];
   }
+  if (intent === 'order_delivered_confirmation') {
+    return [
+      `Que bom que chegou! Obrigada por avisar. Se precisar de algo mais, estamos à disposição.${smile}`,
+      'Fico feliz que o pedido tenha chegado certinho. Qualquer coisa que precisar, é só chamar.',
+      'Perfeito, obrigada pelo retorno. Seguimos à disposição se precisar de mais alguma coisa.',
+    ];
+  }
+  if (facts.colors.length && (intent === 'fallback' || intent === 'open_question' || intent === 'specs_question')) {
+    const color = facts.colors[0];
+    return [
+      `Pode deixar, vamos seguir com a cor ${color}. Se houver qualquer problema com essa cor, te aviso antes de enviar; não vamos mandar aleatória.${smile}`,
+      `Entendi certinho: é para enviar na cor ${color}. Vou deixar essa preferência considerada no pedido e, se tiver alguma indisponibilidade, aviso você antes.`,
+      `Combinado, vamos cuidar para seguir com a cor ${color}. Caso não seja possível separar nessa cor, te chamamos antes de qualquer envio.`,
+    ];
+  }
   return [
     `Oi! Entendi. Vou verificar isso para te orientar corretamente sobre ${item}.`,
     `Claro, me manda só o detalhe que falta para eu te ajudar com mais precisão.`,
