@@ -15,6 +15,10 @@ const suggestionDeckSource = readFileSync(
   path.resolve(__dirname, '../src/content/inline/SuggestionDeck.tsx'),
   'utf8',
 );
+const toolbarSource = readFileSync(
+  path.resolve(__dirname, '../src/content/inline/Toolbar.tsx'),
+  'utf8',
+);
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: {
     module: ts.ModuleKind.CommonJS,
@@ -361,6 +365,17 @@ for (const required of [
   if (!suggestionsGenSource.includes(required)) {
     failed += 1;
     console.error(`FAIL suggestions generation missing variation support: ${required}`);
+  }
+}
+
+for (const required of [
+  'useEffect',
+  'setHint(state.customInstruction)',
+  'panelStore.set(\'customInstruction\', trimmedHint)',
+]) {
+  if (!toolbarSource.includes(required)) {
+    failed += 1;
+    console.error(`FAIL toolbar stale draft guard missing: ${required}`);
   }
 }
 

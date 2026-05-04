@@ -12,7 +12,7 @@
  * "(gerar resposta ao cliente)" → IA respondia genérico).
  */
 
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Logo } from '@/popup/components/Logo';
 import { storage } from '@/shared/storage';
 import type { Length, Tone } from '@/shared/types';
@@ -35,6 +35,10 @@ export function Toolbar() {
   const state = useSyncExternalStore(panelStore.subscribe, panelStore.getState);
   const [hint, setHint] = useState('');
 
+  useEffect(() => {
+    setHint(state.customInstruction);
+  }, [state.buyerId]);
+
   if (!state.authChecked) return null;
   if (!state.user || !state.user.termsAcceptedAt) return null;
 
@@ -43,9 +47,8 @@ export function Toolbar() {
 
   function regenerate() {
     if (state.suggestionsLoading) return;
-    if (hint.trim()) {
-      panelStore.set('customInstruction', hint.trim());
-    }
+    const trimmedHint = hint.trim();
+    panelStore.set('customInstruction', trimmedHint);
     // Call the generator DIRECTLY with force:true. The previous version tried
     // to trigger via state poking ("scraped: [...state.scraped]") which the
     // deck's useEffect ignored when content didn't change → button stuck.
