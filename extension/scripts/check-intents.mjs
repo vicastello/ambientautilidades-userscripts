@@ -199,6 +199,24 @@ const cases = [
     intent: 'payment_confirmation',
   },
   {
+    name: 'delivered today update is positive closure',
+    messages: [buyer('Oi boa tarde'), buyer('o meu pedido foi entregue hj')],
+    hasProduct: false,
+    intent: 'order_delivered_confirmation',
+  },
+  {
+    name: 'new delivered update overrides old not-received logistics context',
+    messages: [
+      buyer('Eu n recebi meu pedido'),
+      buyer('O entregador deu baixa sem me entregar o produto'),
+      seller('Vou enviar o botão de contato com a Shopee abaixo.'),
+      buyer('Oi boa tarde'),
+      buyer('o meu pedido foi entregue hj'),
+    ],
+    hasProduct: false,
+    intent: 'order_delivered_confirmation',
+  },
+  {
     name: 'agency pickup and refund context redirects to Shopee',
     messages: [
       buyer('Meu pedido está pedindo para retirar na agência e não tenho como ir'),
@@ -560,6 +578,49 @@ for (const required of [
 if (paymentPrompt.includes('confirme que o produto compartilhado está disponível')) {
   failed += 1;
   console.error('FAIL payment prompt leaked product_inquiry stance');
+}
+
+const deliveredConfirmationPrompt = buildBatchPromptMessages({
+  scraped: [
+    buyer('Eu n recebi meu pedido'),
+    seller('Vou enviar o botão de contato com a Shopee abaixo.'),
+    buyer('Oi boa tarde'),
+    buyer('o meu pedido foi entregue hj'),
+  ],
+  product: null,
+  order: null,
+  intent: 'order_delivered_confirmation',
+  stances: getStancesForIntent('order_delivered_confirmation'),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+
+for (const required of [
+  'comprador avisou que o pedido foi entregue/chegou',
+  'é fechamento positivo',
+  'Que bom que chegou',
+  'não oriente rastreio',
+  'não fale com suporte da Shopee',
+  'não mencione transportadora',
+  'não trate como atraso',
+]) {
+  if (!deliveredConfirmationPrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL delivered-confirmation prompt missing closure guardrail: ${required}`);
+  }
+}
+for (const forbidden of [
+  'REGRA DE ATRASO',
+  'REGRA DE TRANSPORTADORA',
+  'Ver detalhes/Rastrear entrega',
+  'Solicitar devolução',
+]) {
+  if (deliveredConfirmationPrompt.includes(forbidden)) {
+    failed += 1;
+    console.error(`FAIL delivered-confirmation prompt leaked delivery/return flow: ${forbidden}`);
+  }
 }
 
 const activeVaseProduct = {

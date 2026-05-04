@@ -49,6 +49,7 @@ export type Intent =
   | 'product_usage'
   | 'repeat_customer'
   | 'payment_confirmation'
+  | 'order_delivered_confirmation'
   | 'yes_no_question'
   | 'specs_question'
   | 'image_only'
@@ -452,6 +453,10 @@ export function classifyIntent(
     /(segunda|terceir[ao]|quarta|quinta).{0,24}(compro|compra|comprando|vcs|voces|voc[eê]s|loja)|compro.{0,24}(sempre|de novo|novamente|vcs|voces|voc[eê]s)/i;
   const paymentSignal =
     /(\bpaguei\b|\bpago\b|\bpagou\b|\bpagamento\b|\bfiz.{0,24}pagamento\b|\bpagamento.{0,24}(ontem|hoje|aprovad|feito|realizad)|\bpix\b|\bboleto\b|\bcart[aã]o\b|\bcomprovante\b)/i;
+  const lastBuyerNonReceiptSignal =
+    /(n[aã]o\s+(?:recebi|chegou)|nao\s+(?:recebi|chegou)|\bn\s+(?:recebi|chegou)|sem\s+(?:me\s+)?entregar|deu baixa.{0,60}(sem|n[aã]o|nao).{0,24}entreg|baixa.{0,40}(sem|n[aã]o|nao).{0,24}entreg|entregador.{0,60}(n[aã]o|nao|sem).{0,24}entreg)/i;
+  const deliveredConfirmationSignal =
+    /((?:meu|meu\s+o|o\s+meu|esse|este|o)\s+(?:pedido|produto|compra|encomenda).{0,48}(?:foi|esta|est[aá]|consta|aparece|apareceu|chegou)?\s*(?:entregue|chegou)|(?:pedido|produto|compra|encomenda).{0,48}(?:entregue|chegou)\s*(?:hoje|hj|certinho|certo|em casa)?|\bchegou\b.{0,32}(?:em casa|certinho|certo|hoje|hj|com sucesso)|\bentregou\b.{0,32}(?:hoje|hj|certinho|certo))/i;
   const pendingOrderStatus = normalizeIntentText(order?.status ?? '');
   const hasPendingOrder =
     /\b(a pagar|nao pago|não pago|aguardando pagamento)\b/i.test(pendingOrderStatus);
@@ -522,6 +527,14 @@ export function classifyIntent(
     (paymentSignal.test(recentLower) || checkoutHelpSignal.test(recentLower))
   ) {
     return 'payment_confirmation';
+  }
+
+  if (
+    deliveredConfirmationSignal.test(lower) &&
+    !lastBuyerNonReceiptSignal.test(lower) &&
+    !returnRedirectSignal.test(lower)
+  ) {
+    return 'order_delivered_confirmation';
   }
 
   // Questions about how to use a product, missing/avulsa parts, fit, or
@@ -814,6 +827,33 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       emoji: '💛',
       instruction:
         'STANCE: tranquilize o comprador, reconheça que ele pagou ontem/hoje quando isso aparecer na mensagem, e diga que vai acompanhar por aqui. Se precisar, peça apenas para aguardar a atualização da Shopee; não peça confirmação do produto nem fale de peças compatíveis.',
+    },
+  ],
+
+  order_delivered_confirmation: [
+    {
+      value: 'delivered_glad',
+      label: 'Chegou',
+      subtitle: 'Fecha positivo',
+      emoji: '✓',
+      instruction:
+        'STANCE: o comprador avisou que o pedido foi entregue/chegou. Responda com alívio e simpatia, tipo "Que bom que chegou". Agradeça por avisar se soar natural e finalize com disponibilidade curta. NÃO fale de rastreio, transportadora, suporte da Shopee, devolução ou problema.',
+    },
+    {
+      value: 'delivered_ack',
+      label: 'Aviso',
+      subtitle: 'Agradece o retorno',
+      emoji: '💛',
+      instruction:
+        'STANCE: agradeça pelo retorno/aviso e diga que fica feliz que deu certo. Feche sem abrir nova pergunta. NÃO peça confirmação, NÃO oriente app da Shopee e NÃO retome problema antigo de entrega.',
+    },
+    {
+      value: 'delivered_available',
+      label: 'À disposição',
+      subtitle: 'Encerramento',
+      emoji: '🤝',
+      instruction:
+        'STANCE: faça um encerramento cordial e breve, dizendo que se precisar de algo mais é só chamar/estamos à disposição. NÃO mencione produto, pedido, rastreio, suporte, transportadora ou Shopee.',
     },
   ],
 
@@ -1219,6 +1259,12 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
         'REGRA DE CONFIRMAÇÃO CURTA: responda de forma breve e cordial, sem abrir novo assunto. Exemplos de estilo: "Perfeito, qualquer coisa estamos à disposição." ou "Combinado, seguimos à disposição."',
         'PROIBIDO NESTE CASO: não mencione entrega, rastreio, transportadora, Shopee, suporte, pedido, produto, cupom, preço ou qualquer detalhe anterior. Não faça pergunta nova.',
       ];
+    case 'order_delivered_confirmation':
+      return [
+        'SITUAÇÃO: o comprador avisou que o pedido foi entregue/chegou. Se ele NÃO disse que falta receber, é fechamento positivo, não problema de logística.',
+        'REGRA DE PEDIDO ENTREGUE: responda com algo como "Que bom que chegou", agradeça pelo aviso se couber e finalize com disponibilidade curta.',
+        'PROIBIDO NESTE CASO: não oriente rastreio, não fale com suporte da Shopee, não mencione transportadora, não sugira devolução e não peça para confirmar se recebeu.',
+      ];
     case 'complaint':
       return [
         'SITUAÇÃO CRÍTICA: o comprador relatou problema/reclamação. Ele precisa sentir que foi ouvido.',
@@ -1323,6 +1369,10 @@ export function buildPromptMessages({
     behaviour.push(
       'FECHAMENTO: o comprador só confirmou com "Ok/Certo/Tá bom". Não abra nova venda, não retome produto/entrega/pedido e não dê nova saudação. Uma frase curta basta.',
     );
+  } else if (intent === 'order_delivered_confirmation') {
+    behaviour.push(
+      'FECHAMENTO POSITIVO: o comprador avisou que o pedido foi entregue/chegou. Não dê nova saudação formal, não trate como atraso e não envie para Shopee. Responda com alívio/alegria e disponibilidade curta.',
+    );
   } else if (isFirst) {
     behaviour.push(
       `1ª resposta humana — comece com uma saudação curta como "Olá, ${greeting}!" ou "Oi, ${greeting}!". Não comece seco com "Me fala..." ou "Posso te ajudar..." sem saudação.`,
@@ -1352,7 +1402,12 @@ export function buildPromptMessages({
   behaviour.push(
     'PADRÃO DE ATENDIMENTO: respostas boas têm escuta ativa, contexto específico e próximo passo. Não basta trocar palavras; a mensagem precisa soar como atendimento humano da loja.',
   );
-  if (shortProductName && intent !== 'gratitude' && intent !== 'acknowledgement') {
+  if (
+    shortProductName &&
+    intent !== 'gratitude' &&
+    intent !== 'acknowledgement' &&
+    intent !== 'order_delivered_confirmation'
+  ) {
     behaviour.push(
       `PERSONALIZAÇÃO: o cliente está vendo ${shortProductName}. Use esse nome curto uma vez quando soar natural, especialmente em vez de "esse produto". Exemplo: "sobre ${shortProductName}". Não use o título completo do anúncio.`,
     );
