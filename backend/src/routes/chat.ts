@@ -343,8 +343,34 @@ async function callProvider(
 
 const LOW_CREDITS_RATIO = 0.1;
 const SUGGEST_PROVIDER_TIMEOUT_MS = 25_000;
+const SUGGEST_ANALYSIS_MAX_OUTPUT_TOKENS = 900;
 const SUGGEST_MAX_OUTPUT_TOKENS = 2_400;
 const SUGGEST_RETRY_MAX_OUTPUT_TOKENS = 3_200;
+
+const suggestionPlanSchema = z.object({
+  action: z.enum([
+    'greeting',
+    'thanks_close',
+    'acknowledgement_close',
+    'delivered_positive_close',
+    'order_preference',
+    'payment_followup',
+    'product_question',
+    'product_card_only',
+    'product_usage',
+    'complaint_store_solution',
+    'logistics_support',
+    'return_or_broken_transport',
+    'needs_clarification',
+  ]),
+  last_buyer_meaning: z.string().min(1).max(500),
+  facts_to_use: z.array(z.string().min(1).max(240)).max(12).default([]),
+  forbidden_topics: z.array(z.string().min(1).max(180)).max(12).default([]),
+  safe_next_step: z.string().min(1).max(500),
+  confidence: z.number().min(0).max(1).optional(),
+});
+
+type SuggestionPlan = z.infer<typeof suggestionPlanSchema>;
 
 function defaultModelForProvider(providerId: ProviderId): string {
   if (providerId === 'anthropic') return ANTHROPIC_DEFAULT_MODEL;
@@ -353,6 +379,190 @@ function defaultModelForProvider(providerId: ProviderId): string {
 
 function decrementCreditsSql(amount: number) {
   return sql<number>`greatest(0, ${users.credits} - ${amount})`;
+}
+
+function providerTimeoutSignal(): AbortSignal | undefined {
+  return typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(SUGGEST_PROVIDER_TIMEOUT_MS)
+    : undefined;
+}
+
+function combineProviderUsage(...responses: Array<ProviderResponse | null | undefined>) {
+  return responses.reduce<ProviderResponse['usage']>(
+    (acc, response) => ({
+      prompt_tokens: acc.prompt_tokens + (response?.usage.prompt_tokens ?? 0),
+      completion_tokens: acc.completion_tokens + (response?.usage.completion_tokens ?? 0),
+      total_tokens: acc.total_tokens + (response?.usage.total_tokens ?? 0),
+      completion_tokens_details: {
+        reasoning_tokens:
+          (acc.completion_tokens_details?.reasoning_tokens ?? 0) +
+          (response?.usage.completion_tokens_details?.reasoning_tokens ?? 0),
+      },
+    }),
+    {
+      prompt_tokens: 0,
+      completion_tokens: 0,
+      total_tokens: 0,
+      completion_tokens_details: { reasoning_tokens: 0 },
+    },
+  );
+}
+
+function extractFirstJsonObject(raw: string): unknown {
+  const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '');
+  const match = cleaned.match(/\{[\s\S]*\}/);
+  if (!match) throw new Error('json_not_found');
+  return JSON.parse(match[0]) as unknown;
+}
+
+function parseSuggestionPlan(raw: string): SuggestionPlan {
+  return suggestionPlanSchema.parse(extractFirstJsonObject(raw));
+}
+
+function lastVisibleBuyerMessage(
+  context: ReturnType<typeof inferSuggestionContextFromMessages>,
+): string {
+  return (
+    [...(context?.messages ?? [])]
+      .reverse()
+      .find((message) => message.role === 'user')
+      ?.content?.replace(/\s+/g, ' ')
+      .trim() || 'última mensagem do comprador não identificada'
+  ).slice(0, 500);
+}
+
+function fallbackSuggestionPlan(
+  context: ReturnType<typeof inferSuggestionContextFromMessages>,
+): SuggestionPlan {
+  const intent = compactContextText(context?.intent, 80);
+  const lastBuyer = lastVisibleBuyerMessage(context);
+  const lower = lastBuyer
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  const action: SuggestionPlan['action'] =
+    /\b(entregue|chegou)\b/.test(lower) && !/\b(nao|n|não)\s+(recebi|chegou)\b/.test(lower)
+      ? 'delivered_positive_close'
+      : /\b(cor|cinza|preto|branco|marrom|azul|verde|vermelho|rosa|aleator)/.test(lower)
+        ? 'order_preference'
+        : intent === 'delivery_issue'
+          ? 'logistics_support'
+          : intent === 'shopee_redirect'
+            ? 'return_or_broken_transport'
+            : intent === 'gratitude'
+              ? 'thanks_close'
+              : intent === 'acknowledgement'
+                ? 'acknowledgement_close'
+                : intent === 'product_card_only'
+                  ? 'product_card_only'
+                  : 'needs_clarification';
+
+  return {
+    action,
+    last_buyer_meaning: lastBuyer,
+    facts_to_use: [
+      context?.product?.title ? `Produto visível: ${compactContextText(context.product.title)}` : '',
+      context?.order?.status ? `Status do pedido: ${compactContextText(context.order.status)}` : '',
+      context?.order?.item?.variant
+        ? `Variação/cor visível: ${compactContextText(context.order.item.variant)}`
+        : '',
+      `Última mensagem: ${lastBuyer}`,
+    ].filter(Boolean),
+    forbidden_topics:
+      action === 'delivered_positive_close'
+        ? ['rastreio', 'transportadora', 'suporte da Shopee', 'devolução']
+        : action === 'order_preference'
+          ? ['pedir confirmação da cor já informada', 'enviar cor aleatória']
+          : ['inventar dados não visíveis'],
+    safe_next_step:
+      action === 'delivered_positive_close'
+        ? 'agradecer o aviso, demonstrar alívio e fechar com disponibilidade'
+        : action === 'order_preference'
+          ? 'confirmar que a preferência será seguida e avisar antes caso não seja possível'
+          : 'responder diretamente à última mensagem usando somente fatos visíveis',
+    confidence: 0.35,
+  };
+}
+
+function buildSuggestionAnalysisMessages(params: {
+  storeName: string;
+  tone: string;
+  length: string;
+  context: ReturnType<typeof inferSuggestionContextFromMessages>;
+}): ChatMessage[] {
+  const context = params.context;
+  const recentMessages = (context?.messages ?? [])
+    .slice(-8)
+    .map((message) => {
+      const label = message.role === 'assistant' ? 'Atendente' : 'Comprador';
+      return `${label}: ${compactContextText(message.content, 500)}`;
+    })
+    .join('\n');
+  const productTitle = compactContextText(context?.product?.title, 240);
+  const orderTitle = compactContextText(context?.order?.item?.title, 240);
+  const orderVariant = compactContextText(context?.order?.item?.variant, 120);
+  const orderStatus = compactContextText(context?.order?.status, 80);
+  const facts = (context?.order?.facts ?? [])
+    .map((fact) => compactContextText(fact, 180))
+    .filter(Boolean)
+    .slice(0, 10)
+    .join(' | ');
+
+  return [
+    {
+      role: 'system',
+      content: [
+        `Você é a camada de análise de atendimento da loja "${params.storeName}".`,
+        'Sua tarefa é entender a situação ANTES de escrever respostas. A última mensagem real do comprador é soberana.',
+        'Não escreva resposta final ao cliente. Retorne apenas JSON válido.',
+      ].join(' '),
+    },
+    {
+      role: 'user',
+      content: [
+        'Analise a conversa da Shopee e produza um plano de atendimento.',
+        `Tom pedido: ${params.tone}. Tamanho pedido: ${params.length}.`,
+        context?.intent ? `Intent heurístico recebido: ${context.intent}. Pode estar errado.` : '',
+        productTitle ? `Produto visível: ${productTitle}` : '',
+        orderTitle ? `Produto do pedido: ${orderTitle}` : '',
+        orderStatus ? `Status do pedido: ${orderStatus}` : '',
+        orderVariant ? `Variação/cor visível: ${orderVariant}` : '',
+        facts ? `Fatos visíveis do pedido: ${facts}` : '',
+        recentMessages ? `Histórico recente:\n${recentMessages}` : '',
+        '',
+        'Ações possíveis: greeting, thanks_close, acknowledgement_close, delivered_positive_close, order_preference, payment_followup, product_question, product_card_only, product_usage, complaint_store_solution, logistics_support, return_or_broken_transport, needs_clarification.',
+        'Regras de decisão:',
+        '- Se o comprador disse que o pedido/produto foi entregue ou chegou, e não disse que falta receber, é delivered_positive_close.',
+        '- Se o comprador só pediu para confirmar cor/variação e não mandar aleatória, é order_preference.',
+        '- Se o comprador disse que não recebeu, atrasou, deu baixa sem entregar ou pergunta logística, é logistics_support.',
+        '- Se o produto chegou quebrado/avariado com pedido de devolução, é return_or_broken_transport.',
+        '- Se só agradeceu/ok/deu certo, é fechamento curto.',
+        'Responda APENAS JSON no formato:',
+        '{"action":"...","last_buyer_meaning":"...","facts_to_use":["..."],"forbidden_topics":["..."],"safe_next_step":"...","confidence":0.0}',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    },
+  ];
+}
+
+function buildPlanConditioningMessage(plan: SuggestionPlan): ChatMessage {
+  return {
+    role: 'system',
+    content: [
+      'PLANO DE ATENDIMENTO VALIDADO PELO BACKEND:',
+      `Ação correta: ${plan.action}`,
+      `Sentido da última mensagem do comprador: ${plan.last_buyer_meaning}`,
+      plan.facts_to_use.length ? `Fatos obrigatórios a usar: ${plan.facts_to_use.join(' | ')}` : '',
+      plan.forbidden_topics.length
+        ? `Assuntos proibidos nesta resposta: ${plan.forbidden_topics.join(' | ')}`
+        : '',
+      `Próximo passo seguro: ${plan.safe_next_step}`,
+      'As 3 sugestões finais devem obedecer este plano mesmo que algum prompt/stance anterior conflite. Preserve as keys das stances apenas para a UI.',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+  };
 }
 
 router.post(
@@ -563,11 +773,18 @@ router.post(
 //   4. Credits debit + assistant-row insert run AFTER the response is
 //      flushed (fire-and-forget). Client sees a response as soon as OpenAI
 //      finishes generating; bookkeeping happens in the next tick.
-//   5. OpenAI call uses `response_format: json_object`, low reasoning effort,
-//      and a bounded `max_completion_tokens` budget so GPT-5 leaves room for
-//      visible JSON instead of spending the whole cap on reasoning.
+//   5. Suggestions now run as planner + writer: first a small JSON analysis
+//      decides the correct support action from the last buyer message and
+//      visible order/product facts, then the final JSON response is conditioned
+//      on that validated plan. This makes the model, not regex, own the
+//      conversation understanding while preserving schema checks and fallback.
+//   6. OpenAI calls use `response_format: json_object`, bounded
+//      `max_completion_tokens`, and controlled reasoning effort so GPT-5
+//      leaves room for visible JSON instead of spending the whole cap on
+//      invisible reasoning.
 //
-// Net target: ~1.0-1.8s end-to-end on warm serverless (down from 3-5s).
+// Net target: more robust suggestions with acceptable latency. Planner adds
+// one small model call, but prevents whole classes of wrong-flow replies.
 router.post(
   '/suggest',
   requireAuth,
@@ -666,11 +883,47 @@ router.post(
     const trainingMessages = buildSuggestionTrainingMessages(trainingRows, suggestionContext);
     const visibleContextMessages = buildSuggestionVisibleContextMessages(suggestionContext);
 
+    let analysisRes: ProviderResponse | null = null;
+    let suggestionPlan = fallbackSuggestionPlan(suggestionContext);
+    try {
+      const analysisMessages = buildSuggestionAnalysisMessages({
+        storeName: user.storeName,
+        tone,
+        length,
+        context: suggestionContext,
+      });
+      if (providerId === 'openai') {
+        analysisRes = await callOpenAI({
+          apiKey,
+          model,
+          messages: analysisMessages,
+          maxOutputTokens: SUGGEST_ANALYSIS_MAX_OUTPUT_TOKENS,
+          jsonMode: true,
+          reasoningEffort: 'medium',
+          signal: providerTimeoutSignal(),
+        });
+      } else {
+        analysisRes = await callAnthropic({ apiKey, model, messages: analysisMessages });
+      }
+      suggestionPlan = parseSuggestionPlan(analysisRes.content);
+    } catch (err) {
+      logger.warn(
+        {
+          err,
+          buyerId: body.buyerId,
+          heuristicIntent: suggestionContext?.intent,
+          fallbackAction: suggestionPlan.action,
+        },
+        'suggest: analysis plan failed; using deterministic fallback plan',
+      );
+    }
+
     const assembled: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
       ...visibleContextMessages,
       ...contextualMemoryMessages,
       ...trainingMessages,
+      buildPlanConditioningMessage(suggestionPlan),
       ...incoming,
     ];
 
@@ -679,10 +932,6 @@ router.post(
       // Fast-path provider call: cap output tokens, force JSON mode for OpenAI
       // (the buildBatchPromptMessages prompt already asks for JSON anyway).
       if (providerId === 'openai') {
-        const signal =
-          typeof AbortSignal.timeout === 'function'
-            ? AbortSignal.timeout(SUGGEST_PROVIDER_TIMEOUT_MS)
-            : undefined;
         providerRes = await callOpenAI({
           apiKey,
           model,
@@ -690,7 +939,7 @@ router.post(
           maxOutputTokens: SUGGEST_MAX_OUTPUT_TOKENS,
           jsonMode: true,
           reasoningEffort: 'low',
-          signal,
+          signal: providerTimeoutSignal(),
         });
         if (!providerRes.content.trim()) {
           logger.warn(
@@ -708,7 +957,7 @@ router.post(
             maxOutputTokens: SUGGEST_RETRY_MAX_OUTPUT_TOKENS,
             jsonMode: true,
             reasoningEffort: 'low',
-            signal,
+            signal: providerTimeoutSignal(),
           });
         }
       } else {
@@ -745,7 +994,8 @@ router.post(
     let creditsUsed = 0;
     let creditsRemaining = user.credits;
     if (!usedByok) {
-      creditsUsed = calculateCreditCost(providerId, providerRes.usage, providerRes.model);
+      const totalUsage = combineProviderUsage(analysisRes, providerRes);
+      creditsUsed = calculateCreditCost(providerId, totalUsage, providerRes.model);
       creditsRemaining = Math.max(0, user.credits - creditsUsed);
     }
 
@@ -763,6 +1013,7 @@ router.post(
       creditsRemaining,
       usedByok,
       latencyMs: Date.now() - startedAt,
+      analysisPlan: suggestionPlan,
     });
 
     // ------ POST-RESPONSE bookkeeping (fire-and-forget) -------------------
