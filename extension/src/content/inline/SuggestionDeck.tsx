@@ -47,10 +47,12 @@ let lastAutoAttemptBuyerId: string | null = null;
 const MAX_AUTO_TRIGGER_KEYS = 50;
 const AUTO_TRIGGER_KEY_TTL_MS = 5 * 60 * 1000;
 
-// 300ms is enough to coalesce React renders that fire in quick succession
-// when Shopee re-renders during chat load. Lower than the previous 1200ms
-// so the user sees skeletons + first generated card much sooner.
-const AUTO_TRIGGER_DEBOUNCE_MS = 300;
+// Shopee streams virtualized messages in small batches when switching chats.
+// A short debounce can fire while the visible DOM is still missing the final
+// buyer messages, producing suggestions for a partial conversation. Keep this
+// long enough to let the DOM settle, then re-read the live snapshot before
+// spending credits.
+const AUTO_TRIGGER_DEBOUNCE_MS = 900;
 
 function getAutoTriggerKey(state: {
   buyerId: string | null;
@@ -59,6 +61,32 @@ function getAutoTriggerKey(state: {
   order: ScrapedOrder | null;
 }): string {
   return `${state.buyerId ?? ''}|${suggestionKey(state.scraped, state.product, state.order)}`;
+}
+
+function syncLiveSnapshotBeforeAuto(targetBuyerId: string): boolean {
+  const current = panelStore.getState();
+  try {
+    const live = shopee.getSnapshot();
+    if (!live.buyerId || live.buyerId !== targetBuyerId) return false;
+    const currentKey = suggestionKey(current.scraped, current.product, current.order);
+    const liveKey = suggestionKey(live.messages, live.product, live.order);
+    const changed =
+      currentKey !== liveKey ||
+      current.scraped.length !== live.messages.length ||
+      (current.product?.title ?? '') !== (live.product?.title ?? '') ||
+      (current.order?.status ?? '') !== (live.order?.status ?? '');
+    if (!changed) return false;
+    panelStore.setBuyer({
+      buyerId: live.buyerId,
+      buyerName: live.buyerName,
+      scraped: live.messages,
+      product: live.product,
+      order: live.order,
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function getImprovementKey(buyerId: string | null, suggestionsKey: string | null, stance: string): string {
@@ -348,6 +376,7 @@ export function SuggestionDeck() {
     const targetSuggestionKey = activeSuggestionKey;
     pendingDebounce = setTimeout(() => {
       pendingDebounce = null;
+      if (syncLiveSnapshotBeforeAuto(targetBuyerId)) return;
       const current = panelStore.getState();
       if (!current.buyerId) return;
       // Buyer changed during debounce → don't fire for stale buyer
@@ -390,10 +419,25 @@ export function SuggestionDeck() {
   if (!state.authChecked) return null;
   if (!state.user || !state.user.termsAcceptedAt) return null;
   if (!state.buyerId) return null;
-  if (state.scraped.length === 0 && state.suggestions.length === 0 && !state.suggestionsLoading) return null;
+  const hasSuggestionError =
+    !!state.suggestionsError ||
+    state.suggestionsErrorCode === 'insufficient_credits';
+  if (
+    state.scraped.length === 0 &&
+    state.suggestions.length === 0 &&
+    !state.suggestionsLoading &&
+    !hasSuggestionError
+  ) {
+    return null;
+  }
 
   const hasBuyerTurnNeedingReply = Boolean(latestBuyerTurnNeedingReply(state.scraped));
-  if (!hasBuyerTurnNeedingReply && state.suggestions.length === 0 && !state.suggestionsLoading) {
+  if (
+    !hasBuyerTurnNeedingReply &&
+    state.suggestions.length === 0 &&
+    !state.suggestionsLoading &&
+    !hasSuggestionError
+  ) {
     return null;
   }
 
@@ -407,8 +451,7 @@ export function SuggestionDeck() {
   const shouldRenderDeck =
     hasSuggestions ||
     state.suggestionsLoading ||
-    !!state.suggestionsError ||
-    state.suggestionsErrorCode === 'insufficient_credits';
+    hasSuggestionError;
   const showAdminDebug = isVoltAdminEmail(state.user?.email);
 
   if (!shouldRenderDeck) return null;
@@ -435,7 +478,7 @@ export function SuggestionDeck() {
                 void generateSuggestions({ force: true });
               }}
               disabled={state.suggestionsLoading}
-              title="Regenerar (3 créditos)"
+              title="Regenerar sugestões"
               aria-label="Regenerar sugestões"
             >
               {state.suggestionsLoading ? (

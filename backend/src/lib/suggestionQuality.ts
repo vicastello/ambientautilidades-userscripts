@@ -178,6 +178,10 @@ function lastBuyerText(context: SuggestionQualityContext | null | undefined): st
   );
 }
 
+function customInstructionText(context: SuggestionQualityContext | null | undefined): string {
+  return context?.customInstruction?.replace(/\s+/g, ' ').trim() || '';
+}
+
 function contextText(context: SuggestionQualityContext | null | undefined): string {
   return normalize(
     [
@@ -196,6 +200,29 @@ function contextText(context: SuggestionQualityContext | null | undefined): stri
   );
 }
 
+function draftMentionsOpenedReturn(
+  context: SuggestionQualityContext | null | undefined,
+): boolean {
+  const draft = normalize(customInstructionText(context));
+  if (!draft || !draft.includes('devolucao')) return false;
+  return (
+    /\b(?:ja|abriu|aberta|aberto|pedido|solicitacao|solicitou)\b.{0,100}\bdevolucao\b/.test(
+      draft,
+    ) ||
+    /\bdevolucao\b.{0,100}\b(?:ja|abriu|aberta|aberto|pedido|solicitacao|solicitou)\b/.test(
+      draft,
+    )
+  );
+}
+
+function contextMentionsFormalReturn(
+  context: SuggestionQualityContext | null | undefined,
+): boolean {
+  return /\b(?:devolucao|devolver|pedido de devolucao|solicitacao de devolucao)\b/.test(
+    contextText(context),
+  );
+}
+
 function significantWords(value: string): string[] {
   return normalize(value)
     .split(' ')
@@ -206,6 +233,7 @@ function shortProductName(context: SuggestionQualityContext | null | undefined):
   const title = context?.order?.item?.title || context?.product?.title || '';
   const normalized = normalize(title);
   if (/vasos?\s+cuia/.test(normalized)) return 'vasos cuia';
+  if (/\bvasos?\b/.test(normalized)) return 'vasos';
   if (normalized.includes('fruteira')) return 'fruteira';
   if (normalized.includes('floreira')) return 'floreiras';
   if (normalized.includes('marmita')) return 'marmita';
@@ -222,6 +250,18 @@ function shortProductName(context: SuggestionQualityContext | null | undefined):
   if (normalized.includes('pecas de reposicao')) return 'pecas de reposicao';
   const words = significantWords(title).slice(0, 2);
   return words.length ? words.join(' ') : 'esse produto';
+}
+
+function mentionsShortProductName(
+  text: string,
+  context: SuggestionQualityContext | null | undefined,
+): boolean {
+  const product = shortProductName(context);
+  if (!product || product === 'esse produto') return true;
+  const output = normalize(text);
+  const normalizedProduct = normalize(product);
+  if (output.includes(normalizedProduct)) return true;
+  return significantWords(product).some((word) => output.includes(word));
 }
 
 function knownColors(context: SuggestionQualityContext | null | undefined): string[] {
@@ -332,6 +372,41 @@ function validateActionSpecificText(params: {
       'error',
       stanceKey,
     );
+  }
+
+  if (draftMentionsOpenedReturn(context)) {
+    if (
+      !hasAny(
+        text,
+        /\b(?:ja abriu|abriu|aberta|aberto|pedido de devolucao|solicitacao de devolucao|devolucao pelo app|suporte da shopee)\b/,
+      )
+    ) {
+      pushIssue(
+        issues,
+        'missing_open_return_reference',
+        'Rascunho informa que o comprador ja abriu pedido/solicitacao de devolucao; a resposta precisa preservar esse fato.',
+        'error',
+        stanceKey,
+      );
+    }
+    if (hasAny(text, /\b(?:vou|vamos|fico|sigo|seguirei)\b.{0,60}\b(?:acompanh|atent)/)) {
+      pushIssue(
+        issues,
+        'opened_return_promises_seller_followup',
+        'Quando a devolucao ja foi aberta pelo app da Shopee, nao prometa acompanhamento ativo pela loja; oriente acompanhar pelo app/suporte da Shopee.',
+        'error',
+        stanceKey,
+      );
+    }
+    if (hasAny(text, /\b(foto|video|imagem|mostrar|manda|me envia|verificar|avaliar)\b/)) {
+      pushIssue(
+        issues,
+        'opened_return_asks_evidence',
+        'Se o rascunho diz que a devolucao ja foi aberta, nao peca foto/video nem volte para diagnostico.',
+        'error',
+        stanceKey,
+      );
+    }
   }
 
   switch (plan.action) {
@@ -487,12 +562,48 @@ function validateActionSpecificText(params: {
       }
       break;
     }
+    case 'complaint_store_solution': {
+      if (
+        !contextMentionsFormalReturn(context) &&
+        hasAny(text, /\b(solicitar devolucao|abrir devolucao|pedido de devolucao|reembolso|estorno)\b/)
+      ) {
+        pushIssue(
+          issues,
+          'complaint_sent_to_return_too_early',
+          'Reclamacao de uso/defeito sem pedido formal deve tentar solucao pela loja antes de empurrar devolucao.',
+          'error',
+          stanceKey,
+        );
+      }
+      if (
+        !contextMentionsFormalReturn(context) &&
+        !hasAny(text, /\b(foto|video|vídeo|imagem|mostrar|verificar|avaliar|orientar)\b/)
+      ) {
+        pushIssue(
+          issues,
+          'complaint_missing_evidence_step',
+          'Reclamacao de defeito deve pedir evidencia curta ou dizer que vai verificar para orientar a solucao.',
+          'warn',
+          stanceKey,
+        );
+      }
+      break;
+    }
     case 'product_card_only': {
       if (/^(claro|perfeito|entendi|certo|sem problema)\b/i.test(normalized)) {
         pushIssue(
           issues,
           'product_card_wrong_opener',
           'Produto sem pergunta nao deve comecar concordando com algo que o comprador nao pediu.',
+          'error',
+          stanceKey,
+        );
+      }
+      if (!mentionsShortProductName(text, context)) {
+        pushIssue(
+          issues,
+          'product_card_missing_product_reference',
+          'Produto sem pergunta deve citar o nome curto do produto em vez de responder apenas "esse produto" ou "item".',
           'error',
           stanceKey,
         );
@@ -638,6 +749,7 @@ export function buildDeterministicSuggestionPayload(params: {
   const product = shortProductName(params.context);
   const colors = buyerKnownColors(params.context);
   const color = colors[0];
+  const openedReturn = draftMentionsOpenedReturn(params.context);
 
   switch (params.plan.action) {
     case 'thanks_close':
@@ -677,6 +789,13 @@ export function buildDeterministicSuggestionPayload(params: {
         'Sinto muito pela demora. Nesse caso, o melhor caminho e acompanhar o rastreio pelo app da Shopee e falar com o suporte deles, porque a loja nao tem contato direto com a transportadora. Vou enviar o botao abaixo para facilitar.',
       ]);
     case 'return_or_broken_transport':
+      if (openedReturn) {
+        return payloadFromTexts(params.requestedStanceKeys, [
+          'Poxa, sinto muito pelo ocorrido com a fruteira. Vi que voce ja abriu a solicitacao de devolucao pelo app da Shopee; agora e importante acompanhar por la. Tambem vou enviar abaixo o botao do suporte da Shopee para facilitar.',
+          'Sinto muito mesmo pelo transtorno. Como a solicitacao de devolucao ja foi aberta pelo app da Shopee, o acompanhamento fica por esse fluxo. Se precisar falar direto com o suporte, vou deixar o botao abaixo.',
+          'Entendi, sinto muito pela peca faltando e pelo pezinho quebrado. Vi que voce ja abriu o pedido de devolucao pelo app da Shopee; acompanhe por la e use o botao do suporte da Shopee abaixo se precisar.',
+        ]);
+      }
       return payloadFromTexts(params.requestedStanceKeys, [
         'Poxa, sinto muito que tenha chegado assim. Esse tipo de avaria costuma acontecer no transporte. Voce pode abrir o pedido de devolucao pelo app da Shopee em Meus Pedidos, ou falar com o suporte da Shopee; vou enviar o botao abaixo para facilitar.',
         'Sinto muito pelo transtorno. Como chegou avariado, o caminho correto e solicitar a devolucao pelo app da Shopee ou falar direto com o suporte deles. Vou te mandar o botao abaixo para seguir por la.',
@@ -696,9 +815,9 @@ export function buildDeterministicSuggestionPayload(params: {
       ]);
     case 'complaint_store_solution':
       return payloadFromTexts(params.requestedStanceKeys, [
-        `Poxa, sinto muito pelo problema com ${product}. Voce pode solicitar a devolucao pelo app da Shopee sem custo, e se precisar eu te oriento no caminho.`,
-        `Sinto muito por essa experiencia com ${product}. Pelo app da Shopee voce consegue abrir a solicitacao de devolucao, e eu fico por aqui para ajudar no que precisar.`,
-        `Entendo sua chateacao e peco desculpas pelo transtorno. O caminho mais seguro e solicitar a devolucao pelo app da Shopee, direto no pedido.`,
+        `Poxa, sinto muito pelo problema com ${product}. Voce pode me enviar uma foto ou video curto mostrando o que aconteceu? Assim eu verifico e te oriento pelo melhor caminho.`,
+        `Entendi, sinto muito pelo transtorno. Me manda uma imagem ou video rapido do defeito para eu avaliar certinho e te passar a solucao mais adequada.`,
+        `Vamos resolver com cuidado. Se puder, envie uma foto ou video do problema com ${product}; com isso eu consigo verificar e orientar o proximo passo pela loja.`,
       ]);
     default:
       return payloadFromTexts(params.requestedStanceKeys, [

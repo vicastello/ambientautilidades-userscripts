@@ -1267,6 +1267,7 @@ function resetVirtualDeckPlacement(host: HTMLElement | null | undefined): void {
   delete host.dataset.voltVirtualHeight;
   delete host.dataset.voltVirtualHostHeight;
   delete host.dataset.voltVirtualSafeArea;
+  delete host.dataset.voltVirtualAutoRevealed;
   host.style.top = '0px';
 }
 
@@ -1331,6 +1332,8 @@ function syncVirtualDeckPlacement(
     const freshBase = rowsEnd > 0 ? rowsEnd : inferredBase;
     const base =
       previousBase > 0 ? Math.max(previousBase, freshBase) : freshBase;
+    const wasNearNativeEnd =
+      virtualList.scrollTop + virtualList.clientHeight >= Math.max(0, base - 96);
     host.style.position = 'absolute';
     host.style.left = '0px';
     host.style.top = `${base}px`;
@@ -1370,6 +1373,28 @@ function syncVirtualDeckPlacement(
     setStyleIfChanged(inner, 'min-height', nextHeightPx);
     if (inner.style.getPropertyValue('max-height')) {
       inner.style.removeProperty('max-height');
+    }
+    if (
+      hostHeight > 0 &&
+      wasNearNativeEnd &&
+      host.dataset.voltVirtualAutoRevealed !== placementKey
+    ) {
+      host.dataset.voltVirtualAutoRevealed = placementKey;
+      requestAnimationFrame(() => {
+        if (!host.isConnected || !virtualList.isConnected) return;
+        if (host.dataset.voltVirtualPlacementKey !== placementKey) return;
+        const maxScrollTop = Math.max(
+          0,
+          virtualList.scrollHeight - virtualList.clientHeight,
+        );
+        const targetTop = Math.min(
+          maxScrollTop,
+          Math.max(0, Math.ceil(base - 24)),
+        );
+        if (virtualList.scrollTop < targetTop) {
+          virtualList.scrollTop = targetTop;
+        }
+      });
     }
   } catch {
     /* keep native Shopee scroll intact on placement failures */

@@ -13,7 +13,7 @@
 import { sendMessage } from '@/shared/messages';
 import { storage } from '@/shared/storage';
 import type { ChatResponse } from '@/shared/types';
-import { panelStore, type Suggestion } from '../state/panelStore';
+import { panelStore, type PanelState, type Suggestion } from '../state/panelStore';
 import {
   buildBatchPromptMessages,
   classifyIntent,
@@ -29,6 +29,8 @@ import {
   type KnownBuyerFacts,
 } from './buildPrompt';
 import { buildSuggestionTrainingContext } from './trainingContext';
+import * as shopee from '../dom/shopee';
+import type { ChatSnapshot } from '../dom/shopee';
 
 interface GenerateOptions {
   force?: boolean;
@@ -57,6 +59,46 @@ interface CachedSuggestions {
 const suggestCache = new Map<string, CachedSuggestions>();
 let suggestionRequestSeq = 0;
 const activeRequestBySignature = new Map<string, number>();
+
+function stateKey(state: PanelState): string {
+  return suggestionKey(state.scraped, state.product, state.order);
+}
+
+function liveSnapshotKey(snapshot: ChatSnapshot): string {
+  return suggestionKey(snapshot.messages, snapshot.product, snapshot.order);
+}
+
+function syncLiveSnapshotForBuyer(expectedBuyerId: string): {
+  state: PanelState;
+  changed: boolean;
+} {
+  let current = panelStore.getState();
+  try {
+    const live = shopee.getSnapshot();
+    if (!live.buyerId || live.buyerId !== expectedBuyerId) {
+      return { state: current, changed: false };
+    }
+    const currentKey = stateKey(current);
+    const liveKey = liveSnapshotKey(live);
+    const changed =
+      currentKey !== liveKey ||
+      current.scraped.length !== live.messages.length ||
+      (current.product?.title ?? '') !== (live.product?.title ?? '') ||
+      (current.order?.status ?? '') !== (live.order?.status ?? '');
+    if (!changed) return { state: current, changed: false };
+    panelStore.setBuyer({
+      buyerId: live.buyerId,
+      buyerName: live.buyerName,
+      scraped: live.messages,
+      product: live.product,
+      order: live.order,
+    });
+    current = panelStore.getState();
+    return { state: current, changed: true };
+  } catch {
+    return { state: current, changed: false };
+  }
+}
 
 const VARIATION_PROFILES = [
   'mais consultiva: soe como atendente que orienta com calma, sem frase pronta',
@@ -324,12 +366,15 @@ function buildFallbackSuggestions(params: {
 }
 
 export async function generateSuggestions(opts: GenerateOptions = {}): Promise<void> {
-  const s = panelStore.getState();
+  let s = panelStore.getState();
   if (!s.buyerId) return;
   const startedAt = Date.now();
 
   const targetBuyerId = s.buyerId;
-  const key = suggestionKey(s.scraped, s.product, s.order);
+  const initialSync = syncLiveSnapshotForBuyer(targetBuyerId);
+  s = initialSync.state;
+  if (s.buyerId !== targetBuyerId) return;
+  const key = stateKey(s);
   const targetTone = s.tone;
   const targetLength = s.length;
   const targetFidelity = s.fidelity;
@@ -359,7 +404,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
     }
     if (current.buyerId !== targetBuyerId) return false;
     return (
-      suggestionKey(current.scraped, current.product, current.order) === key &&
+      stateKey(current) === key &&
       current.tone === targetTone &&
       current.length === targetLength &&
       current.fidelity === targetFidelity &&
@@ -515,6 +560,14 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
         suggestionContext,
       },
     })) as ChatResponse;
+    const latestSync = syncLiveSnapshotForBuyer(targetBuyerId);
+    if (latestSync.changed && stateKey(latestSync.state) !== key) {
+      logSuggest('live_context_changed_after_response', {
+        requestId,
+        latencyMs: Date.now() - startedAt,
+      });
+      return;
+    }
     if (!isCurrentConversation(requestId)) return;
 
     const parsed = parseBatchResponse(res.content);

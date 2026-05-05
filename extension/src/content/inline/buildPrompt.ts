@@ -468,7 +468,7 @@ export function classifyIntent(
   const returnRedirectSignal =
     /(reembols|devolu[cç][aã]o|devolver|estorno|solicita(?:r|[cç][aã]o).{0,18}devolu[cç][aã]o|pedido.{0,18}devolu[cç][aã]o)/i;
   const deliverySignal =
-    /(atrasad|demora(?:ndo)?(?:\s+na\s+entrega)?|entrega.{0,24}(atras|demor|n[aã]o chegou|nao chegou)|pedido.{0,24}(atras|n[aã]o chegou|nao chegou|n[aã]o recebi|nao recebi|\bn\s+recebi)|rastreio|rastreamento|encomenda.{0,24}(atras|parou|sumiu|extravia)|extravia|sumiu|agencia|retir|transportadora|n[aã]o chegou|nao chegou|n[aã]o recebi|nao recebi|\bn\s+recebi|deu baixa.{0,60}(sem|n[aã]o|nao).{0,24}entreg|baixa.{0,40}(sem|n[aã]o|nao).{0,24}entreg|entregador.{0,60}(n[aã]o|nao|sem).{0,24}entreg|\bn\s+(vou|irei|consigo|tenho)|nao\s+(vou|irei|consigo|tenho)\s+(retirar|buscar|pegar))/i;
+    /(atrasad|demora(?:ndo)?(?:\s+na\s+entrega)?|entrega.{0,24}(atras|demor|n[aã]o chegou|nao chegou)|pedido.{0,36}(atras|n[aã]o chegou|nao chegou|n[aã]o recebi|nao recebi|\bn\s+recebi|enviad|envio)|rastreio|rastreamento|encomenda.{0,36}(atras|parou|sumiu|extravia|enviad|envio)|extravia|sumiu|agencia|retir|transportadora|n[aã]o chegou|nao chegou|n[aã]o recebi|nao recebi|\bn\s+recebi|deu baixa.{0,60}(sem|n[aã]o|nao).{0,24}entreg|baixa.{0,40}(sem|n[aã]o|nao).{0,24}entreg|entregador.{0,60}(n[aã]o|nao|sem).{0,24}entreg|(?:enviad|envio).{0,48}(hoje|hj|antes|cancelamento)|data.{0,24}cancelamento|antes.{0,24}cancelamento|\bn\s+(vou|irei|consigo|tenho)|nao\s+(vou|irei|consigo|tenho)\s+(retirar|buscar|pegar))/i;
   const complaintSignal =
     /(falt(ou|ando)|veio faltando|n[aã]o fecha|nao fecha|n[aã]o gostei|nao gostei|n[aã]o compraria|nao compraria|quebrad|defeit|errad|trocar|troca\b|n[aã]o funciona|nao funciona|estragad|veio diferent|muito diferent|n[aã]o era|nao era|produto ruim|produto veio|pe[cç]a falt|peca falt)/i;
   const usageOrPartSignal =
@@ -1191,6 +1191,13 @@ function hasSellerDraft(customInstruction?: string): boolean {
 function sellerDraftMustKeep(customInstruction: string): string {
   const normalized = normalizeIntentText(customInstruction);
   const terms: string[] = [];
+  const openedReturn =
+    /\b(?:ja|j[aá]|abriu|aberta|aberto|pedido|solicita[cç][aã]o|solicitou)\b.{0,100}\bdevolu[cç][aã]o\b/.test(
+      normalized,
+    ) ||
+    /\bdevolu[cç][aã]o\b.{0,100}\b(?:ja|j[aá]|abriu|aberta|aberto|pedido|solicita[cç][aã]o|solicitou)\b/.test(
+      normalized,
+    );
   const checks: Array<[RegExp, string]> = [
     [/\bcupom\b/, 'cupom'],
     [/\bpezinho\b/, 'pezinho'],
@@ -1204,6 +1211,7 @@ function sellerDraftMustKeep(customInstruction: string): string {
   for (const [pattern, label] of checks) {
     if (pattern.test(normalized)) terms.push(label);
   }
+  if (openedReturn) terms.push('pedido/solicitação de devolução já aberto');
   return terms.length
     ? `ITENS DO RASCUNHO QUE DEVEM PERMANECER: ${terms.join(', ')}.`
     : '';
@@ -1232,6 +1240,7 @@ function sellerDraftInstruction(customInstruction: string): string {
     `DIRETRIZ DE FIDELIDADE AO RASCUNHO (${Math.round(SELLER_DRAFT_REWRITE_FIDELITY * 100)}/100): mantenha MÉDIA aderência. Use a sugestão como base factual, mas reescreva livremente para ficar natural como atendimento humano.`,
     'TAREFA: aprimore de verdade a mensagem. Pode reorganizar, completar frases, corrigir português, suavizar tom, aumentar empatia, melhorar o pedido de desculpas, explicar um próximo passo real quando existir ou fechar com disponibilidade quando o rascunho já resolve o assunto. NÃO apenas copie ou parafraseie ao pé da letra.',
     'PRESERVAÇÃO OBRIGATÓRIA: mantenha a intenção, as condições e os fatos centrais do rascunho. Se o vendedor menciona cupom, gratuidade, frete pela Shopee, devolução sem custos, app da Shopee, disponibilidade ou pergunta "o que acha?", isso deve continuar na resposta.',
+    'SE O RASCUNHO DISSER QUE O CLIENTE JÁ ABRIU PEDIDO/SOLICITAÇÃO DE DEVOLUÇÃO: a resposta final precisa dizer isso de forma natural ("vi que você já abriu a solicitação de devolução pelo app da Shopee"). NÃO peça foto/vídeo, NÃO volte para diagnóstico, NÃO diga "vou verificar" como se a devolução ainda não existisse e NÃO prometa "vou acompanhar/ficar atenta por aqui"; oriente acompanhar pelo app ou falar com o suporte da Shopee.',
     'POLÍTICA DE DEVOLUÇÃO: nunca mencione "reembolso" nem "estorno" na resposta final. Se o rascunho ou o cliente usar essa palavra, converta para "pedido/solicitação de devolução pelo app da Shopee" ou "suporte da Shopee".',
     mustKeep,
     closingGuardrail,
@@ -1709,8 +1718,9 @@ export function buildBatchPromptMessages(
         '- Não faça cópia quase literal. Se a resposta parece o rascunho com poucos sinônimos, está errada.',
         '- Cada opção precisa melhorar de verdade a mensagem em tom, clareza, empatia ou aproximação com o cliente.',
         '- Diferencie abordagem: uma natural, uma clara/objetiva, uma mais acolhedora.',
-        '- Todas devem preservar intenção, condições e pergunta/proposta do vendedor.',
-        '- É erro grave adicionar item, peça, link, cupom, devolução, frete, foto, prazo ou orientação que o rascunho/contexto não trouxe.',
+    '- Todas devem preservar intenção, condições e pergunta/proposta do vendedor.',
+    '- Se o rascunho diz que já existe pedido/solicitação de devolução aberto, todas as versões devem preservar esse fato, não pedir foto/vídeo, não voltar para diagnóstico e não prometer acompanhamento ativo pela loja; oriente acompanhar pelo app/suporte da Shopee.',
+    '- É erro grave adicionar item, peça, link, cupom, devolução, frete, foto, prazo ou orientação que o rascunho/contexto não trouxe.',
       ].join('\n')
     : args.intent === 'product_card_only'
       ? [

@@ -42,8 +42,14 @@ const expectations = [
       /virtualList\.scrollTop\s*=\s*next/.test(source),
   },
   {
-    name: 'placement sync does not auto-snap Shopee scroll',
-    test: !/\.scrollTop\s*=/.test(syncPlacementSource),
+    name: 'placement sync only reveals deck once when user was already near the conversation end',
+    test:
+      /wasNearNativeEnd/.test(syncPlacementSource) &&
+      /voltVirtualAutoRevealed/.test(syncPlacementSource) &&
+      /hostHeight\s*>\s*0[\s\S]*wasNearNativeEnd[\s\S]*voltVirtualAutoRevealed/.test(syncPlacementSource) &&
+      /virtualList\.scrollTop\s*<\s*targetTop[\s\S]*virtualList\.scrollTop\s*=\s*targetTop/.test(syncPlacementSource) &&
+      /delete host\.dataset\.voltVirtualAutoRevealed/.test(source) &&
+      !/scrollIntoView/.test(syncPlacementSource),
   },
   {
     name: 'transparent deck host does not block Shopee scrollbar hit-testing',

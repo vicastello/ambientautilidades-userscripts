@@ -46,6 +46,11 @@ import { env } from '../env.js';
 
 const router = Router();
 
+const CHAT_MAX_MESSAGES = 50;
+const CHAT_MAX_MESSAGE_CHARS = 12_000;
+const CHAT_MAX_TOTAL_CHARS = 80_000;
+const SUGGESTION_CONTEXT_MAX_MESSAGE_CHARS = 2_000;
+
 const suggestionContextSchema = z
   .object({
     version: z.literal(1).optional(),
@@ -61,7 +66,7 @@ const suggestionContextSchema = z
       .array(
         z.object({
           role: z.enum(['user', 'assistant', 'system']).optional(),
-          content: z.string().min(1).max(1000).optional(),
+          content: z.string().min(1).max(SUGGESTION_CONTEXT_MAX_MESSAGE_CHARS).optional(),
         }),
       )
       .max(10)
@@ -134,20 +139,33 @@ const suggestionContextSchema = z
   .optional();
 
 const chatSchema = z.object({
-  buyerId: z.string().min(1, 'buyerId é obrigatório.'),
+  buyerId: z.string().min(1, 'buyerId é obrigatório.').max(160),
   messages: z
     .array(
       z.object({
-        role: z.enum(['user', 'assistant']),
-        content: z.string().min(1),
+        role: z.enum(['user', 'assistant', 'system']),
+        content: z.string().min(1).max(CHAT_MAX_MESSAGE_CHARS),
       }),
     )
-    .min(1, 'Ao menos uma mensagem é necessária.'),
-  tone: z.string().min(1).optional(),
-  length: z.string().min(1).optional(),
+    .min(1, 'Ao menos uma mensagem é necessária.')
+    .max(CHAT_MAX_MESSAGES, `Envie no máximo ${CHAT_MAX_MESSAGES} mensagens por chamada.`),
+  tone: z.string().min(1).max(40).optional(),
+  length: z.string().min(1).max(40).optional(),
   fidelity: z.number().min(0).max(1).optional(),
-  model: z.string().optional(),
+  model: z.string().max(160).optional(),
   suggestionContext: suggestionContextSchema,
+}).superRefine((value, ctx) => {
+  const totalChars = value.messages.reduce(
+    (sum, message) => sum + message.content.length,
+    0,
+  );
+  if (totalChars > CHAT_MAX_TOTAL_CHARS) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['messages'],
+      message: `O contexto enviado excede ${CHAT_MAX_TOTAL_CHARS} caracteres.`,
+    });
+  }
 });
 
 /**
@@ -505,6 +523,27 @@ function lastVisibleBuyerMessage(
   ).slice(0, 500);
 }
 
+function contextCustomInstruction(
+  context: ReturnType<typeof inferSuggestionContextFromMessages>,
+): string {
+  return (context?.customInstruction ?? '').replace(/\s+/g, ' ').trim().slice(0, 500);
+}
+
+function mentionsOpenedReturnDraft(
+  context: ReturnType<typeof inferSuggestionContextFromMessages>,
+): boolean {
+  const draft = normalizeSupportText(contextCustomInstruction(context));
+  if (!draft || !draft.includes('devolucao')) return false;
+  return (
+    /\b(?:ja|abriu|aberta|aberto|pedido|solicitacao|solicitou)\b.{0,100}\bdevolucao\b/.test(
+      draft,
+    ) ||
+    /\bdevolucao\b.{0,100}\b(?:ja|abriu|aberta|aberto|pedido|solicitacao|solicitou)\b/.test(
+      draft,
+    )
+  );
+}
+
 function fallbackSuggestionPlan(
   context: ReturnType<typeof inferSuggestionContextFromMessages>,
 ): SuggestionPlan {
@@ -514,8 +553,11 @@ function fallbackSuggestionPlan(
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
+  const openedReturnDraft = mentionsOpenedReturnDraft(context);
   const action: SuggestionPlan['action'] =
-    /\b(entregue|chegou)\b/.test(lower) && !/\b(nao|n|não)\s+(recebi|chegou)\b/.test(lower)
+    openedReturnDraft
+      ? 'return_or_broken_transport'
+      : /\b(entregue|chegou)\b/.test(lower) && !/\b(nao|n|não)\s+(recebi|chegou)\b/.test(lower)
       ? 'delivered_positive_close'
       : /\b(cor|cinza|preto|branco|marrom|azul|verde|vermelho|rosa|aleator)/.test(lower)
         ? 'order_preference'
@@ -529,7 +571,7 @@ function fallbackSuggestionPlan(
                 ? 'acknowledgement_close'
                 : intent === 'product_card_only'
                   ? 'product_card_only'
-                  : 'needs_clarification';
+      : 'needs_clarification';
 
   return {
     action,
@@ -549,12 +591,164 @@ function fallbackSuggestionPlan(
           ? ['pedir confirmação da cor já informada', 'enviar cor aleatória']
           : ['inventar dados não visíveis'],
     safe_next_step:
-      action === 'delivered_positive_close'
+      action === 'return_or_broken_transport' && openedReturnDraft
+        ? 'pedir desculpas, reconhecer que a solicitação de devolução já foi aberta pelo app da Shopee, orientar o comprador a acompanhar pelo app/suporte da Shopee e não prometer acompanhamento ativo pela loja'
+        : action === 'delivered_positive_close'
         ? 'agradecer o aviso, demonstrar alívio e fechar com disponibilidade'
         : action === 'order_preference'
           ? 'confirmar que a preferência será seguida e avisar antes caso não seja possível'
           : 'responder diretamente à última mensagem usando somente fatos visíveis',
     confidence: 0.35,
+  };
+}
+
+function normalizeSupportText(value: string | null | undefined): string {
+  return compactContextText(value, 800)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function isPureThanksOrClosure(text: string): boolean {
+  const normalized = normalizeSupportText(text)
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalized || normalized.length > 140) return false;
+  const thanks = /\b(obrigad[ao]s?|obg|brigad[ao]s?|valeu|vlw|agradeco|gratidao)\b/.test(normalized);
+  const resolved = /\b(deu certo|funcionou|consegui|resolvid[ao]|deus te abencoe|deus abencoe)\b/.test(normalized);
+  const asksMore = /\b(como|faco|fazer|resgatar|problema|duvida|quebrad|faltou|nao|n)\b/.test(
+    normalized.replace(/\bdeu certo\b/g, ''),
+  );
+  return thanks && (resolved || !asksMore);
+}
+
+function isPureAcknowledgement(text: string): boolean {
+  const normalized = normalizeSupportText(text)
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (
+    normalized.length > 0 &&
+    normalized.length < 60 &&
+    /^(?:ok|okay|blz|beleza|certo|certinho|ta|ta bom|tudo bem|td bem|show|combinado|fechado|tranquilo|tranquila|perfeito)(?:\s+(?:entao|obrigad[ao]|obg|valeu|vlw))*$/.test(
+      normalized,
+    )
+  );
+}
+
+function coerceSuggestionPlanFromContext(
+  plan: SuggestionPlan,
+  context: ReturnType<typeof inferSuggestionContextFromMessages>,
+): SuggestionPlan {
+  const lastBuyer =
+    context?.contextSnapshot?.lastBuyerMessage?.text ?? lastVisibleBuyerMessage(context);
+  const lower = normalizeSupportText(lastBuyer);
+  const draftLower = normalizeSupportText(contextCustomInstruction(context));
+  const openedReturnDraft = mentionsOpenedReturnDraft(context);
+  const orderStatus = normalizeSupportText(context?.order?.status);
+  const productTitle =
+    compactContextText(
+      context?.contextSnapshot?.subject?.title ??
+        context?.product?.title ??
+        context?.order?.item?.title,
+      180,
+    ) || 'o item';
+
+  const nonReceipt =
+    /\b(?:nao|n)\s+(?:recebi|recebeu|chegou)\b/.test(lower) ||
+    /\bsem\s+(?:me\s+)?entregar\b/.test(lower) ||
+    /\bdeu baixa\b.{0,80}\b(?:sem|nao|n)\b.{0,32}\bentreg/.test(lower) ||
+    /\bentregador\b.{0,80}\b(?:sem|nao|n)\b.{0,32}\bentreg/.test(lower);
+  const deliveryDelay =
+    nonReceipt ||
+    /\b(entrega atrasad|demora na entrega|demorando na entrega|atrasou|atrasad[ao]|rastreio|rastreamento|transportadora|nao chegou|n chegou)\b/.test(
+      lower,
+    );
+  const deliveredPositive =
+    !nonReceipt &&
+    (/\b(?:pedido|produto|compra|encomenda)\b.{0,60}\b(?:foi|esta|ta|consta|aparece|apareceu|chegou)?\s*(?:entregue|chegou)\b/.test(
+      lower,
+    ) ||
+      /\b(?:chegou|entregue)\b.{0,32}\b(?:hoje|hj|certinho|certo|com sucesso)?\b/.test(lower));
+  const orderPreference =
+    /\b(cor|cinza|preto|preta|branco|branca|marrom|azul|verde|vermelho|vermelha|rosa|aleator|sortid)\b/.test(
+      lower,
+    ) && /\b(confirmar|confirma|mandar|enviar|envio|falta|preferencia|preferência|menino|menina)\b/.test(lower);
+  const payment =
+    /\b(paguei|pago|pagou|pagamento|fiz.{0,24}pagamento|pix|boleto|cartao)\b/.test(lower) ||
+    /\ba pagar\b/.test(orderStatus);
+  const returnOrBroken =
+    openedReturnDraft ||
+    /\b(reembols|devolu|estorno)\b/.test(lower) ||
+    /\b(devolu|pedido de devolucao|solicitacao de devolucao)\b/.test(draftLower) ||
+    /\b(?:veio|chegou|recebi|entregou)\b.{0,50}\b(?:quebrad|avariad|danificad)\b/.test(lower);
+  const complaint =
+    /\b(nao fecha|nao gostei|nao compraria|defeit|estragad|veio diferent|produto ruim|faltou|faltando|quebrou)\b/.test(
+      lower,
+    );
+  const productCardOnly =
+    context?.contextSnapshot?.lastBuyerMessage?.kind === 'product_card' ||
+    context?.intent === 'product_card_only';
+
+  let action: SuggestionPlan['action'] | null = null;
+  let safeNextStep = plan.safe_next_step;
+  let forbiddenTopics = plan.forbidden_topics;
+
+  if (isPureThanksOrClosure(lastBuyer)) {
+    action = 'thanks_close';
+    safeNextStep = 'responder ao agradecimento e fechar com disponibilidade curta';
+    forbiddenTopics = ['produto', 'pedido', 'rastreio', 'transportadora', 'Shopee', 'devolução'];
+  } else if (isPureAcknowledgement(lastBuyer)) {
+    action = 'acknowledgement_close';
+    safeNextStep = 'fechar de forma curta, sem puxar assunto novo';
+    forbiddenTopics = ['produto', 'pedido', 'rastreio', 'transportadora', 'Shopee', 'devolução'];
+  } else if (deliveredPositive) {
+    action = 'delivered_positive_close';
+    safeNextStep = 'dizer que bom que chegou, agradecer o aviso e fechar com disponibilidade';
+    forbiddenTopics = ['rastreio', 'transportadora', 'suporte da Shopee', 'devolução'];
+  } else if (deliveryDelay) {
+    action = 'logistics_support';
+    safeNextStep =
+      'pedir desculpas, orientar rastreio no app, explicar que a loja não tem contato direto com a transportadora e enviar o botão do suporte da Shopee';
+    forbiddenTopics = ['devolução', 'reembolso', 'estorno', 'Solicitar devolução'];
+  } else if (returnOrBroken) {
+    action = 'return_or_broken_transport';
+    safeNextStep = openedReturnDraft
+      ? 'pedir desculpas, reconhecer que o pedido/solicitação de devolução já foi aberto pelo app da Shopee, orientar o comprador a acompanhar pelo app/suporte da Shopee e não prometer acompanhamento ativo pela loja'
+      : 'pedir desculpas pela avaria e orientar solicitação de devolução pelo app da Shopee ou suporte da Shopee';
+    forbiddenTopics = openedReturnDraft
+      ? ['reembolso', 'estorno', 'pedir foto ou vídeo', 'voltar para diagnóstico']
+      : ['reembolso', 'estorno', 'culpar o comprador'];
+  } else if (orderPreference) {
+    action = 'order_preference';
+    safeNextStep = 'confirmar que a loja vai separar/enviar a cor ou variação pedida e avisar antes se houver impossibilidade';
+    forbiddenTopics = ['pedir confirmação da preferência já informada', 'envio aleatório'];
+  } else if (payment) {
+    action = 'payment_followup';
+    safeNextStep = 'informar que a Shopee confirma o pagamento no sistema e que o pedido atualiza quando aprovar';
+    forbiddenTopics = ['confirmar aprovação sem aparecer no sistema', 'inventar prazo'];
+  } else if (complaint) {
+    action = 'complaint_store_solution';
+    safeNextStep = 'pedir desculpas e solicitar foto ou vídeo curto do problema para orientar a solução pela loja';
+    forbiddenTopics = ['devolução automática', 'reembolso', 'estorno', 'culpar o comprador'];
+  } else if (productCardOnly) {
+    action = 'product_card_only';
+    safeNextStep = `perguntar de forma natural qual dúvida o comprador tem sobre ${productTitle}`;
+    forbiddenTopics = ['estoque', 'disponibilidade', 'catálogo', 'venda garantida', 'peça interna sem ser perguntada'];
+  }
+
+  if (!action || action === plan.action) return plan;
+  return {
+    ...plan,
+    action,
+    facts_to_use: [
+      `Última mensagem real do comprador: ${compactContextText(lastBuyer, 240)}`,
+      ...plan.facts_to_use,
+    ].slice(0, 12),
+    forbidden_topics: forbiddenTopics,
+    safe_next_step: safeNextStep,
+    confidence: Math.max(plan.confidence ?? 0, 0.9),
   };
 }
 
@@ -576,6 +770,7 @@ function buildSuggestionAnalysisMessages(params: {
   const orderTitle = compactContextText(context?.order?.item?.title, 240);
   const orderVariant = compactContextText(context?.order?.item?.variant, 120);
   const orderStatus = compactContextText(context?.order?.status, 80);
+  const customInstruction = compactContextText(context?.customInstruction, 500);
   const snapshot = context?.contextSnapshot;
   const facts = (context?.order?.facts ?? [])
     .map((fact) => compactContextText(fact, 180))
@@ -608,6 +803,12 @@ function buildSuggestionAnalysisMessages(params: {
           : '',
         snapshot?.warnings?.length
           ? `Alertas de contexto: ${snapshot.warnings.map((warning) => compactContextText(warning, 180)).join(' | ')}`
+          : '',
+        customInstruction
+          ? `Rascunho/instrução atual do vendedor: ${customInstruction}`
+          : '',
+        customInstruction && /devolu/i.test(customInstruction)
+          ? 'Se o rascunho do vendedor diz que já abriu pedido/solicitação de devolução, preserve esse fato, não volte a pedir foto/vídeo ou diagnóstico e não prometa acompanhamento ativo pela loja; oriente acompanhar pelo app/suporte da Shopee.'
           : '',
         orderTitle ? `Produto do pedido: ${orderTitle}` : '',
         orderStatus ? `Status do pedido: ${orderStatus}` : '',
@@ -965,11 +1166,14 @@ router.post(
     const requestedStanceKeys = extractRequestedStanceKeys(incoming);
     const suggestionContext =
       body.suggestionContext ?? inferSuggestionContextFromMessages(incoming);
+    const hasSellerDraft = !!suggestionContext?.customInstruction?.trim();
     const [trainingRows, responseMemories] = await Promise.all([
       loadSuggestionTraining(user.id),
       loadRelevantResponseMemories({ userId: user.id, context: suggestionContext }),
     ]);
-    const contextualMemoryMessages = buildResponseMemoryMessages(responseMemories);
+    const contextualMemoryMessages = hasSellerDraft
+      ? []
+      : buildResponseMemoryMessages(responseMemories);
     const trainingMessages = buildSuggestionTrainingMessages(trainingRows, suggestionContext);
     const visibleContextMessages = buildSuggestionVisibleContextMessages(suggestionContext);
 
@@ -1007,6 +1211,7 @@ router.post(
         'suggest: analysis plan failed; using deterministic fallback plan',
       );
     }
+    suggestionPlan = coerceSuggestionPlanFromContext(suggestionPlan, suggestionContext);
 
     const assembled: ChatMessage[] = [
       { role: 'system', content: systemPrompt },

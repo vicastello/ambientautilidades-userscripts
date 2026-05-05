@@ -44,6 +44,11 @@ export function Toolbar() {
 
   const credits = state.user?.credits ?? 0;
   const lowCredits = credits <= 5;
+  const visibleError =
+    state.errorCode === 'insufficient_credits' ||
+    state.suggestionsErrorCode === 'insufficient_credits'
+      ? null
+      : state.error || state.suggestionsError;
 
   function regenerate() {
     if (state.suggestionsLoading) return;
@@ -155,7 +160,7 @@ export function Toolbar() {
           className="vi-btn-primary"
           disabled={state.suggestionsLoading || !state.buyerId}
           onClick={regenerate}
-          title={state.buyerId ? 'Gerar 3 sugestões (3 créditos)' : 'Abra uma conversa antes'}
+          title={state.buyerId ? 'Gerar 3 sugestões' : 'Abra uma conversa antes'}
         >
           {state.suggestionsLoading ? (
             <>
@@ -179,11 +184,7 @@ export function Toolbar() {
         </button>
       </div>
 
-      {state.error &&
-        state.errorCode !== 'insufficient_credits' &&
-        state.suggestionsErrorCode !== 'insufficient_credits' && (
-          <div className="vi-error">{state.error}</div>
-        )}
+      {visibleError && <div className="vi-error">{visibleError}</div>}
     </div>
   );
 }

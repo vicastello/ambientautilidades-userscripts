@@ -5,12 +5,18 @@ const routeSource = readFileSync(resolve('src/routes/chat.ts'), 'utf8');
 
 const requiredSnippets = [
   'suggestionPlanSchema',
+  'CHAT_MAX_MESSAGE_CHARS = 12_000',
+  'CHAT_MAX_TOTAL_CHARS = 80_000',
+  "role: z.enum(['user', 'assistant', 'system'])",
   'buildSuggestionAnalysisMessages',
   'buildPlanConditioningMessage',
   'PLANO DE ATENDIMENTO VALIDADO PELO BACKEND',
   'analysisRes = await callOpenAI',
   'parseSuggestionPlan(analysisRes.content)',
   'fallbackSuggestionPlan(suggestionContext)',
+  'coerceSuggestionPlanFromContext(suggestionPlan, suggestionContext)',
+  'Última mensagem real do comprador',
+  'a loja não tem contato direto com a transportadora',
   'validateSuggestionPayload',
   'buildSuggestionRepairPrompt',
   'buildDeterministicSuggestionPayload',

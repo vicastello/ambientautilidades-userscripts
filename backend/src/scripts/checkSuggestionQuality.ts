@@ -182,12 +182,28 @@ result = validateSuggestionPayload({
 });
 assertIssue('product card wrong opener', result, 'product_card_wrong_opener');
 assertIssue('product card availability', result, 'product_card_invents_availability');
+assertIssue('product card missing product reference', result, 'product_card_missing_product_reference');
 fallback = buildDeterministicSuggestionPayload({
   plan: basePlan('product_card_only'),
   context: productCardContext,
   requestedStanceKeys: ['k1', 'k2', 'k3'],
 });
 assertIncludes('product card fallback', fallback, 'vasos cuia');
+
+result = validateSuggestionPayload({
+  raw: payload([
+    'Oi, bom dia! Me fala qual e sua duvida sobre esse produto que eu te ajudo.',
+    'Posso orientar sobre esse item se voce quiser.',
+    'Fico a disposicao para ajudar com esse produto.',
+  ]),
+  plan: basePlan('product_card_only'),
+  context: {
+    intent: 'product_card_only',
+    product: { title: 'Kit 2 Vasos 7,3L e 2 Vasos 3,6L com Prato Anti-Dengue' },
+  },
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('generic product card must mention short product', result, 'product_card_missing_product_reference');
 
 fallback = buildDeterministicSuggestionPayload({
   plan: basePlan('product_card_only'),
@@ -215,6 +231,74 @@ result = validateSuggestionPayload({
   requestedStanceKeys: ['k1', 'k2', 'k3'],
 });
 assertIssue('stale product leak', result, 'stale_product_or_topic');
+result = validateSuggestionPayload({
+  raw: payload([
+    'Sinto muito pelo problema. Solicite devolucao pelo app da Shopee.',
+    'Pode abrir devolucao direto no pedido.',
+    'Se preferir, peca reembolso pela Shopee.',
+  ]),
+  plan: basePlan('complaint_store_solution'),
+  context: marmitaContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('complaint should not jump to return', result, 'complaint_sent_to_return_too_early');
+fallback = buildDeterministicSuggestionPayload({
+  plan: basePlan('complaint_store_solution'),
+  context: marmitaContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIncludes('complaint fallback asks evidence', fallback, 'video');
+if (/devolu|reembolso|estorno/i.test(fallback)) {
+  throw new Error(`complaint fallback should not mention return/refund: ${fallback}`);
+}
+
+const openedReturnDraftContext: SuggestionQualityContext = {
+  intent: 'complaint',
+  customInstruction: 'Sentimos muito, vimos que já abriu um pedido de devolução',
+  product: { title: 'Fruteira de Chão 4 Andares' },
+  messages: [
+    {
+      role: 'user',
+      content: 'Recebi essa fruteira está faltando uma peça e veio com um dos pés quebrado',
+    },
+  ],
+};
+result = validateSuggestionPayload({
+  raw: payload([
+    'Sinto muito pelo ocorrido. Se puder, me envie uma foto da peça faltando.',
+    'Vou verificar internamente e te retorno.',
+    'Me manda um vídeo do pé quebrado para eu avaliar.',
+  ]),
+  plan: basePlan('return_or_broken_transport'),
+  context: openedReturnDraftContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('opened return must be preserved', result, 'missing_open_return_reference');
+assertIssue('opened return should not ask evidence', result, 'opened_return_asks_evidence');
+result = validateSuggestionPayload({
+  raw: payload([
+    'Oi, sinto muito. Vi que voce ja abriu a solicitacao de devolucao pelo app da Shopee e vou ficar acompanhando por aqui.',
+    'Sinto muito, como a devolucao ja foi aberta, fico atenta por aqui.',
+    'Vi que ja abriu o pedido de devolucao, vou seguir acompanhando com cuidado.',
+  ]),
+  plan: basePlan('return_or_broken_transport'),
+  context: openedReturnDraftContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue(
+  'opened return should not promise seller followup',
+  result,
+  'opened_return_promises_seller_followup',
+);
+fallback = buildDeterministicSuggestionPayload({
+  plan: basePlan('return_or_broken_transport'),
+  context: openedReturnDraftContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIncludes('opened return fallback preserves request', fallback, 'ja abriu');
+if (/foto|video|vídeo|reembolso|estorno|vou\s+(?:ficar\s+)?acompanh|fico\s+atenta/i.test(fallback)) {
+  throw new Error(`opened return fallback should not ask evidence, mention refund or promise active followup: ${fallback}`);
+}
 
 result = validateSuggestionPayload({
   raw: payload([
