@@ -1,0 +1,671 @@
+export type SuggestionPlanAction =
+  | 'greeting'
+  | 'thanks_close'
+  | 'acknowledgement_close'
+  | 'delivered_positive_close'
+  | 'order_preference'
+  | 'payment_followup'
+  | 'product_question'
+  | 'product_card_only'
+  | 'product_usage'
+  | 'complaint_store_solution'
+  | 'logistics_support'
+  | 'return_or_broken_transport'
+  | 'needs_clarification';
+
+export interface SuggestionPlanForQuality {
+  action: SuggestionPlanAction;
+  last_buyer_meaning: string;
+  facts_to_use: string[];
+  forbidden_topics: string[];
+  safe_next_step: string;
+  confidence?: number;
+}
+
+export interface SuggestionQualityContext {
+  intent?: string;
+  customInstruction?: string | null;
+  messages?: Array<{
+    role?: string;
+    content?: string;
+  }>;
+  product?: {
+    title?: string;
+    desc?: string;
+  } | null;
+  order?: {
+    status?: string;
+    item?: {
+      title?: string;
+      variant?: string;
+      sku?: string;
+      quantity?: number;
+      price?: string;
+    };
+    facts?: string[];
+  } | null;
+}
+
+export interface SuggestionQualityIssue {
+  code: string;
+  message: string;
+  severity: 'warn' | 'error';
+  stanceKey?: string;
+}
+
+export interface ParsedSuggestionStance {
+  key: string;
+  text: string;
+}
+
+export interface SuggestionValidationResult {
+  ok: boolean;
+  issues: SuggestionQualityIssue[];
+  stances: ParsedSuggestionStance[];
+}
+
+const PRODUCT_TERMS = [
+  'fruteira',
+  'floreira',
+  'vaso',
+  'vasos',
+  'marmita',
+  'marmitas',
+  'tenis',
+  'sapato',
+  'escorredor',
+  'porta escovas',
+  'porta-escovas',
+  'tabua',
+  'tabuas',
+  'rodinha',
+  'rodinhas',
+  'pezinho',
+  'pezinhos',
+  'pratinho',
+  'pratinhos',
+  'prato',
+  'pratos',
+  'tampa',
+  'tampas',
+  'cesto',
+  'cestos',
+  'gancho',
+  'ganchos',
+  'haste',
+  'hastes',
+  'peca avulsa',
+  'pecas de reposicao',
+];
+
+const COLOR_TERMS = [
+  'cinza',
+  'preto',
+  'preta',
+  'branco',
+  'branca',
+  'marrom',
+  'azul',
+  'verde',
+  'vermelho',
+  'vermelha',
+  'rosa',
+  'amarelo',
+  'amarela',
+  'sortida',
+  'aleatoria',
+  'aleatorio',
+];
+
+const STOPWORDS = new Set([
+  'com',
+  'para',
+  'por',
+  'das',
+  'dos',
+  'uma',
+  'uns',
+  'nas',
+  'nos',
+  'que',
+  'esse',
+  'essa',
+  'este',
+  'esta',
+  'kit',
+  'produto',
+  'pedido',
+  'loja',
+  'shopee',
+]);
+
+function normalize(value: string | null | undefined): string {
+  return (value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s>\/-]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function compact(value: string | null | undefined, max = 240): string {
+  return (value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function parseSuggestionPayload(raw: string): ParsedSuggestionStance[] {
+  const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '');
+  const match = cleaned.match(/\{[\s\S]*\}/);
+  if (!match) return [];
+  const parsed = JSON.parse(match[0]) as {
+    stances?: Array<{ key?: unknown; text?: unknown }>;
+  };
+  return (parsed.stances ?? [])
+    .filter((stance): stance is { key: string; text: string } => {
+      return typeof stance.key === 'string' && typeof stance.text === 'string';
+    })
+    .map((stance) => ({ key: stance.key, text: stance.text.trim() }))
+    .filter((stance) => stance.text.length > 0);
+}
+
+function lastBuyerText(context: SuggestionQualityContext | null | undefined): string {
+  return (
+    [...(context?.messages ?? [])]
+      .reverse()
+      .find((message) => message.role === 'user')
+      ?.content?.replace(/\s+/g, ' ')
+      .trim() || ''
+  );
+}
+
+function contextText(context: SuggestionQualityContext | null | undefined): string {
+  return normalize(
+    [
+      context?.intent,
+      context?.customInstruction ?? '',
+      context?.product?.title ?? '',
+      context?.product?.desc ?? '',
+      context?.order?.status ?? '',
+      context?.order?.item?.title ?? '',
+      context?.order?.item?.variant ?? '',
+      context?.order?.item?.sku ?? '',
+      context?.order?.item?.price ?? '',
+      ...(context?.order?.facts ?? []),
+      ...(context?.messages ?? []).map((message) => message.content ?? ''),
+    ].join(' '),
+  );
+}
+
+function significantWords(value: string): string[] {
+  return normalize(value)
+    .split(' ')
+    .filter((word) => word.length >= 4 && !STOPWORDS.has(word));
+}
+
+function shortProductName(context: SuggestionQualityContext | null | undefined): string {
+  const title = context?.order?.item?.title || context?.product?.title || '';
+  const normalized = normalize(title);
+  if (/vasos?\s+cuia/.test(normalized)) return 'vasos cuia';
+  if (normalized.includes('fruteira')) return 'fruteira';
+  if (normalized.includes('floreira')) return 'floreiras';
+  if (normalized.includes('marmita')) return 'marmita';
+  if (normalized.includes('escorredor')) return 'escorredor';
+  if (normalized.includes('porta escovas') || normalized.includes('porta-escovas')) {
+    return 'porta escovas';
+  }
+  if (normalized.includes('tenis')) return 'tenis';
+  if (normalized.includes('rodinha')) return 'rodinhas';
+  if (normalized.includes('pezinho')) return 'pezinhos';
+  if (normalized.includes('pecas de reposicao')) return 'pecas de reposicao';
+  const words = significantWords(title).slice(0, 2);
+  return words.length ? words.join(' ') : 'esse produto';
+}
+
+function knownColors(context: SuggestionQualityContext | null | undefined): string[] {
+  const haystack = contextText(context);
+  return COLOR_TERMS.filter((color) => haystack.includes(color));
+}
+
+function buyerKnownColors(context: SuggestionQualityContext | null | undefined): string[] {
+  const buyer = normalize(lastBuyerText(context));
+  const variant = normalize(context?.order?.item?.variant);
+  const haystack = [buyer, variant].filter(Boolean).join(' ');
+  return COLOR_TERMS.filter((color) => haystack.includes(color));
+}
+
+function forbiddenProductLeaks(
+  text: string,
+  context: SuggestionQualityContext | null | undefined,
+): string[] {
+  const output = normalize(text);
+  const allowed = contextText(context);
+  return PRODUCT_TERMS.filter((term) => output.includes(term) && !allowed.includes(term));
+}
+
+function uniqueNormalizedTexts(stances: ParsedSuggestionStance[]): string[] {
+  return stances.map((stance) =>
+    normalize(stance.text)
+      .replace(/^(oi|ola|olá|bom dia|boa tarde|boa noite)\s+/i, '')
+      .replace(/\b(entendi|claro|perfeito|sem problema|poxa)\b/g, '')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  );
+}
+
+function similarity(a: string, b: string): number {
+  const aWords = new Set(a.split(' ').filter((word) => word.length > 3));
+  const bWords = new Set(b.split(' ').filter((word) => word.length > 3));
+  if (!aWords.size || !bWords.size) return 0;
+  let overlap = 0;
+  for (const word of aWords) if (bWords.has(word)) overlap += 1;
+  return overlap / Math.max(aWords.size, bWords.size);
+}
+
+function hasAny(text: string, pattern: RegExp): boolean {
+  return pattern.test(normalize(text));
+}
+
+function pushIssue(
+  issues: SuggestionQualityIssue[],
+  code: string,
+  message: string,
+  severity: 'warn' | 'error' = 'error',
+  stanceKey?: string,
+) {
+  issues.push({ code, message, severity, stanceKey });
+}
+
+function validateActionSpecificText(params: {
+  text: string;
+  stanceKey: string;
+  plan: SuggestionPlanForQuality;
+  context: SuggestionQualityContext | null | undefined;
+  issues: SuggestionQualityIssue[];
+}) {
+  const { text, stanceKey, plan, context, issues } = params;
+  const normalized = normalize(text);
+
+  for (const forbidden of plan.forbidden_topics ?? []) {
+    if (forbidden && normalize(forbidden) && normalized.includes(normalize(forbidden))) {
+      pushIssue(
+        issues,
+        'plan_forbidden_topic',
+        `Resposta menciona assunto proibido pelo plano: ${forbidden}`,
+        'error',
+        stanceKey,
+      );
+    }
+  }
+
+  const leaks = forbiddenProductLeaks(text, context);
+  if (leaks.length) {
+    pushIssue(
+      issues,
+      'stale_product_or_topic',
+      `Resposta menciona item que nao aparece no contexto atual: ${leaks.join(', ')}`,
+      'error',
+      stanceKey,
+    );
+  }
+
+  if (
+    /\b(me confirma|confirma pra mim|pode confirmar|qual cor|cor certa)\b/i.test(normalized) &&
+    buyerKnownColors(context).length
+  ) {
+    pushIssue(
+      issues,
+      'asks_known_color',
+      'Resposta pede confirmacao de cor/variacao que ja aparece na conversa ou pedido.',
+      'error',
+      stanceKey,
+    );
+  }
+
+  if (plan.action !== 'return_or_broken_transport' && hasAny(text, /\breembolso\b/)) {
+    pushIssue(
+      issues,
+      'refund_mentioned_outside_allowed_flow',
+      'Resposta menciona reembolso sem necessidade. Use devolucao pelo app ou suporte da Shopee quando couber.',
+      'error',
+      stanceKey,
+    );
+  }
+
+  switch (plan.action) {
+    case 'thanks_close':
+    case 'acknowledgement_close': {
+      if (hasAny(text, /\b(produto|fruteira|floreira|marmita|vaso|cupom|pedido|rastre|transportadora|shopee|devolucao|reembolso)\b/)) {
+        pushIssue(
+          issues,
+          'close_leaks_context',
+          'Fechamento simples retomou produto, pedido ou logistica sem o comprador pedir.',
+          'error',
+          stanceKey,
+        );
+      }
+      if (text.includes('?')) {
+        pushIssue(
+          issues,
+          'close_opens_new_question',
+          'Fechamento simples nao deve abrir nova pergunta.',
+          'warn',
+          stanceKey,
+        );
+      }
+      break;
+    }
+    case 'delivered_positive_close': {
+      if (hasAny(text, /\b(rastre|transportadora|suporte da shopee|devolucao|reembolso)\b/)) {
+        pushIssue(
+          issues,
+          'delivered_wrong_flow',
+          'Comprador disse que chegou/foi entregue; nao trate como problema logistico.',
+          'error',
+          stanceKey,
+        );
+      }
+      break;
+    }
+    case 'order_preference': {
+      const colors = knownColors(context);
+      if (colors.length && !colors.some((color) => normalized.includes(color))) {
+        pushIssue(
+          issues,
+          'missing_known_preference',
+          `Resposta nao usa a preferencia ja informada: ${colors.join(', ')}`,
+          'error',
+          stanceKey,
+        );
+      }
+      if (hasAny(text, /\b(aleatoria|aleatorio|sortida|sortido)\b/)) {
+        pushIssue(
+          issues,
+          'random_variant_mentioned',
+          'Resposta nao deve sugerir envio aleatorio quando comprador pediu cor especifica.',
+          'error',
+          stanceKey,
+        );
+      }
+      break;
+    }
+    case 'logistics_support': {
+      if (hasAny(text, /\b(solicitar devolucao|abrir devolucao|pedir devolucao|reembolso)\b/)) {
+        pushIssue(
+          issues,
+          'delivery_sent_to_return_flow',
+          'Atraso/nao recebido deve ir para rastreio/suporte Shopee, nao para devolucao.',
+          'error',
+          stanceKey,
+        );
+      }
+      if (!hasAny(text, /\b(nao tem contato direto|sem contato direto|nao conseguimos falar direto|transportadora)\b/)) {
+        pushIssue(
+          issues,
+          'missing_no_carrier_contact',
+          'Resposta de logistica deve explicar que a loja nao tem contato direto com a transportadora.',
+          'error',
+          stanceKey,
+        );
+      }
+      if (!hasAny(text, /\b(meus pedidos|rastrear|rastreamento|ver detalhes)\b/)) {
+        pushIssue(
+          issues,
+          'missing_tracking_step',
+          'Resposta de logistica deve orientar acompanhar/rastrear pelo app da Shopee.',
+          'error',
+          stanceKey,
+        );
+      }
+      if (!hasAny(text, /\b(suporte da shopee|chat da shopee|botao|botao abaixo)\b/)) {
+        pushIssue(
+          issues,
+          'missing_shopee_support_button',
+          'Resposta de logistica deve dizer que enviara o botao/contato do suporte da Shopee.',
+          'error',
+          stanceKey,
+        );
+      }
+      break;
+    }
+    case 'return_or_broken_transport': {
+      if (hasAny(text, /\breembolso\b/)) {
+        pushIssue(
+          issues,
+          'refund_mentioned_in_return_flow',
+          'Para avaria/devolucao, nao mencione reembolso; oriente devolucao pelo app ou suporte da Shopee.',
+          'error',
+          stanceKey,
+        );
+      }
+      if (!hasAny(text, /\b(devolucao pelo app|solicitar devolucao|meus pedidos|suporte da shopee)\b/)) {
+        pushIssue(
+          issues,
+          'missing_return_app_step',
+          'Avaria/devolucao deve mencionar pedido de devolucao pelo app ou suporte da Shopee.',
+          'error',
+          stanceKey,
+        );
+      }
+      break;
+    }
+    case 'product_card_only': {
+      if (/^(claro|perfeito|entendi|certo|sem problema)\b/i.test(normalized)) {
+        pushIssue(
+          issues,
+          'product_card_wrong_opener',
+          'Produto sem pergunta nao deve comecar concordando com algo que o comprador nao pediu.',
+          'error',
+          stanceKey,
+        );
+      }
+      if (hasAny(text, /\b(disponivel|estoque|catalogo|boa saida|temos esse produto|confirmo que temos)\b/)) {
+        pushIssue(
+          issues,
+          'product_card_invents_availability',
+          'Produto sem pergunta nao deve confirmar estoque/disponibilidade/catalogo.',
+          'error',
+          stanceKey,
+        );
+      }
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+export function validateSuggestionPayload(params: {
+  raw: string;
+  plan: SuggestionPlanForQuality;
+  context?: SuggestionQualityContext | null;
+  requestedStanceKeys?: string[];
+}): SuggestionValidationResult {
+  const issues: SuggestionQualityIssue[] = [];
+  let stances: ParsedSuggestionStance[] = [];
+  try {
+    stances = parseSuggestionPayload(params.raw);
+  } catch {
+    pushIssue(issues, 'invalid_json', 'Resposta final nao e JSON valido.');
+  }
+
+  if (!stances.length) {
+    pushIssue(issues, 'missing_stances', 'Resposta final nao trouxe stances utilizaveis.');
+  }
+
+  const requested = new Set((params.requestedStanceKeys ?? []).filter(Boolean));
+  if (requested.size) {
+    const actual = new Set(stances.map((stance) => stance.key));
+    for (const key of requested) {
+      if (!actual.has(key)) {
+        pushIssue(issues, 'missing_requested_stance', `Resposta nao trouxe a stance esperada "${key}".`);
+      }
+    }
+  }
+
+  for (const stance of stances) {
+    validateActionSpecificText({
+      text: stance.text,
+      stanceKey: stance.key,
+      plan: params.plan,
+      context: params.context,
+      issues,
+    });
+  }
+
+  const normalizedTexts = uniqueNormalizedTexts(stances);
+  for (let i = 0; i < normalizedTexts.length; i += 1) {
+    for (let j = i + 1; j < normalizedTexts.length; j += 1) {
+      if (
+        normalizedTexts[i] &&
+        normalizedTexts[j] &&
+        (normalizedTexts[i] === normalizedTexts[j] ||
+          similarity(normalizedTexts[i], normalizedTexts[j]) >= 0.86)
+      ) {
+        pushIssue(
+          issues,
+          'low_diversity',
+          'As sugestoes estao muito parecidas entre si.',
+          'error',
+        );
+      }
+    }
+  }
+
+  return {
+    ok: issues.every((issue) => issue.severity !== 'error'),
+    issues,
+    stances,
+  };
+}
+
+export function hasSevereSuggestionIssues(result: SuggestionValidationResult): boolean {
+  return result.issues.some((issue) => issue.severity === 'error');
+}
+
+export function extractRequestedStanceKeys(messages: Array<{ content: string }>): string[] {
+  const joined = messages.map((message) => message.content).join('\n');
+  const keys = new Set<string>();
+  for (const match of joined.matchAll(/key:\s*"([^"]+)"/g)) {
+    if (match[1]) keys.add(match[1]);
+  }
+  return [...keys].slice(0, 3);
+}
+
+export function buildSuggestionRepairPrompt(params: {
+  plan: SuggestionPlanForQuality;
+  validation: SuggestionValidationResult;
+  requestedStanceKeys: string[];
+}): string {
+  const issues = params.validation.issues
+    .map((issue, index) => `${index + 1}. ${issue.code}${issue.stanceKey ? ` (${issue.stanceKey})` : ''}: ${issue.message}`)
+    .join('\n');
+  return [
+    'A resposta anterior falhou na validacao automatica de qualidade.',
+    'Reescreva as 3 sugestoes em JSON valido, preservando exatamente as mesmas keys solicitadas.',
+    params.requestedStanceKeys.length ? `Keys obrigatorias: ${params.requestedStanceKeys.join(', ')}` : '',
+    `Acao correta do plano: ${params.plan.action}`,
+    `Sentido da ultima mensagem: ${params.plan.last_buyer_meaning}`,
+    params.plan.facts_to_use.length ? `Fatos que devem guiar a resposta: ${params.plan.facts_to_use.join(' | ')}` : '',
+    params.plan.forbidden_topics.length ? `Assuntos proibidos: ${params.plan.forbidden_topics.join(' | ')}` : '',
+    `Proximo passo seguro: ${params.plan.safe_next_step}`,
+    'Problemas encontrados:',
+    issues,
+    'Corrija de forma natural e humana, sem criar assunto novo.',
+    'Responda apenas: {"stances":[{"key":"...","text":"..."},{"key":"...","text":"..."},{"key":"...","text":"..."}]}',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+function ensureThreeKeys(keys: string[]): string[] {
+  return [keys[0] ?? 'option_1', keys[1] ?? 'option_2', keys[2] ?? 'option_3'];
+}
+
+function payloadFromTexts(keys: string[], texts: string[]): string {
+  const finalKeys = ensureThreeKeys(keys);
+  return JSON.stringify({
+    stances: finalKeys.map((key, index) => ({
+      key,
+      text: texts[index] ?? texts[0] ?? '',
+    })),
+  });
+}
+
+export function buildDeterministicSuggestionPayload(params: {
+  plan: SuggestionPlanForQuality;
+  context?: SuggestionQualityContext | null;
+  requestedStanceKeys: string[];
+}): string {
+  const product = shortProductName(params.context);
+  const colors = buyerKnownColors(params.context);
+  const color = colors[0];
+
+  switch (params.plan.action) {
+    case 'thanks_close':
+      return payloadFromTexts(params.requestedStanceKeys, [
+        'Imagina! Fico feliz que deu certo. Se precisar de algo mais, estamos a disposicao.',
+        'De nada! Qualquer coisa que precisar, pode chamar por aqui.',
+        'Magina! Seguimos a disposicao para ajudar no que precisar.',
+      ]);
+    case 'acknowledgement_close':
+      return payloadFromTexts(params.requestedStanceKeys, [
+        'Perfeito. Se precisar de mais alguma coisa, estamos a disposicao.',
+        'Combinado! Qualquer coisa, pode chamar por aqui.',
+        'Certo, seguimos a disposicao para ajudar no que precisar.',
+      ]);
+    case 'delivered_positive_close':
+      return payloadFromTexts(params.requestedStanceKeys, [
+        'Que bom que chegou! Fico feliz que deu tudo certo. Se precisar de mais alguma coisa, estamos a disposicao.',
+        'Perfeito, que bom saber que recebeu certinho. Qualquer coisa, pode chamar por aqui.',
+        'Otima noticia! Fico feliz que tenha dado certo. Seguimos a disposicao.',
+      ]);
+    case 'order_preference':
+      return payloadFromTexts(params.requestedStanceKeys, [
+        color
+          ? `Boa noite! Pode deixar, vamos separar na cor ${color}. Se houver qualquer impossibilidade antes do envio, te aviso por aqui.`
+          : 'Boa noite! Pode deixar, vamos seguir a variacao que voce pediu. Se houver qualquer impossibilidade antes do envio, te aviso por aqui.',
+        color
+          ? `Entendi direitinho: voce quer a cor ${color}. Vou deixar isso observado para o envio e te aviso se precisar.`
+          : 'Entendi direitinho sua preferencia. Vou deixar isso observado para o envio e te aviso se precisar.',
+        color
+          ? `Certo, vamos priorizar o envio na cor ${color}. Caso nao seja possivel separar assim, avisamos antes.`
+          : 'Certo, vamos priorizar a variacao solicitada. Caso nao seja possivel separar assim, avisamos antes.',
+      ]);
+    case 'logistics_support':
+      return payloadFromTexts(params.requestedStanceKeys, [
+        'Poxa, sinto muito por essa situacao. A entrega e as atualizacoes ficam com a logistica da Shopee, e a loja nao tem contato direto com a transportadora. Voce pode acompanhar em Meus Pedidos > Ver detalhes/Rastrear entrega, e vou enviar abaixo o botao do suporte da Shopee para verificarem com voce.',
+        'Entendo sua preocupacao. Como a transportadora e o rastreio sao gerenciados pela Shopee, a loja nao consegue falar direto com a transportadora. Acompanhe pelo app em Meus Pedidos > Ver detalhes/Rastrear entrega; tambem vou te mandar o botao para falar com o suporte da Shopee.',
+        'Sinto muito pela demora. Nesse caso, o melhor caminho e acompanhar o rastreio pelo app da Shopee e falar com o suporte deles, porque a loja nao tem contato direto com a transportadora. Vou enviar o botao abaixo para facilitar.',
+      ]);
+    case 'return_or_broken_transport':
+      return payloadFromTexts(params.requestedStanceKeys, [
+        'Poxa, sinto muito que tenha chegado assim. Esse tipo de avaria costuma acontecer no transporte. Voce pode abrir o pedido de devolucao pelo app da Shopee em Meus Pedidos, ou falar com o suporte da Shopee; vou enviar o botao abaixo para facilitar.',
+        'Sinto muito pelo transtorno. Como chegou avariado, o caminho correto e solicitar a devolucao pelo app da Shopee ou falar direto com o suporte deles. Vou te mandar o botao abaixo para seguir por la.',
+        'Entendo a chateacao, sinto muito mesmo. Para esse tipo de avaria no transporte, a Shopee centraliza o atendimento pelo app. Voce pode solicitar a devolucao em Meus Pedidos, e eu envio abaixo o botao do suporte da Shopee.',
+      ]);
+    case 'product_card_only':
+      return payloadFromTexts(params.requestedStanceKeys, [
+        `Oi! Me fala qual duvida surgiu sobre ${product} que eu te ajudo.`,
+        `Posso te orientar sobre medidas, uso ou detalhes de ${product}. Qual ponto voce quer ver?`,
+        `Fico por aqui para te ajudar com ${product}. Me manda sua duvida que vejo certinho.`,
+      ]);
+    case 'payment_followup':
+      return payloadFromTexts(params.requestedStanceKeys, [
+        'Oi! Vi sua mensagem. Assim que o pagamento compensar na Shopee, o pedido segue o fluxo normal por la.',
+        'Entendi. A confirmacao do pagamento aparece direto pelo sistema da Shopee; quando aprovar, o pedido atualiza automaticamente.',
+        'Certo, vou acompanhar por aqui. A Shopee confirma o pagamento no proprio pedido assim que ele for aprovado.',
+      ]);
+    case 'complaint_store_solution':
+      return payloadFromTexts(params.requestedStanceKeys, [
+        `Poxa, sinto muito pelo problema com ${product}. Voce pode solicitar a devolucao pelo app da Shopee sem custo, e se precisar eu te oriento no caminho.`,
+        `Sinto muito por essa experiencia com ${product}. Pelo app da Shopee voce consegue abrir a solicitacao de devolucao, e eu fico por aqui para ajudar no que precisar.`,
+        `Entendo sua chateacao e peco desculpas pelo transtorno. O caminho mais seguro e solicitar a devolucao pelo app da Shopee, direto no pedido.`,
+      ]);
+    default:
+      return payloadFromTexts(params.requestedStanceKeys, [
+        `Entendi. Me fala um pouco mais sobre ${product} para eu te orientar certinho.`,
+        `Certo, vou te ajudar. Qual ponto voce quer confirmar sobre ${product}?`,
+        `Me manda so o detalhe que falta sobre ${product}, que eu vejo a melhor forma de te orientar.`,
+      ]);
+  }
+}

@@ -30,6 +30,14 @@ import {
   loadRelevantResponseMemories,
   shouldReuseContextualExample,
 } from '../lib/responseMemory.js';
+import {
+  buildDeterministicSuggestionPayload,
+  buildSuggestionRepairPrompt,
+  extractRequestedStanceKeys,
+  hasSevereSuggestionIssues,
+  validateSuggestionPayload,
+  type SuggestionValidationResult,
+} from '../lib/suggestionQuality.js';
 import { requireAuth, type AuthedRequest } from '../middleware/auth.js';
 import { chatLimiter } from '../middleware/rateLimit.js';
 import { validateBody } from '../middleware/validate.js';
@@ -778,7 +786,11 @@ router.post(
 //      visible order/product facts, then the final JSON response is conditioned
 //      on that validated plan. This makes the model, not regex, own the
 //      conversation understanding while preserving schema checks and fallback.
-//   6. OpenAI calls use `response_format: json_object`, bounded
+//   6. A deterministic quality gate validates the final JSON against the plan:
+//      wrong product/topic, unnecessary confirmation, return/logistics mixups,
+//      duplicated variants, and forbidden topics trigger one repair call. If
+//      the repair still fails, we return a conservative safe fallback.
+//   7. OpenAI calls use `response_format: json_object`, bounded
 //      `max_completion_tokens`, and controlled reasoning effort so GPT-5
 //      leaves room for visible JSON instead of spending the whole cap on
 //      invisible reasoning.
@@ -873,6 +885,7 @@ router.post(
       role: m.role,
       content: m.content,
     }));
+    const requestedStanceKeys = extractRequestedStanceKeys(incoming);
     const suggestionContext =
       body.suggestionContext ?? inferSuggestionContextFromMessages(incoming);
     const [trainingRows, responseMemories] = await Promise.all([
@@ -928,6 +941,7 @@ router.post(
     ];
 
     let providerRes: ProviderResponse;
+    let repairRes: ProviderResponse | null = null;
     try {
       // Fast-path provider call: cap output tokens, force JSON mode for OpenAI
       // (the buildBatchPromptMessages prompt already asks for JSON anyway).
@@ -973,6 +987,8 @@ router.post(
       return;
     }
 
+    const writerRes = providerRes;
+
     if (!providerRes.content.trim()) {
       logger.error(
         {
@@ -989,12 +1005,115 @@ router.post(
       return;
     }
 
+    let usedDeterministicFallback = false;
+    let suggestionValidation: SuggestionValidationResult = validateSuggestionPayload({
+      raw: providerRes.content,
+      plan: suggestionPlan,
+      context: suggestionContext,
+      requestedStanceKeys,
+    });
+
+    if (!suggestionValidation.ok) {
+      logger.warn(
+        {
+          buyerId: body.buyerId,
+          action: suggestionPlan.action,
+          issues: suggestionValidation.issues,
+        },
+        'suggest: final suggestions failed quality validation; requesting repair',
+      );
+
+      const repairMessages: ChatMessage[] = [
+        ...assembled,
+        {
+          role: 'assistant',
+          content: providerRes.content.slice(0, 3_500),
+        },
+        {
+          role: 'user',
+          content: buildSuggestionRepairPrompt({
+            plan: suggestionPlan,
+            validation: suggestionValidation,
+            requestedStanceKeys,
+          }),
+        },
+      ];
+
+      try {
+        if (providerId === 'openai') {
+          repairRes = await callOpenAI({
+            apiKey,
+            model,
+            messages: repairMessages,
+            maxOutputTokens: SUGGEST_RETRY_MAX_OUTPUT_TOKENS,
+            jsonMode: true,
+            reasoningEffort: 'medium',
+            signal: providerTimeoutSignal(),
+          });
+        } else {
+          repairRes = await callAnthropic({ apiKey, model, messages: repairMessages });
+        }
+
+        if (repairRes.content.trim()) {
+          const repairValidation = validateSuggestionPayload({
+            raw: repairRes.content,
+            plan: suggestionPlan,
+            context: suggestionContext,
+            requestedStanceKeys,
+          });
+          if (
+            repairValidation.ok ||
+            repairValidation.issues.length <= suggestionValidation.issues.length
+          ) {
+            providerRes = repairRes;
+            suggestionValidation = repairValidation;
+          }
+        }
+      } catch (err) {
+        logger.warn(
+          {
+            err,
+            buyerId: body.buyerId,
+            action: suggestionPlan.action,
+          },
+          'suggest: quality repair call failed',
+        );
+      }
+
+      if (hasSevereSuggestionIssues(suggestionValidation)) {
+        const fallbackContent = buildDeterministicSuggestionPayload({
+          plan: suggestionPlan,
+          context: suggestionContext,
+          requestedStanceKeys,
+        });
+        providerRes = {
+          ...providerRes,
+          content: fallbackContent,
+        };
+        usedDeterministicFallback = true;
+        suggestionValidation = validateSuggestionPayload({
+          raw: providerRes.content,
+          plan: suggestionPlan,
+          context: suggestionContext,
+          requestedStanceKeys,
+        });
+        logger.warn(
+          {
+            buyerId: body.buyerId,
+            action: suggestionPlan.action,
+            issues: suggestionValidation.issues,
+          },
+          'suggest: using deterministic safe fallback after failed repair',
+        );
+      }
+    }
+
     // Compute credits NOW (cheap, in-memory) so the client gets the right
     // number, but don't await the DB write below.
     let creditsUsed = 0;
     let creditsRemaining = user.credits;
     if (!usedByok) {
-      const totalUsage = combineProviderUsage(analysisRes, providerRes);
+      const totalUsage = combineProviderUsage(analysisRes, writerRes, repairRes);
       creditsUsed = calculateCreditCost(providerId, totalUsage, providerRes.model);
       creditsRemaining = Math.max(0, user.credits - creditsUsed);
     }
@@ -1014,6 +1133,12 @@ router.post(
       usedByok,
       latencyMs: Date.now() - startedAt,
       analysisPlan: suggestionPlan,
+      quality: {
+        ok: suggestionValidation.ok,
+        issues: suggestionValidation.issues,
+        repaired: !!repairRes,
+        deterministicFallback: usedDeterministicFallback,
+      },
     });
 
     // ------ POST-RESPONSE bookkeeping (fire-and-forget) -------------------

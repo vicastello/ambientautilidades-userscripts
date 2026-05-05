@@ -1,0 +1,202 @@
+import {
+  buildDeterministicSuggestionPayload,
+  validateSuggestionPayload,
+  type SuggestionPlanForQuality,
+  type SuggestionQualityContext,
+} from '../lib/suggestionQuality.js';
+
+function payload(texts: string[]): string {
+  return JSON.stringify({
+    stances: texts.map((text, index) => ({
+      key: `k${index + 1}`,
+      text,
+    })),
+  });
+}
+
+function assertIssue(
+  label: string,
+  result: ReturnType<typeof validateSuggestionPayload>,
+  code: string,
+) {
+  if (!result.issues.some((issue) => issue.code === code)) {
+    throw new Error(
+      `${label}: expected issue "${code}", got ${result.issues
+        .map((issue) => issue.code)
+        .join(', ')}`,
+    );
+  }
+}
+
+function assertIncludes(label: string, value: string, needle: string) {
+  if (!value.toLowerCase().includes(needle.toLowerCase())) {
+    throw new Error(`${label}: expected "${needle}" in "${value}"`);
+  }
+}
+
+const basePlan = (action: SuggestionPlanForQuality['action']): SuggestionPlanForQuality => ({
+  action,
+  last_buyer_meaning: 'ultima mensagem de teste',
+  facts_to_use: [],
+  forbidden_topics: [],
+  safe_next_step: 'responder com seguranca',
+  confidence: 0.9,
+});
+
+const logisticsContext: SuggestionQualityContext = {
+  intent: 'delivery_issue',
+  messages: [
+    { role: 'user', content: 'Eu n recebi meu pedido' },
+    { role: 'user', content: 'O entregador deu baixa sem me entregar o produto' },
+  ],
+  order: {
+    status: 'A caminho',
+    item: { title: 'Fruteira de Chao 4 Andares', quantity: 1 },
+  },
+};
+
+const logisticsPlan = basePlan('logistics_support');
+let result = validateSuggestionPayload({
+  raw: payload([
+    'Oi! Me conta melhor o que aconteceu para eu entender.',
+    'Pode solicitar devolucao pelo app da Shopee.',
+    'Vou verificar para voce.',
+  ]),
+  plan: logisticsPlan,
+  context: logisticsContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('logistics missing carrier contact', result, 'missing_no_carrier_contact');
+assertIssue('logistics sent to return flow', result, 'delivery_sent_to_return_flow');
+
+let fallback = buildDeterministicSuggestionPayload({
+  plan: logisticsPlan,
+  context: logisticsContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIncludes('logistics fallback carrier', fallback, 'transportadora');
+assertIncludes('logistics fallback support', fallback, 'suporte da Shopee');
+assertIncludes('logistics fallback tracking', fallback, 'Rastrear entrega');
+
+const deliveredContext: SuggestionQualityContext = {
+  intent: 'order_delivered_confirmation',
+  messages: [{ role: 'user', content: 'o meu pedido foi entregue hj' }],
+};
+result = validateSuggestionPayload({
+  raw: payload([
+    'Acompanhe o rastreio e fale com o suporte da Shopee.',
+    'A loja nao tem contato direto com a transportadora.',
+    'Vou enviar o botao de suporte abaixo.',
+  ]),
+  plan: basePlan('delivered_positive_close'),
+  context: deliveredContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('delivered wrong flow', result, 'delivered_wrong_flow');
+
+const colorContext: SuggestionQualityContext = {
+  intent: 'order_preference',
+  messages: [
+    {
+      role: 'user',
+      content:
+        'Boa noite, efetuei a compra e so pra confirmar a cor e cinza, nao mandar aleatoria.',
+    },
+  ],
+  order: {
+    status: 'A enviar',
+    item: { title: 'Marmita 900ml', variant: 'Cinza' },
+  },
+};
+result = validateSuggestionPayload({
+  raw: payload([
+    'Pode me confirmar qual cor voce quer?',
+    'Se nao tiver, envio aleatoria.',
+    'Vou verificar.',
+  ]),
+  plan: basePlan('order_preference'),
+  context: colorContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('color confirmation', result, 'asks_known_color');
+assertIssue('random variant', result, 'random_variant_mentioned');
+fallback = buildDeterministicSuggestionPayload({
+  plan: basePlan('order_preference'),
+  context: colorContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIncludes('color fallback', fallback, 'cinza');
+
+const gratitudeContext: SuggestionQualityContext = {
+  intent: 'gratitude',
+  messages: [{ role: 'user', content: 'Muito obrigada, deu certo 🙏' }],
+};
+result = validateSuggestionPayload({
+  raw: payload([
+    'Que bom! A fruteira segue disponivel e o cupom esta pronto.',
+    'Pode acompanhar o pedido pelo app.',
+    'Se quiser, vejo a peca avulsa.',
+  ]),
+  plan: basePlan('thanks_close'),
+  context: gratitudeContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('gratitude leaks context', result, 'close_leaks_context');
+
+const productCardContext: SuggestionQualityContext = {
+  intent: 'product_card_only',
+  product: { title: 'Kit Vasos Cuia N28 4,4L Suspensos com Gancho' },
+  messages: [{ role: 'user', content: '[Produto]' }],
+};
+result = validateSuggestionPayload({
+  raw: payload([
+    'Claro! Esse produto esta disponivel no catalogo.',
+    'Entendi, temos estoque.',
+    'Perfeito, posso vender para voce.',
+  ]),
+  plan: basePlan('product_card_only'),
+  context: productCardContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('product card wrong opener', result, 'product_card_wrong_opener');
+assertIssue('product card availability', result, 'product_card_invents_availability');
+fallback = buildDeterministicSuggestionPayload({
+  plan: basePlan('product_card_only'),
+  context: productCardContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIncludes('product card fallback', fallback, 'vasos cuia');
+
+const marmitaContext: SuggestionQualityContext = {
+  intent: 'complaint',
+  product: { title: 'Marmita 900ml com Divisorias' },
+  messages: [{ role: 'user', content: 'Produto nao fecha direito. Nao gostei.' }],
+};
+result = validateSuggestionPayload({
+  raw: payload([
+    'Ja te envio o link do pratinho avulso.',
+    'A rodinha fica embaixo do vaso.',
+    'Vamos verificar a fruteira.',
+  ]),
+  plan: basePlan('complaint_store_solution'),
+  context: marmitaContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('stale product leak', result, 'stale_product_or_topic');
+
+result = validateSuggestionPayload({
+  raw: payload([
+    'Oi, boa tarde! Me fala qual duvida surgiu sobre as floreiras que eu te ajudo.',
+    'Oi, boa tarde! Me fala qual duvida surgiu sobre as floreiras que eu te ajudo.',
+    'Oi, boa tarde! Me fala qual duvida surgiu sobre as floreiras que eu te ajudo.',
+  ]),
+  plan: basePlan('product_card_only'),
+  context: {
+    intent: 'product_card_only',
+    product: { title: 'Kit 3 Floreiras Anti-Dengue' },
+  },
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('low diversity', result, 'low_diversity');
+
+console.log('[suggestion-quality] checks passed');
