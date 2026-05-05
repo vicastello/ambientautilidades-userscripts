@@ -38,6 +38,35 @@ export interface SuggestionContextLike {
     };
     facts?: string[];
   } | null;
+  contextSnapshot?: {
+    id?: string;
+    createdAt?: string;
+    messageCount?: number;
+    buyerMessageCount?: number;
+    sellerMessageCount?: number;
+    lastMessageRole?: string;
+    lastBuyerMessage?: {
+      index?: number;
+      text?: string;
+      fingerprint?: string;
+      kind?: string;
+      hasImages?: boolean;
+      productTitle?: string;
+    } | null;
+    subject?: {
+      source?: string;
+      title?: string;
+      confidence?: number;
+    };
+    sources?: {
+      activeProductTitle?: string;
+      recentSubjectTitle?: string;
+      orderItemTitle?: string;
+      orderStatus?: string;
+      orderId?: string;
+    };
+    warnings?: string[];
+  };
 }
 
 export interface MemoryCandidate {

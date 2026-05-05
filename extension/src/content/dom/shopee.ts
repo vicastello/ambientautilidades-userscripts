@@ -14,6 +14,12 @@ export type ScrapedRole = 'buyer' | 'seller';
 export interface ScrapedMessage {
   role: ScrapedRole;
   text: string;
+  /** Stable per-message signature derived from visible DOM text + images. */
+  fingerprint?: string;
+  /** Best-effort semantic type, used for prompt context and admin debug. */
+  kind?: 'text' | 'product_card' | 'image';
+  /** Product title extracted from a Shopee product card before we sanitize text. */
+  productTitle?: string;
   /** Buyer-attached images (URLs). Inline-tagged as `[imagem: <url>]` in `text` too. */
   images?: string[];
 }
@@ -267,6 +273,15 @@ function normalizeWhitespace(value: string): string {
   return (value || '').replace(/\s+/g, ' ').trim();
 }
 
+function hashVisibleText(value: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
 function extractOrderFacts(text: string): Omit<ScrapedOrder, 'text'> {
   const compact = normalizeWhitespace(text);
   const status = compact.match(/\b(Conclu[ií]do|N[aã]o Pago|Para Enviar|A Caminho|Completo|Cancelad[oa])\b/i)?.[1];
@@ -364,22 +379,36 @@ export function scrapeConversation(): ScrapedMessage[] {
   let lastKey = '';
   for (const node of nodes) {
     const role = detectRole(node);
-    const text = cleanMessageText(node.textContent || '');
+    const rawNodeText = node.textContent || '';
+    const text = cleanMessageText(rawNodeText);
     const images = extractMessageImages(node);
     // A message that is purely text might still be valuable; one that's only
     // images becomes "[imagem enviada]" text so the model knows context.
     let finalText = text;
+    let kind: ScrapedMessage['kind'] = 'text';
+    let productTitle: string | undefined;
     if (isBareProductCardText(finalText)) {
+      kind = 'product_card';
+      productTitle = cleanProductTitleFromText(finalText) || undefined;
       finalText = '[produto enviado sem mensagem]';
     }
     if (!finalText && images.length > 0) {
+      kind = 'image';
       finalText = `[${images.length === 1 ? 'imagem enviada' : `${images.length} imagens enviadas`}]`;
     }
     if (!finalText) continue;
-    const key = `${role}|${finalText}|${images.join(',')}`;
+    const fingerprint = hashVisibleText(`${role}|${rawNodeText}|${images.join(',')}`);
+    const key = `${role}|${finalText}|${images.join(',')}|${productTitle ?? ''}`;
     if (key === lastKey) continue;
     lastKey = key;
-    out.push({ role, text: finalText, ...(images.length ? { images } : {}) });
+    out.push({
+      role,
+      text: finalText,
+      fingerprint,
+      kind,
+      ...(productTitle ? { productTitle } : {}),
+      ...(images.length ? { images } : {}),
+    });
   }
   return out;
 }
@@ -597,8 +626,9 @@ function snapshotConversationKey(messages: ScrapedMessage[]): string {
   const lastBuyer = [...messages].reverse().find((message) => message.role === 'buyer');
   const target = lastBuyer ?? messages[messages.length - 1];
   const text = (target?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
+  const productTitle = (target?.productTitle ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
   const images = target?.images?.slice(0, 3).join(',') ?? '';
-  return `${target?.role ?? ''}|${text}|${images}`;
+  return `${target?.role ?? ''}|${target?.kind ?? 'text'}|${target?.fingerprint ?? ''}|${text}|${productTitle}|${images}`;
 }
 
 function contextSignature(product: ScrapedProduct | null, order: ScrapedOrder | null): string {

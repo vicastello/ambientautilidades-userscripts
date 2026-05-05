@@ -9,6 +9,8 @@
 import type {
   ChatResponse,
   Length,
+  SuggestionAnalysisPlan,
+  SuggestionQualityDebug,
   SuggestionTrainingContext,
   Tone,
   User,
@@ -40,6 +42,12 @@ export interface Suggestion {
   text: string;
   creditsRemaining: number;
   context?: SuggestionTrainingContext;
+  debug?: {
+    analysisPlan?: SuggestionAnalysisPlan;
+    quality?: SuggestionQualityDebug;
+    backendLatencyMs?: number;
+    contextSnapshot?: SuggestionTrainingContext['contextSnapshot'];
+  };
   /** When true, "Enviar agora" should ALSO click Shopee's "Falar com a Shopee"
    *  button after sending — used by shopee_redirect / refund stances. */
   triggerShopeeContact?: boolean;

@@ -89,6 +89,46 @@ const suggestionContextSchema = z
       })
       .nullable()
       .optional(),
+    contextSnapshot: z
+      .object({
+        id: z.string().max(120),
+        createdAt: z.string().max(80).optional(),
+        messageCount: z.number().int().nonnegative().optional(),
+        buyerMessageCount: z.number().int().nonnegative().optional(),
+        sellerMessageCount: z.number().int().nonnegative().optional(),
+        lastMessageRole: z.enum(['user', 'assistant', 'system']).optional(),
+        lastBuyerMessage: z
+          .object({
+            index: z.number().int().nonnegative().optional(),
+            text: z.string().max(500),
+            fingerprint: z.string().max(120).optional(),
+            kind: z.string().max(60).optional(),
+            hasImages: z.boolean().optional(),
+            productTitle: z.string().max(240).optional(),
+          })
+          .nullable()
+          .optional(),
+        subject: z
+          .object({
+            source: z
+              .enum(['recent_chat_product', 'active_product', 'order_sidebar', 'none'])
+              .optional(),
+            title: z.string().max(240).optional(),
+            confidence: z.number().min(0).max(1).optional(),
+          })
+          .optional(),
+        sources: z
+          .object({
+            activeProductTitle: z.string().max(240).optional(),
+            recentSubjectTitle: z.string().max(240).optional(),
+            orderItemTitle: z.string().max(240).optional(),
+            orderStatus: z.string().max(80).optional(),
+            orderId: z.string().max(80).optional(),
+          })
+          .optional(),
+        warnings: z.array(z.string().max(240)).max(8).optional(),
+      })
+      .optional(),
   })
   .nullable()
   .optional();
@@ -294,8 +334,29 @@ function buildSuggestionVisibleContextMessages(
     .map((fact) => compactContextText(fact, 220))
     .filter(Boolean)
     .slice(0, 12);
+  const snapshot = context.contextSnapshot;
 
   if (intent) lines.push(`Intent detectado: ${intent}`);
+  if (snapshot?.id) lines.push(`Snapshot da extensão: ${snapshot.id}`);
+  if (snapshot?.lastBuyerMessage?.text) {
+    lines.push(
+      `Última mensagem real do comprador no snapshot: ${compactContextText(
+        snapshot.lastBuyerMessage.text,
+        500,
+      )}`,
+    );
+  }
+  if (snapshot?.subject?.title) {
+    lines.push(
+      `Assunto/produto escolhido pela extensão: ${compactContextText(
+        snapshot.subject.title,
+        240,
+      )} (fonte: ${snapshot.subject.source ?? 'desconhecida'}, confiança: ${snapshot.subject.confidence ?? 'n/a'})`,
+    );
+  }
+  if (snapshot?.warnings?.length) {
+    lines.push(`Alertas do snapshot: ${snapshot.warnings.map((warning) => compactContextText(warning, 180)).join(' | ')}`);
+  }
   if (productTitle) lines.push(`Produto ativo/visível: ${productTitle}`);
   if (productDesc) lines.push(`Descrição visível do produto: ${productDesc}`);
   if (orderStatus) lines.push(`Status visível do pedido: ${orderStatus}`);
@@ -510,6 +571,7 @@ function buildSuggestionAnalysisMessages(params: {
   const orderTitle = compactContextText(context?.order?.item?.title, 240);
   const orderVariant = compactContextText(context?.order?.item?.variant, 120);
   const orderStatus = compactContextText(context?.order?.status, 80);
+  const snapshot = context?.contextSnapshot;
   const facts = (context?.order?.facts ?? [])
     .map((fact) => compactContextText(fact, 180))
     .filter(Boolean)
@@ -532,6 +594,16 @@ function buildSuggestionAnalysisMessages(params: {
         `Tom pedido: ${params.tone}. Tamanho pedido: ${params.length}.`,
         context?.intent ? `Intent heurístico recebido: ${context.intent}. Pode estar errado.` : '',
         productTitle ? `Produto visível: ${productTitle}` : '',
+        snapshot?.id ? `Snapshot da extensão: ${snapshot.id}` : '',
+        snapshot?.lastBuyerMessage?.text
+          ? `Última mensagem real do comprador: ${compactContextText(snapshot.lastBuyerMessage.text, 500)}`
+          : '',
+        snapshot?.subject?.title
+          ? `Assunto selecionado pela extensão: ${compactContextText(snapshot.subject.title, 240)} (fonte ${snapshot.subject.source ?? 'desconhecida'}, confiança ${snapshot.subject.confidence ?? 'n/a'})`
+          : '',
+        snapshot?.warnings?.length
+          ? `Alertas de contexto: ${snapshot.warnings.map((warning) => compactContextText(warning, 180)).join(' | ')}`
+          : '',
         orderTitle ? `Produto do pedido: ${orderTitle}` : '',
         orderStatus ? `Status do pedido: ${orderStatus}` : '',
         orderVariant ? `Variação/cor visível: ${orderVariant}` : '',

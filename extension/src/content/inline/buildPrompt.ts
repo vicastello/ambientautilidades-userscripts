@@ -230,7 +230,9 @@ export function conversationSubjectProduct(
   for (const message of recent) {
     const text = (message.text || '').replace(/\s+/g, ' ').trim();
     if (!text) continue;
-    const cardTitle = message.role === 'seller' ? titleFromProductCardText(text) : '';
+    const cardTitle =
+      message.productTitle ||
+      (message.role === 'seller' ? titleFromProductCardText(text) : '');
     const inferredTitle = message.role === 'seller' ? subjectTitleFromRecentText(text) : '';
     const title = cardTitle || inferredTitle;
     if (!title) continue;
@@ -1642,8 +1644,9 @@ export function conversationKey(scraped: ScrapedMessage[]): string {
   const lastBuyer = [...scraped].reverse().find((message) => message.role === 'buyer');
   const target = lastBuyer ?? scraped[scraped.length - 1];
   const text = (target?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
+  const productTitle = (target?.productTitle ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
   const images = target?.images?.slice(0, 3).join(',') ?? '';
-  return `${target?.role ?? ''}|${text}|${images}`;
+  return `${target?.role ?? ''}|${target?.kind ?? 'text'}|${target?.fingerprint ?? ''}|${text}|${productTitle}|${images}`;
 }
 
 function normalizeKeyPart(value: unknown, max = 160): string {

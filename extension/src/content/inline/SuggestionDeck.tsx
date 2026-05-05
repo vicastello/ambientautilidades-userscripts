@@ -209,6 +209,18 @@ function stopShopeeKeyboardCapture(
   event.stopPropagation();
 }
 
+function isVoltAdminEmail(email: string | undefined): boolean {
+  return ['vihcastello@gmail.com', 'vitorcastello@gmail.com'].includes(
+    (email ?? '').trim().toLowerCase(),
+  );
+}
+
+function debugIssueSummary(sug: Suggestion): string {
+  const issues = sug.debug?.quality?.issues ?? [];
+  if (!issues.length) return 'sem issues';
+  return issues.map((issue) => issue.code).slice(0, 3).join(', ');
+}
+
 export function SuggestionDeck() {
   const state = useSyncExternalStore(panelStore.subscribe, panelStore.getState);
   const activeSuggestionKey = suggestionKey(state.scraped, state.product, state.order);
@@ -377,6 +389,7 @@ export function SuggestionDeck() {
     state.suggestionsLoading ||
     !!state.suggestionsError ||
     state.suggestionsErrorCode === 'insufficient_credits';
+  const showAdminDebug = isVoltAdminEmail(state.user?.email);
 
   if (!shouldRenderDeck) return null;
 
@@ -582,6 +595,46 @@ export function SuggestionDeck() {
                           Melhorar
                         </button>
                       </div>
+                      {showAdminDebug && sug.debug && (
+                        <details className="vi-admin-debug">
+                          <summary>
+                            Debug IA · {sug.debug.analysisPlan?.action ?? 'sem ação'} ·{' '}
+                            {sug.debug.quality?.deterministicFallback
+                              ? 'fallback'
+                              : sug.debug.quality?.repaired
+                                ? 'reparo'
+                                : sug.debug.quality?.ok
+                                  ? 'ok'
+                                  : 'falhou'}
+                          </summary>
+                          <div className="vi-admin-debug-grid">
+                            <span>snapshot</span>
+                            <strong>{sug.debug.contextSnapshot?.id ?? 'n/a'}</strong>
+                            <span>última</span>
+                            <strong>{sug.debug.analysisPlan?.last_buyer_meaning ?? 'n/a'}</strong>
+                            <span>assunto</span>
+                            <strong>
+                              {sug.debug.contextSnapshot?.subject?.title ??
+                                sug.context?.product?.title ??
+                                'n/a'}
+                            </strong>
+                            <span>fonte</span>
+                            <strong>{sug.debug.contextSnapshot?.subject?.source ?? 'n/a'}</strong>
+                            <span>latência</span>
+                            <strong>{sug.debug.backendLatencyMs ?? '?'}ms</strong>
+                            <span>quality</span>
+                            <strong>{debugIssueSummary(sug)}</strong>
+                            {(sug.debug.contextSnapshot?.warnings ?? []).length > 0 && (
+                              <>
+                                <span>alertas</span>
+                                <strong>
+                                  {sug.debug.contextSnapshot?.warnings?.join(' | ')}
+                                </strong>
+                              </>
+                            )}
+                          </div>
+                        </details>
+                      )}
                       {improvementOpen[sug.stance] && (
                         <form
                           className="vi-feedback-input-row"

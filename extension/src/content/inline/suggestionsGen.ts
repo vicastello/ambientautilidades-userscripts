@@ -518,6 +518,12 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
     if (!isCurrentConversation(requestId)) return;
 
     const parsed = parseBatchResponse(res.content);
+    const responseDebug: Suggestion['debug'] = {
+      analysisPlan: res.analysisPlan,
+      quality: res.quality,
+      backendLatencyMs: res.latencyMs,
+      contextSnapshot: suggestionContext.contextSnapshot,
+    };
     const final: Suggestion[] = stances.map((stMeta) => {
       const text = parsed.get(stMeta.value);
       const rawText = text ?? (stMeta === stances[0] && parsed.size === 0 ? res.content : '');
@@ -534,6 +540,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
         ),
         creditsRemaining: res.creditsRemaining,
         context: { ...suggestionContext, selectedStance: stMeta.value },
+        debug: responseDebug,
         triggerShopeeContact: SHOPEE_TRIGGER_STANCES.has(stMeta.value),
       };
     }).filter((sug) => sug.text.trim().length > 0);
@@ -575,6 +582,11 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
       count: final.length,
       latencyMs: Date.now() - startedAt,
       backendLatencyMs: (res as ChatResponse & { latencyMs?: number }).latencyMs,
+      action: res.analysisPlan?.action,
+      qualityOk: res.quality?.ok,
+      repaired: res.quality?.repaired,
+      deterministicFallback: res.quality?.deterministicFallback,
+      qualityIssues: res.quality?.issues?.map((issue) => issue.code),
     });
 
     // Cache the final triplet so re-opens / tab switches render instantly

@@ -87,6 +87,9 @@ export interface ChatResponse {
   creditsUsed: number;
   creditsRemaining: number;
   usedByok: boolean;
+  latencyMs?: number;
+  analysisPlan?: SuggestionAnalysisPlan;
+  quality?: SuggestionQualityDebug;
 }
 
 export type BannerVariant = 'upgrade' | 'announcement' | 'tip';
@@ -143,6 +146,73 @@ export interface SuggestionTrainingContext {
     };
     facts?: string[];
   } | null;
+  contextSnapshot?: SuggestionContextSnapshot;
+}
+
+export interface SuggestionContextSnapshot {
+  id: string;
+  createdAt: string;
+  messageCount: number;
+  buyerMessageCount: number;
+  sellerMessageCount: number;
+  lastMessageRole?: MessageRole;
+  lastBuyerMessage?: {
+    index: number;
+    text: string;
+    fingerprint?: string;
+    kind?: string;
+    hasImages?: boolean;
+    productTitle?: string;
+  } | null;
+  subject?: {
+    source: 'recent_chat_product' | 'active_product' | 'order_sidebar' | 'none';
+    title?: string;
+    confidence: number;
+  };
+  sources?: {
+    activeProductTitle?: string;
+    recentSubjectTitle?: string;
+    orderItemTitle?: string;
+    orderStatus?: string;
+    orderId?: string;
+  };
+  warnings?: string[];
+}
+
+export interface SuggestionAnalysisPlan {
+  action:
+    | 'greeting'
+    | 'thanks_close'
+    | 'acknowledgement_close'
+    | 'delivered_positive_close'
+    | 'order_preference'
+    | 'payment_followup'
+    | 'product_question'
+    | 'product_card_only'
+    | 'product_usage'
+    | 'complaint_store_solution'
+    | 'logistics_support'
+    | 'return_or_broken_transport'
+    | 'needs_clarification';
+  last_buyer_meaning: string;
+  facts_to_use: string[];
+  forbidden_topics: string[];
+  safe_next_step: string;
+  confidence?: number;
+}
+
+export interface SuggestionQualityIssue {
+  code: string;
+  message: string;
+  severity: 'warn' | 'error';
+  stanceKey?: string;
+}
+
+export interface SuggestionQualityDebug {
+  ok: boolean;
+  issues: SuggestionQualityIssue[];
+  repaired: boolean;
+  deterministicFallback: boolean;
 }
 
 export interface SuggestionFeedbackBody {
