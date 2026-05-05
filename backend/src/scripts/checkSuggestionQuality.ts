@@ -93,6 +93,17 @@ result = validateSuggestionPayload({
   requestedStanceKeys: ['k1', 'k2', 'k3'],
 });
 assertIssue('delivered wrong flow', result, 'delivered_wrong_flow');
+result = validateSuggestionPayload({
+  raw: payload([
+    'Que bom que chegou! Se notar qualquer coisa no produto, me chama.',
+    'Perfeito, se perceber algum defeito me avisa.',
+    'Fico feliz que recebeu, qualquer coisa no produto estou por aqui.',
+  ]),
+  plan: basePlan('delivered_positive_close'),
+  context: deliveredContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('delivered reopens product problem', result, 'delivered_reopens_problem');
 
 const colorContext: SuggestionQualityContext = {
   intent: 'order_preference',
@@ -120,6 +131,17 @@ result = validateSuggestionPayload({
 });
 assertIssue('color confirmation', result, 'asks_known_color');
 assertIssue('random variant', result, 'random_variant_mentioned');
+result = validateSuggestionPayload({
+  raw: payload([
+    'Vou considerar a cor cinza no pedido.',
+    'A cor cinza fica observada para o envio.',
+    'Pode deixar, anotei a cor cinza.',
+  ]),
+  plan: basePlan('order_preference'),
+  context: colorContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('weak color commitment', result, 'weak_order_preference_commitment');
 fallback = buildDeterministicSuggestionPayload({
   plan: basePlan('order_preference'),
   context: colorContext,
@@ -166,6 +188,16 @@ fallback = buildDeterministicSuggestionPayload({
   requestedStanceKeys: ['k1', 'k2', 'k3'],
 });
 assertIncludes('product card fallback', fallback, 'vasos cuia');
+
+fallback = buildDeterministicSuggestionPayload({
+  plan: basePlan('product_card_only'),
+  context: {
+    intent: 'product_card_only',
+    product: { title: 'Porta Talheres com Tampa 6 Divisórias para Gaveta' },
+  },
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIncludes('porta talheres fallback', fallback, 'porta talheres');
 
 const marmitaContext: SuggestionQualityContext = {
   intent: 'complaint',

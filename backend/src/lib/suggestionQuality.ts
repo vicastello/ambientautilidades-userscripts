@@ -210,6 +210,9 @@ function shortProductName(context: SuggestionQualityContext | null | undefined):
   if (normalized.includes('floreira')) return 'floreiras';
   if (normalized.includes('marmita')) return 'marmita';
   if (normalized.includes('escorredor')) return 'escorredor';
+  if (normalized.includes('porta talheres') || normalized.includes('porta-talheres')) {
+    return 'porta talheres';
+  }
   if (normalized.includes('porta escovas') || normalized.includes('porta-escovas')) {
     return 'porta escovas';
   }
@@ -364,6 +367,20 @@ function validateActionSpecificText(params: {
           stanceKey,
         );
       }
+      if (
+        hasAny(
+          text,
+          /\b(se notar|se perceber|qualquer coisa no produto|problema no produto|defeito|avaria|quebrad)\b/,
+        )
+      ) {
+        pushIssue(
+          issues,
+          'delivered_reopens_problem',
+          'Comprador avisou que chegou; nao reabra hipotese de defeito/problema no produto.',
+          'error',
+          stanceKey,
+        );
+      }
       break;
     }
     case 'order_preference': {
@@ -373,6 +390,28 @@ function validateActionSpecificText(params: {
           issues,
           'missing_known_preference',
           `Resposta nao usa a preferencia ja informada: ${colors.join(', ')}`,
+          'error',
+          stanceKey,
+        );
+      }
+      const hasCommitment = hasAny(
+        text,
+        /\b(vamos|vou|iremos|deixo|deixar|seguiremos|posso)\b.{0,48}\b(enviar|mandar|separar|seguir|priorizar|preparar)\b|\b(enviar|mandar|separar|priorizar|preparar)\b.{0,32}\b(cor|variacao)\b/,
+      );
+      if (colors.length && !hasCommitment) {
+        pushIssue(
+          issues,
+          'weak_order_preference_commitment',
+          'Preferencia de cor/variacao precisa confirmar acao concreta: enviar/separar/seguir a cor pedida.',
+          'error',
+          stanceKey,
+        );
+      }
+      if (colors.length && hasAny(text, /\b(considerar|observad[oa]|anotar|registrar)\b/) && !hasCommitment) {
+        pushIssue(
+          issues,
+          'order_preference_only_observed',
+          'Nao basta dizer que vai considerar/anotar; confirme que vai separar/enviar na cor pedida ou avisar antes.',
           'error',
           stanceKey,
         );
@@ -625,8 +664,8 @@ export function buildDeterministicSuggestionPayload(params: {
           ? `Boa noite! Pode deixar, vamos separar na cor ${color}. Se houver qualquer impossibilidade antes do envio, te aviso por aqui.`
           : 'Boa noite! Pode deixar, vamos seguir a variacao que voce pediu. Se houver qualquer impossibilidade antes do envio, te aviso por aqui.',
         color
-          ? `Entendi direitinho: voce quer a cor ${color}. Vou deixar isso observado para o envio e te aviso se precisar.`
-          : 'Entendi direitinho sua preferencia. Vou deixar isso observado para o envio e te aviso se precisar.',
+          ? `Entendi direitinho: vamos preparar o pedido na cor ${color}. Se tiver qualquer problema para separar essa cor, eu te aviso antes de enviar.`
+          : 'Entendi direitinho sua preferencia. Vamos seguir essa variacao no envio e te aviso antes se houver qualquer problema.',
         color
           ? `Certo, vamos priorizar o envio na cor ${color}. Caso nao seja possivel separar assim, avisamos antes.`
           : 'Certo, vamos priorizar a variacao solicitada. Caso nao seja possivel separar assim, avisamos antes.',
@@ -645,9 +684,9 @@ export function buildDeterministicSuggestionPayload(params: {
       ]);
     case 'product_card_only':
       return payloadFromTexts(params.requestedStanceKeys, [
-        `Oi! Me fala qual duvida surgiu sobre ${product} que eu te ajudo.`,
-        `Posso te orientar sobre medidas, uso ou detalhes de ${product}. Qual ponto voce quer ver?`,
-        `Fico por aqui para te ajudar com ${product}. Me manda sua duvida que vejo certinho.`,
+        `Oi! Vi que voce abriu ${product}. Me fala o que quer confirmar que eu vejo certinho.`,
+        `Posso te orientar sobre medidas, uso ou detalhes de ${product}. Qual ponto voce quer ver primeiro?`,
+        `Fico por aqui para te ajudar com ${product}. Se tiver alguma duvida, me manda que eu respondo.`,
       ]);
     case 'payment_followup':
       return payloadFromTexts(params.requestedStanceKeys, [

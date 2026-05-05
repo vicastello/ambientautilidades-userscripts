@@ -350,6 +350,7 @@ export function productShortMention(
   }
   if (/\bfruteiras?\b/.test(normalized)) return 'a fruteira';
   if (/\bmarmit(as?|eiras?)\b/.test(normalized)) return 'a marmita';
+  if (/\bporta\s+talheres?\b/.test(normalized)) return 'o porta talheres';
   if (/\bporta\s+escovas?\b/.test(normalized)) return 'o porta escovas';
   if (/\bt[eê]nis\b/.test(normalized)) return 'o tênis';
   if (/\brodinhas?\b/.test(normalized)) return 'as rodinhas';
@@ -760,7 +761,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Oferece opções de ajuda',
       emoji: '✓',
       instruction:
-        'STANCE #2 MENU DE OPÇÕES: ofereça tópicos específicos de ajuda sem perguntar a mesma coisa da stance Perguntar. Soe próximo, não seco. Como o comprador não fez pedido nem pergunta, NÃO comece com "Claro", "Perfeito", "Entendi" ou outro conector de concordância. Se houver nome curto do produto, use-o naturalmente. Exemplo de estilo: "Posso orientar sobre medidas, detalhes ou uso das floreiras. Qual ponto você quer ver?" NÃO escolha uma peça interna do título (rodinha, pezinho, pratinho, cesto, tampa, haste) como se fosse a dúvida do comprador. Sem disponibilidade, estoque, catálogo, venda, variação, boa saída, dois-pontos/lista, nome completo do produto e linguagem interna.',
+        'STANCE #2 MENU DE OPÇÕES: ofereça tópicos específicos de ajuda sem perguntar a mesma coisa da stance Perguntar. Soe próximo, não seco. Como o comprador não fez pedido nem pergunta, NÃO comece com "Claro", "Perfeito", "Entendi" ou outro conector de concordância. Se houver nome curto do produto, use-o naturalmente. Exemplo de estilo: "Posso orientar sobre medidas, detalhes ou uso das floreiras. Qual ponto você quer ver primeiro?" NÃO use "qual dúvida surgiu" nesta stance. NÃO escolha uma peça interna do título (rodinha, pezinho, pratinho, cesto, tampa, haste) como se fosse a dúvida do comprador. Sem disponibilidade, estoque, catálogo, venda, variação, boa saída, dois-pontos/lista, nome completo do produto e linguagem interna.',
     },
     {
       value: 'clarify_intent',
@@ -768,7 +769,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Convida a conversa',
       emoji: '🔎',
       instruction:
-        'STANCE #3 ACOLHEDORA: convide a conversa de forma livre e humana, sem soar como venda. Mencione o nome curto do produto quando existir, mas não force fechamento de compra. Exemplo de estilo: "Fico por aqui pra te orientar sobre os vasos cuia. Me manda sua dúvida que vejo certinho." Sem afirmar estoque, disponibilidade, catálogo, boa saída, variação, prazo ou benefício.',
+        'STANCE #3 ACOLHEDORA: convide a conversa de forma livre e humana, sem soar como venda. Mencione o nome curto do produto quando existir, mas não force fechamento de compra. Exemplo de estilo: "Fico por aqui pra te orientar sobre os vasos cuia. Se tiver alguma dúvida, me manda que eu respondo." NÃO use "qual dúvida surgiu" nesta stance. Sem afirmar estoque, disponibilidade, catálogo, boa saída, variação, prazo ou benefício.',
     },
   ],
 
@@ -1270,8 +1271,8 @@ function smartPlannerContract(args: {
     'CASOS-ÂNCORA:',
     '- Comprador: "o meu pedido foi entregue hj" => ação delivered_positive_close. Responda "Que bom que chegou", agradeça o aviso e feche com disponibilidade. Proibido rastreio, transportadora, suporte Shopee, devolução.',
     '- Comprador: "não recebi / deu baixa sem entregar / entrega atrasada" => ação logistics_support. Peça desculpa, diga que a loja não tem contato direto com a transportadora, oriente rastrear no app e diga que vai enviar o botão do suporte da Shopee.',
-    '- Comprador: "confirma a cor cinza, se não tiver me avisa, não mandar aleatória" => ação order_preference. Confirme que vamos seguir com a cor pedida/cinza e que, se houver qualquer problema com essa cor, avisaremos antes de enviar. Proibido pedir para confirmar a cor de novo.',
-    '- Comprador só mandou produto/card sem texto => ação product_card_only. Pergunte qual dúvida surgiu sobre o produto de forma natural. Proibido confirmar estoque/disponibilidade.',
+    '- Comprador: "confirma a cor cinza, se não tiver me avisa, não mandar aleatória" => ação order_preference. Confirme com ação concreta: vamos separar/enviar/seguir a cor pedida/cinza e, se houver qualquer problema com essa cor, avisaremos antes de enviar. Proibido responder só "vou considerar/anotar" e proibido pedir para confirmar a cor de novo.',
+    '- Comprador só mandou produto/card sem texto => ação product_card_only. Pergunte o que ele quer confirmar sobre o produto de forma natural, variando estrutura entre as 3 opções. Proibido confirmar estoque/disponibilidade.',
     '- Comprador agradeceu ou disse "ok/deu certo" => ação de fechamento. Responda curto, sem retomar produto/pedido/suporte.',
     'O JSON final deve incluir um campo "plan" resumindo essa análise e um array "stances". O campo "plan" é para auditoria; os textos em "stances" devem seguir o plano.',
     `Keys esperadas para stances: ${stanceKeys}.`,
@@ -1289,7 +1290,7 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
         `SITUAÇÃO: o comprador só enviou/selecionou ${item}, sem pergunta escrita. Não tente adivinhar a dúvida, não descreva preço/prazo/estoque/disponibilidade/catálogo/variação/boa saída e não faça venda forçada.`,
         `PADRÃO ESPERADO: cumprimente se for a primeira resposta humana, mencione ${item} de forma curta e termine com uma pergunta aberta. Cada opção deve perguntar de um jeito diferente: direta, menu de ajuda e acolhedora.`,
         'REGRA DE TÍTULO: palavras do nome do produto, como rodinha, pezinho, pratinho, cesto, tampa, haste, gancho ou suporte, NÃO são dúvida do comprador. Só fale de uma peça específica se o comprador escreveu essa peça em uma mensagem real.',
-        'EVITE REPETIÇÃO: não termine todas as respostas com "que eu te ajudo"; use finais variados como "qual dúvida surgiu?", "qual ponto você quer ver?" ou "me manda sua dúvida".',
+        'EVITE REPETIÇÃO: não termine todas as respostas com "que eu te ajudo" nem repita "qual dúvida surgiu" em todas. Use finais variados como "o que quer confirmar?", "qual ponto você quer ver primeiro?" ou "se tiver alguma dúvida, me manda".',
         'ABERTURA PROIBIDA NESTE CASO: não comece com "Claro", "Perfeito", "Entendi", "Certo" ou "Sem problema", porque o comprador ainda não pediu nada para você concordar. Comece com saudação ou com ajuda direta.',
       ];
     case 'greeting':
@@ -1313,7 +1314,7 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
       return [
         'SITUAÇÃO: o comprador avisou que o pedido foi entregue/chegou. Se ele NÃO disse que falta receber, é fechamento positivo, não problema de logística.',
         'REGRA DE PEDIDO ENTREGUE: responda com algo como "Que bom que chegou", agradeça pelo aviso se couber e finalize com disponibilidade curta.',
-        'PROIBIDO NESTE CASO: não oriente rastreio, não fale com suporte da Shopee, não mencione transportadora, não sugira devolução e não peça para confirmar se recebeu.',
+        'PROIBIDO NESTE CASO: não oriente rastreio, não fale com suporte da Shopee, não mencione transportadora, não sugira devolução, não peça para confirmar se recebeu e não reabra hipótese de problema/defeito no produto.',
       ];
     case 'complaint':
       return [
@@ -1797,6 +1798,12 @@ const PRODUCT_CARD_ONLY_STANCE_KEYS = new Set([
   'clarify_intent',
 ]);
 
+const DELIVERED_STANCE_KEYS = new Set([
+  'delivered_glad',
+  'delivered_ack',
+  'delivered_available',
+]);
+
 const ACKNOWLEDGEMENT_STANCE_KEYS = new Set([
   'ack_perfect',
   'ack_combined',
@@ -1850,12 +1857,12 @@ function polishProductCardOnlySuggestionText(text: string, stanceKey?: string): 
     .trim();
   const fallbackByStance = (stanceKey?: string): string => {
     if (stanceKey === 'offer_product_help') {
-      return 'Posso te orientar sobre medidas, detalhes ou uso desse produto. Qual ponto você quer ver?';
+      return 'Posso te orientar sobre medidas, detalhes ou uso desse produto. Qual ponto você quer ver primeiro?';
     }
     if (stanceKey === 'clarify_intent') {
-      return 'Fico por aqui para te orientar sobre esse produto. Me manda sua dúvida que vejo certinho.';
+      return 'Fico por aqui para te orientar sobre esse produto. Se tiver alguma dúvida, me manda que eu respondo.';
     }
-    return 'Oi! Me fala qual dúvida surgiu sobre esse produto que eu te ajudo.';
+    return 'Oi! Vi que você abriu esse produto. Me fala o que quer confirmar que eu vejo certinho.';
   };
   const forbiddenSalesAssertion =
     /\b(?:temos|est[aá]|segue|continua|fica|produto)\b.{0,40}\b(?:dispon[ií]vel|disponibilidade|estoque|cat[aá]logo|varia[cç][aãõ]o|varia[cç][oõ]es|boa sa[ií]da|vende(?:mos|r)?|vendendo)\b/i;
@@ -1874,6 +1881,27 @@ function polishProductCardOnlySuggestionText(text: string, stanceKey?: string): 
     return fallbackByStance(stanceKey);
   }
   return fallbackByStance(stanceKey);
+}
+
+function polishDeliveredSuggestionText(text: string, stanceKey?: string): string {
+  const compact = text
+    .replace(/\b(?:se notar|se perceber)[^.?!]*(?:produto|problema|defeito|avaria|quebrad)[^.?!]*[.?!]?/gi, '')
+    .replace(/\bqualquer coisa no produto[^.?!]*[.?!]?/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (
+    compact.length >= 20 &&
+    !/\b(rastre|transportadora|suporte da Shopee|devolu[cç][aã]o|reembolso|estorno)\b/i.test(compact)
+  ) {
+    return compact;
+  }
+  if (stanceKey === 'delivered_ack') {
+    return 'Que bom saber que chegou certinho. Obrigado por avisar, seguimos à disposição.';
+  }
+  if (stanceKey === 'delivered_available') {
+    return 'Perfeito, fico feliz que deu certo. Se precisar de algo mais, é só chamar.';
+  }
+  return 'Que bom que chegou! Fico feliz que deu tudo certo. Qualquer coisa, estamos à disposição.';
 }
 
 function polishAcknowledgementSuggestionText(text: string, stanceKey?: string): string {
@@ -1963,6 +1991,8 @@ function polishSuggestionText(text: string, stanceKey?: string): string {
       ? polishDeliverySuggestionText(polished)
     : stanceKey && PRODUCT_CARD_ONLY_STANCE_KEYS.has(stanceKey)
       ? polishProductCardOnlySuggestionText(polished, stanceKey)
+    : stanceKey && DELIVERED_STANCE_KEYS.has(stanceKey)
+      ? polishDeliveredSuggestionText(polished, stanceKey)
     : stanceKey && ACKNOWLEDGEMENT_STANCE_KEYS.has(stanceKey)
       ? polishAcknowledgementSuggestionText(polished, stanceKey)
     : stanceKey && GRATITUDE_STANCE_KEYS.has(stanceKey)

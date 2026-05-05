@@ -343,6 +343,7 @@ for (const required of [
   'FINAL diferente',
   'VOCABULÁRIO diferente',
   'não termine as 3 respostas com "que eu te ajudo"',
+  'não termine todas as respostas com "que eu te ajudo" nem repita "qual dúvida surgiu"',
   'escuta ativa + contexto específico + próximo passo',
   'As 3 respostas precisam ser realmente diferentes',
   '1ª resposta humana',
@@ -439,6 +440,20 @@ const toothbrushHolderMention = productShortMention(
 if (toothbrushHolderMention !== 'o porta escovas') {
   failed += 1;
   console.error(`FAIL porta escovas should get specific short mention: ${toothbrushHolderMention}`);
+}
+
+const flatwareHolderMention = productShortMention(
+  {
+    img: '',
+    title: 'Porta Talheres com Tampa 6 Divisórias para Gaveta em Plástico Resistente Organizador',
+    desc: '',
+  },
+  null,
+  null,
+);
+if (flatwareHolderMention !== 'o porta talheres') {
+  failed += 1;
+  console.error(`FAIL porta talheres should get specific short mention: ${flatwareHolderMention}`);
 }
 
 const fruitStandPrompt = buildBatchPromptMessages({
@@ -608,6 +623,7 @@ for (const required of [
   'não oriente rastreio',
   'não fale com suporte da Shopee',
   'não mencione transportadora',
+  'não reabra hipótese de problema/defeito no produto',
   'não trate como atraso',
 ]) {
   if (!deliveredConfirmationPrompt.includes(required)) {
@@ -664,7 +680,7 @@ for (const required of [
   'facts_to_use',
   'forbidden_topics',
   'order_preference',
-  'vamos seguir com a cor pedida/cinza',
+  'vamos separar/enviar/seguir a cor pedida/cinza',
   'não mandar aleatória',
   'cor/variação mencionada: cinza',
   'NÃO peça para confirmar essa mesma cor',
@@ -898,7 +914,7 @@ const polished = parseBatchResponse(
 ).get('offer_product_help');
 if (
   polished !==
-  'Posso te orientar sobre medidas, detalhes ou uso desse produto. Qual ponto você quer ver?'
+  'Posso te orientar sobre medidas, detalhes ou uso desse produto. Qual ponto você quer ver primeiro?'
 ) {
   failed += 1;
   console.error(`FAIL suggestion polishing produced: ${polished}`);
@@ -925,7 +941,7 @@ const polishedProductHelp = parseBatchResponse(
 ).get('offer_product_help');
 if (
   polishedProductHelp !==
-  'Posso te orientar sobre medidas, detalhes ou uso desse produto. Qual ponto você quer ver?'
+  'Posso te orientar sobre medidas, detalhes ou uso desse produto. Qual ponto você quer ver primeiro?'
 ) {
   failed += 1;
   console.error(`FAIL product-card agreement opener polishing produced: ${polishedProductHelp}`);
@@ -949,7 +965,7 @@ for (const [key, text] of sanitizedProductOnlyTexts) {
     failed += 1;
     console.error(`FAIL product-card-only sanitized text still has sales/availability assertion for ${key}: ${text}`);
   }
-  if (!/\b(d[uú]vida|qual ponto|me manda)\b/i.test(text)) {
+  if (!/\b(d[uú]vida|qual ponto|me manda|confirmar)\b/i.test(text)) {
     failed += 1;
     console.error(`FAIL product-card-only sanitized text does not ask the buyer doubt for ${key}: ${text}`);
   }
@@ -961,6 +977,19 @@ if (polishedAcknowledgement !== 'Perfeito, qualquer coisa estamos à disposiçã
   failed += 1;
   console.error(`FAIL acknowledgement polishing produced: ${polishedAcknowledgement}`);
 }
+
+const polishedDelivered = parseBatchResponse(
+  '{"stances":[{"key":"delivered_glad","text":"Que bom que chegou! Se notar qualquer coisa no produto, me chama que eu vejo certinho."},{"key":"delivered_ack","text":"Acompanhe o rastreio pelo app e fale com o suporte da Shopee."}]}',
+);
+if (/\bnotar|produto|rastreio|suporte da Shopee\b/i.test(polishedDelivered.get('delivered_glad') || '')) {
+  failed += 1;
+  console.error(`FAIL delivered-positive polishing reopened problem: ${polishedDelivered.get('delivered_glad')}`);
+}
+if (polishedDelivered.get('delivered_ack') !== 'Que bom saber que chegou certinho. Obrigado por avisar, seguimos à disposição.') {
+  failed += 1;
+  console.error(`FAIL delivered-positive fallback produced: ${polishedDelivered.get('delivered_ack')}`);
+}
+
 const polishedGratitude = parseBatchResponse(
   '{"stances":[{"key":"thanks_welcome","text":"Que bom que deu certo! Fico feliz mesmo por ter resolvido com a fruteira 😊 Se mais pra frente você precisar de outra peça, me chama por aqui que eu acompanho com você."},{"key":"thanks_imagine","text":"Entendi, fico contente que tenha funcionado 🙏 Como é a terceira compra sua com a gente, vou deixar isso registrado por aqui. Se aparecer qualquer dúvida com a fruteira, é só me chamar."},{"key":"thanks_available","text":"Perfeito, que bom saber disso! Se quiser, me fala só qual peça você resgatou agora na fruteira, que eu já deixo sua próxima solicitação mais fácil por aqui 😊"}]}',
 );
