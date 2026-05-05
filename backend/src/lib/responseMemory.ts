@@ -10,7 +10,8 @@ import type { ChatMessage } from './providers/openai.js';
 
 export type ResponseMemorySource =
   | 'custom_improvement'
-  | 'accepted_custom_instruction';
+  | 'accepted_custom_instruction'
+  | 'accepted_edited_final';
 
 export interface SuggestionContextLike {
   version?: 1;

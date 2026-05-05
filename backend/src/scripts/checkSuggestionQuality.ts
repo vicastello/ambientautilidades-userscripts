@@ -300,6 +300,43 @@ if (/foto|video|vídeo|reembolso|estorno|vou\s+(?:ficar\s+)?acompanh|fico\s+aten
   throw new Error(`opened return fallback should not ask evidence, mention refund or promise active followup: ${fallback}`);
 }
 
+const availabilityDraftContext: SuggestionQualityContext = {
+  intent: 'product_inquiry',
+  customInstruction: 'acabamos de incluir novas unidades',
+  product: { title: 'Fruteira de Chão 4 Andares com Rodinhas' },
+  messages: [
+    {
+      role: 'user',
+      content: 'Bom dia, tem previsão de quando vai chegar essas rodinhas da fruteira?',
+    },
+  ],
+};
+result = validateSuggestionPayload({
+  raw: payload([
+    'Acabamos de incluir novas unidades das rodinhas da fruteira. Se aparecer alguma atualizacao, te aviso por aqui.',
+    'As rodinhas ainda estao em acompanhamento e eu te aviso quando tiver novidade.',
+    'Fico de olho nas proximas atualizacoes para te passar certinho.',
+  ]),
+  plan: basePlan('product_question'),
+  context: availabilityDraftContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue(
+  'availability draft should not become future followup',
+  result,
+  'availability_draft_left_pending',
+);
+fallback = buildDeterministicSuggestionPayload({
+  plan: basePlan('product_question'),
+  context: availabilityDraftContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIncludes('availability fallback mentions subject', fallback, 'rodinhas da fruteira');
+assertIncludes('availability fallback invites order', fallback, 'pedido');
+if (/te aviso|atualizacao|fico de olho|quando tiver|quando chegar/i.test(fallback)) {
+  throw new Error(`availability fallback should not promise future update: ${fallback}`);
+}
+
 result = validateSuggestionPayload({
   raw: payload([
     'Oi, boa tarde! Me fala qual duvida surgiu sobre as floreiras que eu te ajudo.',

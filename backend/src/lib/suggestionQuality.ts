@@ -215,6 +215,24 @@ function draftMentionsOpenedReturn(
   );
 }
 
+function draftConfirmsAvailability(
+  context: SuggestionQualityContext | null | undefined,
+): boolean {
+  const draft = normalize(customInstructionText(context));
+  if (!draft) return false;
+  const availability =
+    /\b(?:acabamos|acabei|ja|foram|foi|esta|estao|temos|chegaram|chegou|voltou|voltaram|incluimos|incluidas|incluido)\b.{0,80}\b(?:unidades?|estoque|disponivel|disponiveis|disponibilidade)\b/.test(
+      draft,
+    ) ||
+    /\b(?:unidades?|estoque|disponivel|disponiveis|disponibilidade)\b.{0,80}\b(?:chegaram|chegou|voltou|voltaram|incluimos|incluidas|incluido|temos|ja)\b/.test(
+      draft,
+    );
+  const orderCta = /\b(?:fazer|finalizar|fechar|seguir)\b.{0,40}\b(?:pedido|compra)\b/.test(
+    draft,
+  );
+  return availability || orderCta;
+}
+
 function contextMentionsFormalReturn(
   context: SuggestionQualityContext | null | undefined,
 ): boolean {
@@ -274,6 +292,14 @@ function buyerKnownColors(context: SuggestionQualityContext | null | undefined):
   const variant = normalize(context?.order?.item?.variant);
   const haystack = [buyer, variant].filter(Boolean).join(' ');
   return COLOR_TERMS.filter((color) => haystack.includes(color));
+}
+
+function availabilitySubject(context: SuggestionQualityContext | null | undefined): string {
+  const haystack = contextText(context);
+  if (/\brodinhas?\b/.test(haystack)) return 'rodinhas da fruteira';
+  if (/\bp[eé]zinhos?\b|\bpezinhos?\b/.test(haystack)) return 'pezinhos da fruteira';
+  if (/\bpratinhos?\b/.test(haystack)) return 'pratinhos';
+  return shortProductName(context);
 }
 
 function forbiddenProductLeaks(
@@ -403,6 +429,37 @@ function validateActionSpecificText(params: {
         issues,
         'opened_return_asks_evidence',
         'Se o rascunho diz que a devolucao ja foi aberta, nao peca foto/video nem volte para diagnostico.',
+        'error',
+        stanceKey,
+      );
+    }
+  }
+
+  if (draftConfirmsAvailability(context)) {
+    if (
+      !hasAny(
+        text,
+        /\b(?:incluimos|incluidas|incluido|chegaram|disponivel|disponiveis|temos|unidades?|estoque|fazer o pedido|finalizar o pedido|fechar o pedido|fique a vontade)\b/,
+      )
+    ) {
+      pushIssue(
+        issues,
+        'missing_availability_draft',
+        'Rascunho informa disponibilidade/novas unidades; a resposta precisa preservar isso e convidar o comprador a seguir com o pedido.',
+        'error',
+        stanceKey,
+      );
+    }
+    if (
+      hasAny(
+        text,
+        /\b(?:te aviso|aviso por aqui|avisar por aqui|se aparecer|qualquer atualizacao|atualizacao|acompanhar|fico de olho|deixar por dentro|quando tiver|quando chegar)\b/,
+      )
+    ) {
+      pushIssue(
+        issues,
+        'availability_draft_left_pending',
+        'Quando o vendedor informa que novas unidades ja chegaram/foram incluidas, nao trate como pendente nem prometa avisar atualizacao futura.',
         'error',
         stanceKey,
       );
@@ -747,9 +804,18 @@ export function buildDeterministicSuggestionPayload(params: {
   requestedStanceKeys: string[];
 }): string {
   const product = shortProductName(params.context);
+  const availableSubject = availabilitySubject(params.context);
   const colors = buyerKnownColors(params.context);
   const color = colors[0];
   const openedReturn = draftMentionsOpenedReturn(params.context);
+
+  if (draftConfirmsAvailability(params.context)) {
+    return payloadFromTexts(params.requestedStanceKeys, [
+      `Oi! Acabamos de incluir novas unidades de ${availableSubject}. Fique a vontade para fazer seu pedido.`,
+      `Ja temos novas unidades de ${availableSubject} disponiveis. Pode finalizar o pedido quando quiser; se precisar de algo mais, estou a disposicao.`,
+      `As novas unidades de ${availableSubject} ja foram incluidas. Se quiser, pode seguir com o pedido por aqui.`,
+    ]);
+  }
 
   switch (params.plan.action) {
     case 'thanks_close':

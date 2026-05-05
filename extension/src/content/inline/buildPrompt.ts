@@ -1206,6 +1206,8 @@ function sellerDraftMustKeep(customInstruction: string): string {
     [/\bshopee\b/, 'Shopee'],
     [/\bdevolucao\b/, 'devolução'],
     [/\bapp\b|\baplicativo\b/, 'app/aplicativo'],
+    [/\b(unidades?|estoque|dispon[ií]vel|dispon[ií]veis|inclu[ií]mos|chegaram|voltou|voltaram)\b/, 'disponibilidade/novas unidades'],
+    [/\b(fazer|finalizar|fechar|seguir)\b.{0,40}\b(pedido|compra)\b/, 'convite para fazer/finalizar pedido'],
     [/\bo que acha\b|\bpode ser\b|\btudo bem\b/, 'pergunta/validação com o comprador'],
   ];
   for (const [pattern, label] of checks) {
@@ -1241,6 +1243,7 @@ function sellerDraftInstruction(customInstruction: string): string {
     'TAREFA: aprimore de verdade a mensagem. Pode reorganizar, completar frases, corrigir português, suavizar tom, aumentar empatia, melhorar o pedido de desculpas, explicar um próximo passo real quando existir ou fechar com disponibilidade quando o rascunho já resolve o assunto. NÃO apenas copie ou parafraseie ao pé da letra.',
     'PRESERVAÇÃO OBRIGATÓRIA: mantenha a intenção, as condições e os fatos centrais do rascunho. Se o vendedor menciona cupom, gratuidade, frete pela Shopee, devolução sem custos, app da Shopee, disponibilidade ou pergunta "o que acha?", isso deve continuar na resposta.',
     'SE O RASCUNHO DISSER QUE O CLIENTE JÁ ABRIU PEDIDO/SOLICITAÇÃO DE DEVOLUÇÃO: a resposta final precisa dizer isso de forma natural ("vi que você já abriu a solicitação de devolução pelo app da Shopee"). NÃO peça foto/vídeo, NÃO volte para diagnóstico, NÃO diga "vou verificar" como se a devolução ainda não existisse e NÃO prometa "vou acompanhar/ficar atenta por aqui"; oriente acompanhar pelo app ou falar com o suporte da Shopee.',
+    'SE O RASCUNHO DISSER QUE NOVAS UNIDADES FORAM INCLUÍDAS/CHEGARAM/ESTÃO DISPONÍVEIS: trate como disponibilidade atual. Convide o cliente a fazer/finalizar o pedido com naturalidade. NÃO transforme isso em "vou avisar quando atualizar", "fico de olho", "deixo por dentro" ou acompanhamento futuro.',
     'POLÍTICA DE DEVOLUÇÃO: nunca mencione "reembolso" nem "estorno" na resposta final. Se o rascunho ou o cliente usar essa palavra, converta para "pedido/solicitação de devolução pelo app da Shopee" ou "suporte da Shopee".',
     mustKeep,
     closingGuardrail,

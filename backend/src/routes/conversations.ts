@@ -11,6 +11,15 @@ import { logger } from '../lib/logger.js';
 
 const router = Router();
 
+function normalizeFeedbackComparison(value: string | null | undefined): string {
+  return (value ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
 router.get('/:buyerId', requireAuth, async (req: AuthedRequest, res: Response) => {
   const buyerId = req.params.buyerId;
   const rawLimit = Number.parseInt(String(req.query.limit ?? '100'), 10);
@@ -183,12 +192,20 @@ router.post(
       }
     }
 
+    const finalText = body.finalText?.trim() ?? '';
+    const generatedText = body.generatedText.trim();
+    const acceptedEditedFinal =
+      body.action === 'accepted' &&
+      finalText.length > 0 &&
+      normalizeFeedbackComparison(finalText) !== normalizeFeedbackComparison(generatedText);
     const memoryNote =
       reason === 'custom_improvement'
-        ? body.finalText?.trim()
-        : body.action === 'accepted'
-          ? body.context?.customInstruction?.trim()
-          : '';
+        ? finalText
+        : acceptedEditedFinal
+          ? finalText
+          : body.action === 'accepted'
+            ? body.context?.customInstruction?.trim()
+            : '';
     if (memoryNote) {
       try {
         await createResponseMemory({
@@ -198,6 +215,8 @@ router.post(
           source:
             reason === 'custom_improvement'
               ? 'custom_improvement'
+              : acceptedEditedFinal
+                ? 'accepted_edited_final'
               : 'accepted_custom_instruction',
           note: memoryNote,
           context: body.context ?? null,

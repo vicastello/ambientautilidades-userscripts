@@ -44,8 +44,18 @@ const persistentImprovementOpen = new Map<string, boolean>();
 const persistentImprovementText = new Map<string, string>();
 let pendingDebounce: ReturnType<typeof setTimeout> | null = null;
 let lastAutoAttemptBuyerId: string | null = null;
+let pendingInsertedSuggestion: {
+  buyerId: string;
+  stance: string;
+  generatedText: string;
+  context?: SuggestionTrainingContext;
+  insertedAt: number;
+  initialHumanSellerCount: number;
+  initialLastSellerFingerprint?: string;
+} | null = null;
 const MAX_AUTO_TRIGGER_KEYS = 50;
 const AUTO_TRIGGER_KEY_TTL_MS = 5 * 60 * 1000;
+const INSERTED_SUGGESTION_TRACK_TTL_MS = 10 * 60 * 1000;
 
 // Shopee streams virtualized messages in small batches when switching chats.
 // A short debounce can fire while the visible DOM is still missing the final
@@ -132,6 +142,26 @@ function isAutomatedSellerText(text: string): boolean {
     /envie sua pergunta ou pedido/.test(normalized) ||
     /retornaremos o mais rapido possivel/.test(normalized)
   );
+}
+
+function humanSellerMessages(scraped: ScrapedMessage[]): ScrapedMessage[] {
+  return scraped.filter(
+    (message) => message.role === 'seller' && !isAutomatedSellerText(message.text ?? ''),
+  );
+}
+
+function latestHumanSellerMessage(scraped: ScrapedMessage[]): ScrapedMessage | null {
+  const messages = humanSellerMessages(scraped);
+  return messages.length ? messages[messages.length - 1] : null;
+}
+
+function normalizeSentText(value: string): string {
+  return (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function isBuyerGreetingCoveredByAutoReply(text: string): boolean {
@@ -226,6 +256,25 @@ function insertIntoTextarea(text: string): boolean {
   if (!ta) return false;
   shopee.setTextareaValue(ta, text);
   return true;
+}
+
+function rememberInsertedSuggestion(params: {
+  buyerId: string | null;
+  suggestion: Suggestion;
+  scraped: ScrapedMessage[];
+}): void {
+  if (!params.buyerId) return;
+  const sellers = humanSellerMessages(params.scraped);
+  const latest = sellers.length ? sellers[sellers.length - 1] : null;
+  pendingInsertedSuggestion = {
+    buyerId: params.buyerId,
+    stance: params.suggestion.stance,
+    generatedText: params.suggestion.text,
+    context: params.suggestion.context,
+    insertedAt: Date.now(),
+    initialHumanSellerCount: sellers.length,
+    initialLastSellerFingerprint: latest?.fingerprint,
+  };
 }
 
 function sendNow(text: string, triggerShopeeContact?: boolean): boolean {
@@ -416,6 +465,47 @@ export function SuggestionDeck() {
     state.suggestionsLoading,
   ]);
 
+  useEffect(() => {
+    const pending = pendingInsertedSuggestion;
+    if (!pending) return;
+    if (Date.now() - pending.insertedAt > INSERTED_SUGGESTION_TRACK_TTL_MS) {
+      pendingInsertedSuggestion = null;
+      return;
+    }
+    if (!state.buyerId || state.buyerId !== pending.buyerId) return;
+
+    const sellers = humanSellerMessages(state.scraped);
+    if (sellers.length <= pending.initialHumanSellerCount) return;
+    const latestSeller = latestHumanSellerMessage(state.scraped);
+    if (!latestSeller) return;
+    if (
+      pending.initialLastSellerFingerprint &&
+      latestSeller.fingerprint === pending.initialLastSellerFingerprint
+    ) {
+      return;
+    }
+
+    const finalText = (latestSeller.text ?? '').replace(/\s+/g, ' ').trim();
+    if (!finalText) return;
+
+    pendingInsertedSuggestion = null;
+    const edited =
+      normalizeSentText(finalText) !== normalizeSentText(pending.generatedText);
+    markFeedback(
+      pending.stance,
+      pending.generatedText,
+      'accepted',
+      'accepted',
+      edited ? finalText : null,
+      pending.context,
+    );
+  }, [
+    state.buyerId,
+    state.scraped.length,
+    latestHumanSellerMessage(state.scraped)?.fingerprint ?? '',
+    latestHumanSellerMessage(state.scraped)?.text ?? '',
+  ]);
+
   if (!state.authChecked) return null;
   if (!state.user || !state.user.termsAcceptedAt) return null;
   if (!state.buyerId) return null;
@@ -564,7 +654,13 @@ export function SuggestionDeck() {
                           type="button"
                           className="vi-iconbtn vi-iconbtn-secondary"
                           onClick={() => {
-                            insertIntoTextarea(sug.text);
+                            if (insertIntoTextarea(sug.text)) {
+                              rememberInsertedSuggestion({
+                                buyerId: state.buyerId,
+                                suggestion: sug,
+                                scraped: state.scraped,
+                              });
+                            }
                           }}
                           title="Inserir no campo de mensagem sem enviar"
                           aria-label="Inserir no campo"

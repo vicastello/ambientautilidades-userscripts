@@ -256,7 +256,7 @@ async function loadSuggestionTraining(userId: string): Promise<Message[]> {
 }
 
 function exampleAssistantText(row: Message): string {
-  if (row.feedbackAction === 'edited' && row.finalText) return row.finalText;
+  if (row.wasEdited && row.finalText) return row.finalText;
   return row.content;
 }
 
@@ -544,6 +544,24 @@ function mentionsOpenedReturnDraft(
   );
 }
 
+function draftConfirmsAvailability(
+  context: ReturnType<typeof inferSuggestionContextFromMessages>,
+): boolean {
+  const draft = normalizeSupportText(contextCustomInstruction(context));
+  if (!draft) return false;
+  const availability =
+    /\b(?:acabamos|acabei|ja|j[aá]|foram|foi|esta|estao|temos|chegaram|chegou|voltou|voltaram|incluimos|incluidas|incluido)\b.{0,80}\b(?:unidades?|estoque|disponivel|disponiveis|disponibilidade)\b/.test(
+      draft,
+    ) ||
+    /\b(?:unidades?|estoque|disponivel|disponiveis|disponibilidade)\b.{0,80}\b(?:chegaram|chegou|voltou|voltaram|incluimos|incluidas|incluido|temos|ja|j[aá])\b/.test(
+      draft,
+    );
+  const orderCta = /\b(?:fazer|finalizar|fechar|seguir)\b.{0,40}\b(?:pedido|compra)\b/.test(
+    draft,
+  );
+  return availability || orderCta;
+}
+
 function fallbackSuggestionPlan(
   context: ReturnType<typeof inferSuggestionContextFromMessages>,
 ): SuggestionPlan {
@@ -554,9 +572,12 @@ function fallbackSuggestionPlan(
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
   const openedReturnDraft = mentionsOpenedReturnDraft(context);
+  const availabilityDraft = draftConfirmsAvailability(context);
   const action: SuggestionPlan['action'] =
     openedReturnDraft
       ? 'return_or_broken_transport'
+      : availabilityDraft
+        ? 'product_question'
       : /\b(entregue|chegou)\b/.test(lower) && !/\b(nao|n|não)\s+(recebi|chegou)\b/.test(lower)
       ? 'delivered_positive_close'
       : /\b(cor|cinza|preto|branco|marrom|azul|verde|vermelho|rosa|aleator)/.test(lower)
@@ -585,7 +606,9 @@ function fallbackSuggestionPlan(
       `Última mensagem: ${lastBuyer}`,
     ].filter(Boolean),
     forbidden_topics:
-      action === 'delivered_positive_close'
+      availabilityDraft
+        ? ['avisar quando atualizar', 'acompanhar atualização', 'deixar por dentro', 'estoque pendente']
+        : action === 'delivered_positive_close'
         ? ['rastreio', 'transportadora', 'suporte da Shopee', 'devolução']
         : action === 'order_preference'
           ? ['pedir confirmação da cor já informada', 'enviar cor aleatória']
@@ -593,6 +616,8 @@ function fallbackSuggestionPlan(
     safe_next_step:
       action === 'return_or_broken_transport' && openedReturnDraft
         ? 'pedir desculpas, reconhecer que a solicitação de devolução já foi aberta pelo app da Shopee, orientar o comprador a acompanhar pelo app/suporte da Shopee e não prometer acompanhamento ativo pela loja'
+        : availabilityDraft
+          ? 'informar que as novas unidades já estão disponíveis/incluídas e convidar o comprador a fazer ou finalizar o pedido, sem prometer avisar atualização futura'
         : action === 'delivered_positive_close'
         ? 'agradecer o aviso, demonstrar alívio e fechar com disponibilidade'
         : action === 'order_preference'
@@ -646,6 +671,7 @@ function coerceSuggestionPlanFromContext(
   const lower = normalizeSupportText(lastBuyer);
   const draftLower = normalizeSupportText(contextCustomInstruction(context));
   const openedReturnDraft = mentionsOpenedReturnDraft(context);
+  const availabilityDraft = draftConfirmsAvailability(context);
   const orderStatus = normalizeSupportText(context?.order?.status);
   const productTitle =
     compactContextText(
@@ -695,7 +721,17 @@ function coerceSuggestionPlanFromContext(
   let safeNextStep = plan.safe_next_step;
   let forbiddenTopics = plan.forbidden_topics;
 
-  if (isPureThanksOrClosure(lastBuyer)) {
+  if (availabilityDraft) {
+    action = 'product_question';
+    safeNextStep =
+      'informar que as novas unidades já estão disponíveis/incluídas e convidar o comprador a fazer/finalizar o pedido; não prometer acompanhar atualização futura';
+    forbiddenTopics = [
+      'avisar quando atualizar',
+      'acompanhar atualização',
+      'deixar por dentro',
+      'estoque pendente',
+    ];
+  } else if (isPureThanksOrClosure(lastBuyer)) {
     action = 'thanks_close';
     safeNextStep = 'responder ao agradecimento e fechar com disponibilidade curta';
     forbiddenTopics = ['produto', 'pedido', 'rastreio', 'transportadora', 'Shopee', 'devolução'];
@@ -809,6 +845,9 @@ function buildSuggestionAnalysisMessages(params: {
           : '',
         customInstruction && /devolu/i.test(customInstruction)
           ? 'Se o rascunho do vendedor diz que já abriu pedido/solicitação de devolução, preserve esse fato, não volte a pedir foto/vídeo ou diagnóstico e não prometa acompanhamento ativo pela loja; oriente acompanhar pelo app/suporte da Shopee.'
+          : '',
+        customInstruction && draftConfirmsAvailability(context)
+          ? 'Se o rascunho diz que novas unidades foram incluídas/chegaram/estão disponíveis, preserve isso como disponibilidade atual e convide o comprador a fazer/finalizar o pedido. Não transforme em promessa futura de avisar, acompanhar atualização ou "deixar por dentro".'
           : '',
         orderTitle ? `Produto do pedido: ${orderTitle}` : '',
         orderStatus ? `Status do pedido: ${orderStatus}` : '',
