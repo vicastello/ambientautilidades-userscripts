@@ -106,14 +106,34 @@ function isAutomatedSellerText(text: string): boolean {
   );
 }
 
+function isBuyerGreetingCoveredByAutoReply(text: string): boolean {
+  const normalized = normalizeForAutoTrigger(text)
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalized || normalized.length > 70) return false;
+  return /^(?:oi+|oie+|ola+|opa|bom dia|boa tarde|boa noite|tudo bem|td bem|oi+ tudo bem|oie+ tudo bem|ola+ tudo bem|bom dia tudo bem|boa tarde tudo bem|boa noite tudo bem)$/.test(
+    normalized,
+  );
+}
+
 function latestBuyerTurnNeedingReply(scraped: ScrapedMessage[]): ScrapedMessage | null {
+  let automatedSellerAfterBuyer = false;
   for (let i = scraped.length - 1; i >= 0; i -= 1) {
     const message = scraped[i];
     if (message.role === 'seller') {
-      if (isAutomatedSellerText(message.text)) continue;
+      if (isAutomatedSellerText(message.text)) {
+        automatedSellerAfterBuyer = true;
+        continue;
+      }
       return null;
     }
-    if (message.role === 'buyer') return message;
+    if (message.role === 'buyer') {
+      if (automatedSellerAfterBuyer && isBuyerGreetingCoveredByAutoReply(message.text)) {
+        return null;
+      }
+      return message;
+    }
   }
   return null;
 }

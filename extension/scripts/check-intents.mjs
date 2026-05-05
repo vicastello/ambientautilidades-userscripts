@@ -1439,6 +1439,8 @@ if (!waitingReturnPrompt.includes('NÃO invente peça, defeito, trinca')) {
 
 for (const required of [
   'latestBuyerTurnNeedingReply',
+  'isBuyerGreetingCoveredByAutoReply',
+  'automatedSellerAfterBuyer',
   'buyerChangedSinceLastAttempt',
   'canAutoGenerateFromScrollState',
   'isConversationNearBottom() || buyerChangedSinceLastAttempt',

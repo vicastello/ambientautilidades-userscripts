@@ -450,6 +450,11 @@ function decrementCreditsSql(amount: number) {
   return sql<number>`greatest(0, ${users.credits} - ${amount})`;
 }
 
+function shouldExposeSuggestionDebug(user: User): boolean {
+  const email = (user.email ?? '').trim().toLowerCase();
+  return email === 'vihcastello@gmail.com' || email === 'vitorcastello@gmail.com';
+}
+
 function providerTimeoutSignal(): AbortSignal | undefined {
   return typeof AbortSignal.timeout === 'function'
     ? AbortSignal.timeout(SUGGEST_PROVIDER_TIMEOUT_MS)
@@ -1196,7 +1201,22 @@ router.post(
     // real row there.
     const transientId = `sugg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 
-    res.json({
+    const responsePayload: {
+      id: string;
+      content: string;
+      model: string;
+      creditsUsed: number;
+      creditsRemaining: number;
+      usedByok: boolean;
+      latencyMs: number;
+      analysisPlan?: SuggestionPlan;
+      quality?: {
+        ok: boolean;
+        issues: SuggestionValidationResult['issues'];
+        repaired: boolean;
+        deterministicFallback: boolean;
+      };
+    } = {
       id: transientId,
       content: providerRes.content,
       model: providerRes.model,
@@ -1204,14 +1224,19 @@ router.post(
       creditsRemaining,
       usedByok,
       latencyMs: Date.now() - startedAt,
-      analysisPlan: suggestionPlan,
-      quality: {
+    };
+
+    if (shouldExposeSuggestionDebug(user)) {
+      responsePayload.analysisPlan = suggestionPlan;
+      responsePayload.quality = {
         ok: suggestionValidation.ok,
         issues: suggestionValidation.issues,
         repaired: !!repairRes,
         deterministicFallback: usedDeterministicFallback,
-      },
-    });
+      };
+    }
+
+    res.json(responsePayload);
 
     // ------ POST-RESPONSE bookkeeping (fire-and-forget) -------------------
     // Vercel keeps the function alive briefly after res.end() — long enough
