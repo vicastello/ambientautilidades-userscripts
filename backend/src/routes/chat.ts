@@ -610,6 +610,19 @@ function draftConfirmsAvailability(
   return availability || orderCta;
 }
 
+function draftConfirmsShipment(
+  context: ReturnType<typeof inferSuggestionContextFromMessages>,
+): boolean {
+  const draft = normalizeSupportText(contextCustomInstruction(context));
+  if (!draft) return false;
+  return (
+    /\b(?:ja|j[aá])\s+(?:foi\s+)?(?:enviad[oa]|despachad[oa]|postad[oa])\b/.test(draft) ||
+    /\b(?:pedido|produto|item)\b.{0,50}\b(?:ja|j[aá])\s+(?:foi\s+)?(?:enviad[oa]|despachad[oa]|postad[oa])\b/.test(
+      draft,
+    )
+  );
+}
+
 function fallbackSuggestionPlan(
   context: ReturnType<typeof inferSuggestionContextFromMessages>,
 ): SuggestionPlan {
@@ -620,6 +633,7 @@ function fallbackSuggestionPlan(
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
   const openedReturnDraft = mentionsOpenedReturnDraft(context);
+  const shipmentDraft = draftConfirmsShipment(context);
   const availabilityDraft = draftConfirmsAvailability(context);
   const sendRequest =
     /\b(?:pode|consegue|conseguem|tem como|favor|por favor|quero|queria|preciso)\b.{0,80}\b(?:enviar|mandar|separar|postar)\b/.test(
@@ -635,6 +649,8 @@ function fallbackSuggestionPlan(
   const action: SuggestionPlan['action'] =
     openedReturnDraft
       ? 'return_or_broken_transport'
+      : shipmentDraft
+        ? 'order_preference'
       : availabilityDraft
         ? 'product_question'
       : /\b(entregue|chegou)\b/.test(lower) && !/\b(nao|n|não)\s+(recebi|chegou)\b/.test(lower)
@@ -666,7 +682,9 @@ function fallbackSuggestionPlan(
       `Última mensagem: ${lastBuyer}`,
     ].filter(Boolean),
     forbidden_topics:
-      availabilityDraft
+      shipmentDraft
+        ? ['vamos separar', 'vou separar', 'priorizar envio', 'tentar enviar', 'caso nao seja possivel separar']
+        : availabilityDraft
         ? ['avisar quando atualizar', 'acompanhar atualização', 'deixar por dentro', 'estoque pendente']
         : action === 'delivered_positive_close'
         ? ['rastreio', 'transportadora', 'suporte da Shopee', 'devolução']
@@ -676,6 +694,8 @@ function fallbackSuggestionPlan(
     safe_next_step:
       action === 'return_or_broken_transport' && openedReturnDraft
         ? 'pedir desculpas, reconhecer que a solicitação de devolução já foi aberta pelo app da Shopee, orientar o comprador a acompanhar pelo app/suporte da Shopee e não prometer acompanhamento ativo pela loja'
+        : shipmentDraft
+          ? 'informar que o pedido/produto ja foi enviado, preservando cor/quantidade quando aparecerem no contexto; nao transformar em acao futura'
         : availabilityDraft
           ? 'informar que as novas unidades já estão disponíveis/incluídas e convidar o comprador a fazer ou finalizar o pedido, sem prometer avisar atualização futura'
         : action === 'delivered_positive_close'
@@ -733,6 +753,7 @@ function coerceSuggestionPlanFromContext(
   const lower = normalizeSupportText(lastBuyer);
   const draftLower = normalizeSupportText(contextCustomInstruction(context));
   const openedReturnDraft = mentionsOpenedReturnDraft(context);
+  const shipmentDraft = draftConfirmsShipment(context);
   const availabilityDraft = draftConfirmsAvailability(context);
   const orderStatus = normalizeSupportText(context?.order?.status);
   const productTitle =
@@ -790,7 +811,18 @@ function coerceSuggestionPlanFromContext(
   let safeNextStep = plan.safe_next_step;
   let forbiddenTopics = plan.forbidden_topics;
 
-  if (availabilityDraft) {
+  if (shipmentDraft) {
+    action = 'order_preference';
+    safeNextStep =
+      'informar que o pedido/produto ja foi enviado, preservando cor/quantidade quando aparecerem no contexto; nao transformar em acao futura';
+    forbiddenTopics = [
+      'vamos separar',
+      'vou separar',
+      'priorizar envio',
+      'tentar enviar',
+      'caso nao seja possivel separar',
+    ];
+  } else if (availabilityDraft) {
     action = 'product_question';
     safeNextStep =
       'informar que as novas unidades já estão disponíveis/incluídas e convidar o comprador a fazer/finalizar o pedido; não prometer acompanhar atualização futura';
@@ -921,6 +953,9 @@ function buildSuggestionAnalysisMessages(params: {
           : '',
         customInstruction && draftConfirmsAvailability(context)
           ? 'Se o rascunho diz que novas unidades foram incluídas/chegaram/estão disponíveis, preserve isso como disponibilidade atual e convide o comprador a fazer/finalizar o pedido. Não transforme em promessa futura de avisar, acompanhar atualização ou "deixar por dentro".'
+          : '',
+        customInstruction && draftConfirmsShipment(context)
+          ? 'Se o rascunho diz que já foi enviado, preserve isso como fato concluído. Não transforme em "vamos separar", "priorizar envio", "tentar enviar hoje" ou qualquer ação futura.'
           : '',
         orderTitle ? `Produto do pedido: ${orderTitle}` : '',
         orderStatus ? `Status do pedido: ${orderStatus}` : '',

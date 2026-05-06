@@ -274,6 +274,19 @@ function draftConfirmsAvailability(
   return availability || orderCta;
 }
 
+function draftConfirmsShipment(
+  context: SuggestionQualityContext | null | undefined,
+): boolean {
+  const draft = normalize(customInstructionText(context));
+  if (!draft) return false;
+  return (
+    /\b(?:ja|j[aá])\s+(?:foi\s+)?(?:enviad[oa]|despachad[oa]|postad[oa])\b/.test(draft) ||
+    /\b(?:pedido|produto|item)\b.{0,50}\b(?:ja|j[aá])\s+(?:foi\s+)?(?:enviad[oa]|despachad[oa]|postad[oa])\b/.test(
+      draft,
+    )
+  );
+}
+
 function contextMentionsFormalReturn(
   context: SuggestionQualityContext | null | undefined,
 ): boolean {
@@ -426,6 +439,7 @@ function validateActionSpecificText(params: {
 }) {
   const { text, stanceKey, plan, context, issues } = params;
   const normalized = normalize(text);
+  const shipmentDraft = draftConfirmsShipment(context);
 
   for (const forbidden of plan.forbidden_topics ?? []) {
     if (forbidden && normalize(forbidden) && normalized.includes(normalize(forbidden))) {
@@ -538,6 +552,31 @@ function validateActionSpecificText(params: {
       );
     }
   }
+  if (shipmentDraft) {
+    if (!hasAny(text, /\b(ja foi enviado|ja enviado|ja enviamos|foi enviado|enviado hoje|pedido ja saiu|pedido saiu|despachad|postad)\b/)) {
+      pushIssue(
+        issues,
+        'missing_sent_confirmation',
+        'Rascunho dizia que ja foi enviado; a resposta precisa preservar envio concluido.',
+        'error',
+        stanceKey,
+      );
+    }
+    if (
+      hasAny(
+        text,
+        /\b(vamos|vou|iremos)\b.{0,48}\b(separar|priorizar|tentar enviar|preparar)\b|\bcaso nao seja possivel separar\b/,
+      )
+    ) {
+      pushIssue(
+        issues,
+        'sent_draft_changed_to_future',
+        'Rascunho de envio concluido nao pode virar promessa futura de separar/priorizar/tentar enviar.',
+        'error',
+        stanceKey,
+      );
+    }
+  }
 
   switch (plan.action) {
     case 'thanks_close':
@@ -625,10 +664,12 @@ function validateActionSpecificText(params: {
           stanceKey,
         );
       }
-      const hasCommitment = hasAny(
-        text,
-        /\b(vamos|vou|iremos|deixo|deixar|seguiremos|posso)\b.{0,48}\b(enviar|mandar|separar|seguir|priorizar|preparar)\b|\b(enviar|mandar|separar|priorizar|preparar)\b.{0,32}\b(cor|variacao)\b/,
-      );
+      const hasCommitment = shipmentDraft
+        ? hasAny(text, /\b(ja foi enviado|ja enviado|ja enviamos|foi enviado|enviado hoje|pedido ja saiu|pedido saiu|despachad|postad)\b/)
+        : hasAny(
+            text,
+            /\b(vamos|vou|iremos|deixo|deixar|seguiremos|posso)\b.{0,48}\b(enviar|mandar|separar|seguir|priorizar|preparar)\b|\b(enviar|mandar|separar|priorizar|preparar)\b.{0,32}\b(cor|variacao)\b/,
+          );
       if ((colors.length || quantities.length || askedSendToday) && !hasCommitment) {
         pushIssue(
           issues,
@@ -917,6 +958,16 @@ export function buildDeterministicSuggestionPayload(params: {
     ? preferenceParts.join(' ')
     : 'do jeito que voce pediu';
   const openedReturn = draftMentionsOpenedReturn(params.context);
+  const shipmentDraft = draftConfirmsShipment(params.context);
+
+  if (shipmentDraft) {
+    const suffix = preferenceParts.length ? `: ${preference}` : '';
+    return payloadFromTexts(params.requestedStanceKeys, [
+      `Pode deixar! Ja foi enviado hoje${suffix}, como voce pediu. Se precisar de mais alguma coisa, estamos a disposicao.`,
+      `Passando para confirmar: o pedido ja foi enviado${suffix}. Qualquer coisa, pode chamar por aqui.`,
+      `Fica tranquilo, ja enviamos${suffix}. Se precisar de algo mais, seguimos a disposicao.`,
+    ]);
+  }
 
   if (draftConfirmsAvailability(params.context)) {
     return payloadFromTexts(params.requestedStanceKeys, [

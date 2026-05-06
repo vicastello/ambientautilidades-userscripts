@@ -1284,6 +1284,7 @@ function sellerDraftMustKeep(customInstruction: string): string {
     [/\b(unidades?|estoque|dispon[ií]vel|dispon[ií]veis|inclu[ií]mos|chegaram|voltou|voltaram)\b/, 'disponibilidade/novas unidades'],
     [/\b(fazer|finalizar|fechar|seguir)\b.{0,40}\b(pedido|compra)\b/, 'convite para fazer/finalizar pedido'],
     [/\bo que acha\b|\bpode ser\b|\btudo bem\b/, 'pergunta/validação com o comprador'],
+    [/\b(?:ja|j[aá])\s+(?:foi\s+)?(?:enviado|enviada|despachado|despachada|postado|postada)|\b(?:pedido|produto)\b.{0,40}\b(?:ja|j[aá])\s+(?:foi\s+)?(?:enviado|enviada|despachado|despachada|postado|postada)\b/, 'envio já realizado'],
   ];
   for (const [pattern, label] of checks) {
     if (pattern.test(normalized)) terms.push(label);
@@ -1319,6 +1320,7 @@ function sellerDraftInstruction(customInstruction: string): string {
     'PRESERVAÇÃO OBRIGATÓRIA: mantenha a intenção, as condições e os fatos centrais do rascunho. Se o vendedor menciona cupom, gratuidade, frete pela Shopee, devolução sem custos, app da Shopee, disponibilidade ou pergunta "o que acha?", isso deve continuar na resposta.',
     'SE O RASCUNHO DISSER QUE O CLIENTE JÁ ABRIU PEDIDO/SOLICITAÇÃO DE DEVOLUÇÃO: a resposta final precisa dizer isso de forma natural ("vi que você já abriu a solicitação de devolução pelo app da Shopee"). NÃO peça foto/vídeo, NÃO volte para diagnóstico, NÃO diga "vou verificar" como se a devolução ainda não existisse e NÃO prometa "vou acompanhar/ficar atenta por aqui"; oriente acompanhar pelo app ou falar com o suporte da Shopee.',
     'SE O RASCUNHO DISSER QUE NOVAS UNIDADES FORAM INCLUÍDAS/CHEGARAM/ESTÃO DISPONÍVEIS: trate como disponibilidade atual. Convide o cliente a fazer/finalizar o pedido com naturalidade. NÃO transforme isso em "vou avisar quando atualizar", "fico de olho", "deixo por dentro" ou acompanhamento futuro.',
+    'SE O RASCUNHO DISSER QUE O PEDIDO/PRODUTO JÁ FOI ENVIADO: preserve isso como fato concluído. A resposta final deve dizer que já foi enviado, de forma natural. NÃO transforme em "vamos separar", "vou priorizar", "vou tentar enviar hoje" ou qualquer ação futura.',
     'POLÍTICA DE DEVOLUÇÃO: nunca mencione "reembolso" nem "estorno" na resposta final. Se o rascunho ou o cliente usar essa palavra, converta para "pedido/solicitação de devolução pelo app da Shopee" ou "suporte da Shopee".',
     mustKeep,
     closingGuardrail,

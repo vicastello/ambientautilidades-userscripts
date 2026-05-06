@@ -1194,6 +1194,49 @@ for (const required of [
   }
 }
 
+const sentDraftPrompt = buildBatchPromptMessages({
+  scraped: [
+    buyer('Oi'),
+    buyer('Pode enviar hj, por favor?'),
+    buyer('2 pretas'),
+  ],
+  product: {
+    img: '',
+    title: 'Kit 2 Saboneteiras Ovais com Tampa Plásticas Pretas',
+    desc: '',
+  },
+  order: {
+    text: 'Pedido A Enviar. 2 unidades.',
+    status: 'A Enviar',
+    item: {
+      title: 'Kit 2 Saboneteiras Ovais',
+      variant: 'Preta',
+      quantity: 2,
+    },
+  },
+  intent: 'order_preference',
+  stances: draftStances,
+  length: 'curto',
+  useEmojis: false,
+  customInstruction: 'ja foi enviado',
+})
+  .map((m) => m.content)
+  .join('\n');
+
+for (const required of [
+  'envio já realizado',
+  'SE O RASCUNHO DISSER QUE O PEDIDO/PRODUTO JÁ FOI ENVIADO',
+  'preserve isso como fato concluído',
+  'NÃO transforme em "vamos separar"',
+  'vou priorizar',
+  'vou tentar enviar hoje',
+]) {
+  if (!sentDraftPrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL sent-draft prompt missing shipment guardrail: ${required}`);
+  }
+}
+
 const couponReadyDraftPrompt = buildBatchPromptMessages({
   scraped: [
     seller(

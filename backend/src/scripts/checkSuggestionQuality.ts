@@ -198,6 +198,34 @@ if (/qual duvida|qual ponto|me fala o que quer confirmar/i.test(fallback)) {
   throw new Error(`split preference fallback should not ask product-card question: ${fallback}`);
 }
 
+const sentDraftContext: SuggestionQualityContext = {
+  ...splitPreferenceContext,
+  customInstruction: 'ja foi enviado',
+};
+result = validateSuggestionPayload({
+  raw: payload([
+    'Pode deixar! Vamos separar 2 unidades na cor preta e priorizar o envio hoje.',
+    'Entendi: vou tentar enviar hoje.',
+    'Certo, caso nao seja possivel separar, aviso antes.',
+  ]),
+  plan: basePlan('order_preference'),
+  context: sentDraftContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('sent draft should not become future action', result, 'missing_sent_confirmation');
+assertIssue('sent draft should not become future separation', result, 'sent_draft_changed_to_future');
+fallback = buildDeterministicSuggestionPayload({
+  plan: basePlan('order_preference'),
+  context: sentDraftContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIncludes('sent draft fallback preserves sent', fallback, 'Ja foi enviado');
+assertIncludes('sent draft fallback quantity', fallback, '2 unidades');
+assertIncludes('sent draft fallback color', fallback, 'preta');
+if (/vamos separar|priorizar o envio|tentar enviar|caso nao seja possivel separar/i.test(fallback)) {
+  throw new Error(`sent draft fallback should not turn into future action: ${fallback}`);
+}
+
 const gratitudeContext: SuggestionQualityContext = {
   intent: 'gratitude',
   messages: [{ role: 'user', content: 'Muito obrigada, deu certo 🙏' }],
