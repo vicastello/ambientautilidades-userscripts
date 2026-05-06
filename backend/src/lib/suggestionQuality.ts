@@ -44,6 +44,18 @@ export interface SuggestionQualityContext {
     };
     facts?: string[];
   } | null;
+  contextSnapshot?: {
+    lastBuyerMessage?: {
+      text?: string;
+      kind?: string;
+      productTitle?: string;
+    } | null;
+    currentBuyerTurn?: {
+      text?: string;
+      messageCount?: number;
+      lastIndex?: number;
+    };
+  };
 }
 
 export interface SuggestionQualityIssue {
@@ -170,12 +182,39 @@ function parseSuggestionPayload(raw: string): ParsedSuggestionStance[] {
 
 function lastBuyerText(context: SuggestionQualityContext | null | undefined): string {
   return (
+    context?.contextSnapshot?.lastBuyerMessage?.text?.replace(/\s+/g, ' ').trim() ||
     [...(context?.messages ?? [])]
       .reverse()
       .find((message) => message.role === 'user')
       ?.content?.replace(/\s+/g, ' ')
       .trim() || ''
   );
+}
+
+function isNonTypedBuyerContent(text: string): boolean {
+  const compactText = compact(text, 800);
+  return (
+    /^\[produto enviado sem mensagem\]$/i.test(compactText) ||
+    /^\[comprador enviou\/selecionou o produto sem pergunta escrita\]$/i.test(compactText) ||
+    /^\[produto\]$/i.test(compactText)
+  );
+}
+
+function currentBuyerTurnText(context: SuggestionQualityContext | null | undefined): string {
+  const fromSnapshot = compact(context?.contextSnapshot?.currentBuyerTurn?.text, 700);
+  if (fromSnapshot) return fromSnapshot;
+
+  const parts: string[] = [];
+  for (let i = (context?.messages ?? []).length - 1; i >= 0; i -= 1) {
+    const message = context?.messages?.[i];
+    if (!message) continue;
+    if (message.role === 'assistant') break;
+    if (message.role !== 'user') continue;
+    const text = compact(message.content, 500);
+    if (!text || isNonTypedBuyerContent(text)) continue;
+    parts.unshift(text);
+  }
+  return compact(parts.join(' '), 700);
 }
 
 function customInstructionText(context: SuggestionQualityContext | null | undefined): string {
@@ -187,6 +226,8 @@ function contextText(context: SuggestionQualityContext | null | undefined): stri
     [
       context?.intent,
       context?.customInstruction ?? '',
+      context?.contextSnapshot?.currentBuyerTurn?.text ?? '',
+      context?.contextSnapshot?.lastBuyerMessage?.text ?? '',
       context?.product?.title ?? '',
       context?.product?.desc ?? '',
       context?.order?.status ?? '',
@@ -282,16 +323,48 @@ function mentionsShortProductName(
   return significantWords(product).some((word) => output.includes(word));
 }
 
-function knownColors(context: SuggestionQualityContext | null | undefined): string[] {
-  const haystack = contextText(context);
-  return COLOR_TERMS.filter((color) => haystack.includes(color));
-}
-
 function buyerKnownColors(context: SuggestionQualityContext | null | undefined): string[] {
-  const buyer = normalize(lastBuyerText(context));
+  const buyer = normalize(currentBuyerTurnText(context) || lastBuyerText(context));
   const variant = normalize(context?.order?.item?.variant);
   const haystack = [buyer, variant].filter(Boolean).join(' ');
   return COLOR_TERMS.filter((color) => haystack.includes(color));
+}
+
+function buyerKnownQuantities(context: SuggestionQualityContext | null | undefined): string[] {
+  const buyer = normalize(currentBuyerTurnText(context) || lastBuyerText(context));
+  const quantities = new Set<string>();
+  for (const match of buyer.matchAll(/\b(\d{1,3})\s*(?:unidades?|unid\.?|un\b|pe[cç]as?|p[cç]s?)?\b/g)) {
+    const value = match[1];
+    if (value && Number(value) > 0) quantities.add(value);
+  }
+  return [...quantities].slice(0, 3);
+}
+
+function buyerAskedSendToday(context: SuggestionQualityContext | null | undefined): boolean {
+  const buyer = normalize(currentBuyerTurnText(context) || lastBuyerText(context));
+  return (
+    /\b(?:pode|consegue|conseguem|tem como|favor|por favor|quero|queria|preciso)\b.{0,80}\b(?:enviar|mandar|separar|postar)\b/.test(
+      buyer,
+    ) &&
+    /\b(?:hoje|hj)\b/.test(buyer)
+  );
+}
+
+function quantityMentionedInText(quantity: string, normalizedText: string): boolean {
+  if (new RegExp(`\\b${quantity}\\b`).test(normalizedText)) return true;
+  const words: Record<string, string[]> = {
+    '1': ['uma', 'um'],
+    '2': ['duas', 'dois'],
+    '3': ['tres'],
+    '4': ['quatro'],
+    '5': ['cinco'],
+    '6': ['seis'],
+    '7': ['sete'],
+    '8': ['oito'],
+    '9': ['nove'],
+    '10': ['dez'],
+  };
+  return (words[quantity] ?? []).some((word) => new RegExp(`\\b${word}\\b`).test(normalizedText));
 }
 
 function availabilitySubject(context: SuggestionQualityContext | null | undefined): string {
@@ -516,7 +589,9 @@ function validateActionSpecificText(params: {
       break;
     }
     case 'order_preference': {
-      const colors = knownColors(context);
+      const colors = buyerKnownColors(context);
+      const quantities = buyerKnownQuantities(context);
+      const askedSendToday = buyerAskedSendToday(context);
       if (colors.length && !colors.some((color) => normalized.includes(color))) {
         pushIssue(
           issues,
@@ -526,15 +601,39 @@ function validateActionSpecificText(params: {
           stanceKey,
         );
       }
+      if (
+        quantities.length &&
+        !quantities.some((quantity) => quantityMentionedInText(quantity, normalized))
+      ) {
+        pushIssue(
+          issues,
+          'missing_known_quantity',
+          `Resposta nao usa a quantidade ja informada: ${quantities.join(', ')}`,
+          'error',
+          stanceKey,
+        );
+      }
+      if (
+        askedSendToday &&
+        !hasAny(text, /\b(hoje|hj|priorizar|priorizo|separar|separo|postagem|envio|enviar)\b/)
+      ) {
+        pushIssue(
+          issues,
+          'missing_requested_send_today',
+          'Resposta precisa tratar o pedido de envio hoje sem transformar em duvida de produto.',
+          'error',
+          stanceKey,
+        );
+      }
       const hasCommitment = hasAny(
         text,
         /\b(vamos|vou|iremos|deixo|deixar|seguiremos|posso)\b.{0,48}\b(enviar|mandar|separar|seguir|priorizar|preparar)\b|\b(enviar|mandar|separar|priorizar|preparar)\b.{0,32}\b(cor|variacao)\b/,
       );
-      if (colors.length && !hasCommitment) {
+      if ((colors.length || quantities.length || askedSendToday) && !hasCommitment) {
         pushIssue(
           issues,
           'weak_order_preference_commitment',
-          'Preferencia de cor/variacao precisa confirmar acao concreta: enviar/separar/seguir a cor pedida.',
+          'Preferencia de cor/quantidade/envio precisa confirmar acao concreta: enviar/separar/seguir o que foi pedido.',
           'error',
           stanceKey,
         );
@@ -807,6 +906,16 @@ export function buildDeterministicSuggestionPayload(params: {
   const availableSubject = availabilitySubject(params.context);
   const colors = buyerKnownColors(params.context);
   const color = colors[0];
+  const quantities = buyerKnownQuantities(params.context);
+  const quantity = quantities[0];
+  const askedSendToday = buyerAskedSendToday(params.context);
+  const preferenceParts = [
+    quantity ? `${quantity} ${Number(quantity) === 1 ? 'unidade' : 'unidades'}` : '',
+    color ? `na cor ${color}` : '',
+  ].filter(Boolean);
+  const preference = preferenceParts.length
+    ? preferenceParts.join(' ')
+    : 'do jeito que voce pediu';
   const openedReturn = draftMentionsOpenedReturn(params.context);
 
   if (draftConfirmsAvailability(params.context)) {
@@ -838,15 +947,15 @@ export function buildDeterministicSuggestionPayload(params: {
       ]);
     case 'order_preference':
       return payloadFromTexts(params.requestedStanceKeys, [
-        color
-          ? `Boa noite! Pode deixar, vamos separar na cor ${color}. Se houver qualquer impossibilidade antes do envio, te aviso por aqui.`
-          : 'Boa noite! Pode deixar, vamos seguir a variacao que voce pediu. Se houver qualquer impossibilidade antes do envio, te aviso por aqui.',
-        color
-          ? `Entendi direitinho: vamos preparar o pedido na cor ${color}. Se tiver qualquer problema para separar essa cor, eu te aviso antes de enviar.`
-          : 'Entendi direitinho sua preferencia. Vamos seguir essa variacao no envio e te aviso antes se houver qualquer problema.',
-        color
-          ? `Certo, vamos priorizar o envio na cor ${color}. Caso nao seja possivel separar assim, avisamos antes.`
-          : 'Certo, vamos priorizar a variacao solicitada. Caso nao seja possivel separar assim, avisamos antes.',
+        askedSendToday
+          ? `Pode deixar! Vamos separar ${preference} e priorizar o envio hoje. Se houver qualquer impedimento antes do envio, te aviso por aqui.`
+          : `Pode deixar! Vamos separar ${preference} para o seu pedido. Se houver qualquer impedimento antes do envio, te aviso por aqui.`,
+        askedSendToday
+          ? `Entendi direitinho: ${preference}. Vou deixar preparado para tentar seguir com o envio hoje e aviso antes se tiver qualquer problema.`
+          : `Entendi direitinho: ${preference}. Vamos seguir essa preferencia no envio e avisamos antes se algo impedir.`,
+        askedSendToday
+          ? `Certo, vamos priorizar ${preference} no envio de hoje. Caso nao seja possivel separar assim, avisamos antes.`
+          : `Certo, vamos preparar ${preference}. Caso nao seja possivel separar assim, avisamos antes.`,
       ]);
     case 'logistics_support':
       return payloadFromTexts(params.requestedStanceKeys, [

@@ -164,6 +164,11 @@ export interface SuggestionContextSnapshot {
     hasImages?: boolean;
     productTitle?: string;
   } | null;
+  currentBuyerTurn?: {
+    text: string;
+    messageCount: number;
+    lastIndex?: number;
+  };
   subject?: {
     source: 'recent_chat_product' | 'active_product' | 'order_sidebar' | 'none';
     title?: string;

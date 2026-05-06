@@ -149,6 +149,55 @@ fallback = buildDeterministicSuggestionPayload({
 });
 assertIncludes('color fallback', fallback, 'cinza');
 
+const splitPreferenceContext: SuggestionQualityContext = {
+  intent: 'order_preference',
+  messages: [
+    { role: 'user', content: 'Oi' },
+    { role: 'user', content: 'Pode enviar hj, por favor?' },
+    { role: 'user', content: '2 pretas' },
+  ],
+  product: { title: 'Saboneteiras ovais pretas' },
+  order: {
+    status: 'A Enviar',
+    item: { title: 'Saboneteiras ovais', quantity: 2 },
+  },
+  contextSnapshot: {
+    currentBuyerTurn: {
+      text: 'Oi Pode enviar hj, por favor? 2 pretas',
+      messageCount: 3,
+      lastIndex: 2,
+    },
+    lastBuyerMessage: {
+      text: '2 pretas',
+      kind: 'text',
+    },
+  },
+};
+result = validateSuggestionPayload({
+  raw: payload([
+    'Oi! Vi que voce abriu saboneteiras ovais. Me fala o que quer confirmar que eu vejo certinho.',
+    'Posso orientar sobre medidas, uso ou detalhes de saboneteiras ovais.',
+    'Fico por aqui para ajudar com esse produto.',
+  ]),
+  plan: basePlan('order_preference'),
+  context: splitPreferenceContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('split preference misses quantity', result, 'missing_known_quantity');
+assertIssue('split preference misses send today', result, 'missing_requested_send_today');
+assertIssue('split preference misses commitment', result, 'weak_order_preference_commitment');
+fallback = buildDeterministicSuggestionPayload({
+  plan: basePlan('order_preference'),
+  context: splitPreferenceContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIncludes('split preference fallback quantity', fallback, '2 unidades');
+assertIncludes('split preference fallback color', fallback, 'preta');
+assertIncludes('split preference fallback today', fallback, 'hoje');
+if (/qual duvida|qual ponto|me fala o que quer confirmar/i.test(fallback)) {
+  throw new Error(`split preference fallback should not ask product-card question: ${fallback}`);
+}
+
 const gratitudeContext: SuggestionQualityContext = {
   intent: 'gratitude',
   messages: [{ role: 'user', content: 'Muito obrigada, deu certo 🙏' }],

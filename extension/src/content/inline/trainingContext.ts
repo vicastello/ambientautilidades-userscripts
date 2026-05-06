@@ -1,6 +1,12 @@
 import type { SuggestionTrainingContext } from '@/shared/types';
 import { panelStore } from '../state/panelStore';
-import { classifyIntent, conversationSubjectProduct, suggestionKey } from './buildPrompt';
+import {
+  classifyIntent,
+  conversationSubjectProduct,
+  currentBuyerTurnMessages,
+  currentBuyerTurnText,
+  suggestionKey,
+} from './buildPrompt';
 
 function truncateText(value: string | undefined, max: number): string | undefined {
   const text = (value ?? '').replace(/\s+/g, ' ').trim();
@@ -68,6 +74,11 @@ export function buildSuggestionTrainingContext(
   );
   const subjectProduct = conversationSubjectProduct(state.scraped, state.product, state.order);
   const contextProduct = subjectProduct ?? state.product;
+  const currentBuyerTurn = currentBuyerTurnMessages(state.scraped);
+  const currentBuyerTurnTypedText = currentBuyerTurnText(
+    state.scraped,
+    !!contextProduct || !!state.order,
+  );
   const lastBuyerIndex = (() => {
     for (let i = state.scraped.length - 1; i >= 0; i -= 1) {
       if (state.scraped[i]?.role === 'buyer') return i;
@@ -90,6 +101,13 @@ export function buildSuggestionTrainingContext(
   const warnings: string[] = [];
   if (lastBuyer?.kind === 'product_card') {
     warnings.push('Última mensagem do comprador é um card de produto sem pergunta textual.');
+  }
+  if (
+    currentBuyerTurnTypedText &&
+    lastBuyer?.text &&
+    currentBuyerTurnTypedText !== lastBuyer.text.replace(/\s+/g, ' ').trim()
+  ) {
+    warnings.push('Última bolha do comprador parece ser complemento curto; usar o turno atual completo.');
   }
   if (recentSubjectTitle && activeProductTitle && !titlesLookRelated(recentSubjectTitle, activeProductTitle)) {
     warnings.push('Assunto recente do chat diverge do produto fixado no topo.');
@@ -133,6 +151,15 @@ export function buildSuggestionTrainingContext(
             : {}),
         }
       : null,
+    ...(currentBuyerTurnTypedText
+      ? {
+          currentBuyerTurn: {
+            text: truncateText(currentBuyerTurnTypedText, 700) ?? '',
+            messageCount: currentBuyerTurn.length,
+            ...(lastBuyerIndex >= 0 ? { lastIndex: lastBuyerIndex } : {}),
+          },
+        }
+      : {}),
     subject: {
       source: subjectSource,
       ...(subjectTitle ? { title: truncateText(subjectTitle, 240) } : {}),

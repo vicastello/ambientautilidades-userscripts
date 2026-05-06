@@ -113,6 +113,13 @@ const suggestionContextSchema = z
           })
           .nullable()
           .optional(),
+        currentBuyerTurn: z
+          .object({
+            text: z.string().max(700),
+            messageCount: z.number().int().nonnegative().optional(),
+            lastIndex: z.number().int().nonnegative().optional(),
+          })
+          .optional(),
         subject: z
           .object({
             source: z
@@ -364,6 +371,14 @@ function buildSuggestionVisibleContextMessages(
       )}`,
     );
   }
+  if (snapshot?.currentBuyerTurn?.text) {
+    lines.push(
+      `Turno atual completo do comprador no snapshot: ${compactContextText(
+        snapshot.currentBuyerTurn.text,
+        700,
+      )}`,
+    );
+  }
   if (snapshot?.subject?.title) {
     lines.push(
       `Assunto/produto escolhido pela extensão: ${compactContextText(
@@ -514,13 +529,46 @@ function parseSuggestionPlan(raw: string): SuggestionPlan {
 function lastVisibleBuyerMessage(
   context: ReturnType<typeof inferSuggestionContextFromMessages>,
 ): string {
+  const text = [...(context?.messages ?? [])]
+    .reverse()
+    .find((message) => message.role === 'user')
+    ?.content?.replace(/\s+/g, ' ')
+    .trim();
+  return (text || 'última mensagem do comprador não identificada').slice(0, 500);
+}
+
+function isNonTypedBuyerContent(text: string): boolean {
+  const compact = compactContextText(text, 800);
   return (
-    [...(context?.messages ?? [])]
-      .reverse()
-      .find((message) => message.role === 'user')
-      ?.content?.replace(/\s+/g, ' ')
-      .trim() || 'última mensagem do comprador não identificada'
-  ).slice(0, 500);
+    /^\[produto enviado sem mensagem\]$/i.test(compact) ||
+    /^\[comprador enviou\/selecionou o produto sem pergunta escrita\]$/i.test(compact) ||
+    /^\[produto\]$/i.test(compact)
+  );
+}
+
+function currentBuyerTurnText(
+  context: ReturnType<typeof inferSuggestionContextFromMessages>,
+): string {
+  const fromSnapshot = compactContextText(context?.contextSnapshot?.currentBuyerTurn?.text, 700);
+  if (fromSnapshot) return fromSnapshot;
+
+  const parts: string[] = [];
+  for (let i = (context?.messages ?? []).length - 1; i >= 0; i -= 1) {
+    const message = context?.messages?.[i];
+    if (!message) continue;
+    if (message.role === 'assistant') break;
+    if (message.role !== 'user') continue;
+    const text = compactContextText(message.content, 500);
+    if (!text || isNonTypedBuyerContent(text)) continue;
+    parts.unshift(text);
+  }
+  return compactContextText(parts.join(' '), 700);
+}
+
+function focusBuyerMessage(
+  context: ReturnType<typeof inferSuggestionContextFromMessages>,
+): string {
+  return currentBuyerTurnText(context) || lastVisibleBuyerMessage(context);
 }
 
 function contextCustomInstruction(
@@ -566,13 +614,24 @@ function fallbackSuggestionPlan(
   context: ReturnType<typeof inferSuggestionContextFromMessages>,
 ): SuggestionPlan {
   const intent = compactContextText(context?.intent, 80);
-  const lastBuyer = lastVisibleBuyerMessage(context);
+  const lastBuyer = focusBuyerMessage(context);
   const lower = lastBuyer
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
   const openedReturnDraft = mentionsOpenedReturnDraft(context);
   const availabilityDraft = draftConfirmsAvailability(context);
+  const sendRequest =
+    /\b(?:pode|consegue|conseguem|tem como|favor|por favor|quero|queria|preciso)\b.{0,80}\b(?:enviar|mandar|separar|postar)\b/.test(
+      lower,
+    ) ||
+    /\b(?:enviar|mandar|separar|postar)\b.{0,80}\b(?:hoje|hj|cinza|preto|preta|pretos|pretas|branco|branca|marrom|azul|verde|vermelho|rosa|\d{1,3})\b/.test(
+      lower,
+    );
+  const preferenceDetail =
+    /\b(cor|cinza|preto|preta|pretos|pretas|branco|branca|marrom|azul|verde|vermelho|vermelha|rosa|aleator|sortid|hoje|hj|\d{1,3})\b/.test(
+      lower,
+    );
   const action: SuggestionPlan['action'] =
     openedReturnDraft
       ? 'return_or_broken_transport'
@@ -580,7 +639,8 @@ function fallbackSuggestionPlan(
         ? 'product_question'
       : /\b(entregue|chegou)\b/.test(lower) && !/\b(nao|n|não)\s+(recebi|chegou)\b/.test(lower)
       ? 'delivered_positive_close'
-      : /\b(cor|cinza|preto|branco|marrom|azul|verde|vermelho|rosa|aleator)/.test(lower)
+      : (sendRequest && preferenceDetail) ||
+          /\b(cor|cinza|preto|branco|marrom|azul|verde|vermelho|rosa|aleator)/.test(lower)
         ? 'order_preference'
         : intent === 'delivery_issue'
           ? 'logistics_support'
@@ -666,8 +726,10 @@ function coerceSuggestionPlanFromContext(
   plan: SuggestionPlan,
   context: ReturnType<typeof inferSuggestionContextFromMessages>,
 ): SuggestionPlan {
+  const currentTurn = currentBuyerTurnText(context);
   const lastBuyer =
-    context?.contextSnapshot?.lastBuyerMessage?.text ?? lastVisibleBuyerMessage(context);
+    currentTurn ||
+    (context?.contextSnapshot?.lastBuyerMessage?.text ?? lastVisibleBuyerMessage(context));
   const lower = normalizeSupportText(lastBuyer);
   const draftLower = normalizeSupportText(contextCustomInstruction(context));
   const openedReturnDraft = mentionsOpenedReturnDraft(context);
@@ -698,9 +760,15 @@ function coerceSuggestionPlanFromContext(
     ) ||
       /\b(?:chegou|entregue)\b.{0,32}\b(?:hoje|hj|certinho|certo|com sucesso)?\b/.test(lower));
   const orderPreference =
-    /\b(cor|cinza|preto|preta|branco|branca|marrom|azul|verde|vermelho|vermelha|rosa|aleator|sortid)\b/.test(
+    (/\b(cor|cinza|preto|preta|pretos|pretas|branco|branca|marrom|azul|verde|vermelho|vermelha|rosa|aleator|sortid|\d{1,3})\b/.test(
       lower,
-    ) && /\b(confirmar|confirma|mandar|enviar|envio|falta|preferencia|preferência|menino|menina)\b/.test(lower);
+    ) &&
+      /\b(confirmar|confirma|mandar|enviar|envio|separar|postar|falta|preferencia|preferência|menino|menina|hoje|hj)\b/.test(
+        lower,
+      )) ||
+    /\b(?:pode|consegue|conseguem|tem como|favor|por favor|quero|queria|preciso)\b.{0,80}\b(?:enviar|mandar|separar|postar)\b/.test(
+      lower,
+    );
   const payment =
     /\b(paguei|pago|pagou|pagamento|fiz.{0,24}pagamento|pix|boleto|cartao)\b/.test(lower) ||
     /\ba pagar\b/.test(orderStatus);
@@ -714,8 +782,9 @@ function coerceSuggestionPlanFromContext(
       lower,
     );
   const productCardOnly =
-    context?.contextSnapshot?.lastBuyerMessage?.kind === 'product_card' ||
-    context?.intent === 'product_card_only';
+    !currentTurn &&
+    (context?.contextSnapshot?.lastBuyerMessage?.kind === 'product_card' ||
+      context?.intent === 'product_card_only');
 
   let action: SuggestionPlan['action'] | null = null;
   let safeNextStep = plan.safe_next_step;
@@ -808,6 +877,7 @@ function buildSuggestionAnalysisMessages(params: {
   const orderStatus = compactContextText(context?.order?.status, 80);
   const customInstruction = compactContextText(context?.customInstruction, 500);
   const snapshot = context?.contextSnapshot;
+  const currentTurn = currentBuyerTurnText(context);
   const facts = (context?.order?.facts ?? [])
     .map((fact) => compactContextText(fact, 180))
     .filter(Boolean)
@@ -834,6 +904,9 @@ function buildSuggestionAnalysisMessages(params: {
         snapshot?.lastBuyerMessage?.text
           ? `Última mensagem real do comprador: ${compactContextText(snapshot.lastBuyerMessage.text, 500)}`
           : '',
+        currentTurn
+          ? `Turno atual completo do comprador: ${compactContextText(currentTurn, 700)}`
+          : '',
         snapshot?.subject?.title
           ? `Assunto selecionado pela extensão: ${compactContextText(snapshot.subject.title, 240)} (fonte ${snapshot.subject.source ?? 'desconhecida'}, confiança ${snapshot.subject.confidence ?? 'n/a'})`
           : '',
@@ -857,6 +930,7 @@ function buildSuggestionAnalysisMessages(params: {
         '',
         'Ações possíveis: greeting, thanks_close, acknowledgement_close, delivered_positive_close, order_preference, payment_followup, product_question, product_card_only, product_usage, complaint_store_solution, logistics_support, return_or_broken_transport, needs_clarification.',
         'Regras de decisão:',
+        '- Se o comprador mandou várias bolhas seguidas, analise o turno inteiro como uma única mensagem. Ex.: "Pode enviar hj, por favor? 2 pretas" é order_preference, não produto sem pergunta.',
         '- Se o comprador disse que o pedido/produto foi entregue ou chegou, e não disse que falta receber, é delivered_positive_close.',
         '- Se o comprador só pediu para confirmar cor/variação e não mandar aleatória, é order_preference.',
         '- Se o comprador disse que não recebeu, atrasou, deu baixa sem entregar ou pergunta logística, é logistics_support.',

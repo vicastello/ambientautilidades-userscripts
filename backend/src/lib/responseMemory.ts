@@ -54,6 +54,11 @@ export interface SuggestionContextLike {
       hasImages?: boolean;
       productTitle?: string;
     } | null;
+    currentBuyerTurn?: {
+      text?: string;
+      messageCount?: number;
+      lastIndex?: number;
+    };
     subject?: {
       source?: string;
       title?: string;

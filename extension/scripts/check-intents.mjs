@@ -41,6 +41,7 @@ const {
   buildBatchPromptMessages,
   classifyIntent,
   conversationSubjectShortMention,
+  currentBuyerTurnText,
   extractKnownBuyerFacts,
   getSellerDraftStances,
   getStancesForIntent,
@@ -55,6 +56,7 @@ if (typeof classifyIntent !== 'function') {
 if (
   typeof buildBatchPromptMessages !== 'function' ||
   typeof conversationSubjectShortMention !== 'function' ||
+  typeof currentBuyerTurnText !== 'function' ||
   typeof extractKnownBuyerFacts !== 'function' ||
   typeof getSellerDraftStances !== 'function' ||
   typeof getStancesForIntent !== 'function' ||
@@ -199,6 +201,20 @@ const cases = [
       },
     },
     intent: 'payment_confirmation',
+  },
+  {
+    name: 'split buyer turn send today with quantity and color is order_preference',
+    messages: [buyer('Oi'), buyer('Pode enviar hj, por favor?'), buyer('2 pretas')],
+    hasProduct: true,
+    order: {
+      text: 'Status do pedido: A Enviar. Total do pedido: R$20,75.',
+      status: 'A Enviar',
+      item: {
+        title: 'Saboneteiras ovais',
+        quantity: 2,
+      },
+    },
+    intent: 'order_preference',
   },
   {
     name: 'delivered today update is positive closure',
@@ -688,6 +704,60 @@ for (const required of [
   if (!colorPreferencePrompt.includes(required)) {
     failed += 1;
     console.error(`FAIL smart color-preference prompt missing planner guardrail: ${required}`);
+  }
+}
+
+const splitPreferenceMessages = [
+  buyer('Oi'),
+  buyer('Pode enviar hj, por favor?'),
+  buyer('2 pretas'),
+];
+const splitPreferenceTurn = currentBuyerTurnText(splitPreferenceMessages, true);
+if (splitPreferenceTurn !== 'Oi Pode enviar hj, por favor? 2 pretas') {
+  failed += 1;
+  console.error(`FAIL split preference current turn text: ${splitPreferenceTurn}`);
+}
+const splitPreferenceIntent = classifyIntent(splitPreferenceMessages, true, {
+  text: 'Status do pedido: A Enviar. 2 unidades.',
+  status: 'A Enviar',
+  item: { title: 'Saboneteiras ovais', quantity: 2 },
+});
+const splitPreferencePrompt = buildBatchPromptMessages({
+  scraped: splitPreferenceMessages,
+  product: {
+    img: '',
+    title: 'Saboneteiras ovais pretas',
+    desc: '',
+  },
+  order: {
+    text: 'Status do pedido: A Enviar. Total do pedido: R$20,75.',
+    status: 'A Enviar',
+    item: { title: 'Saboneteiras ovais', quantity: 2 },
+  },
+  intent: splitPreferenceIntent,
+  stances: getStancesForIntent(splitPreferenceIntent),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+for (const required of [
+  'TURNO ATUAL DO COMPRADOR',
+  'Pode enviar hj, por favor? 2 pretas',
+  'order_preference',
+  'pedido para enviar hoje',
+  'separar/enviar 2 unidades pretas',
+  'não pergunte qual dúvida',
+]) {
+  if (!splitPreferencePrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL split preference prompt missing turn guardrail: ${required}`);
+  }
+}
+for (const forbidden of ['comprador só enviou/selecionou', 'PRODUTO SEM PERGUNTA']) {
+  if (splitPreferencePrompt.includes(forbidden)) {
+    failed += 1;
+    console.error(`FAIL split preference prompt leaked product-card flow: ${forbidden}`);
   }
 }
 

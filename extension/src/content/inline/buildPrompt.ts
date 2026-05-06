@@ -50,6 +50,7 @@ export type Intent =
   | 'repeat_customer'
   | 'payment_confirmation'
   | 'order_delivered_confirmation'
+  | 'order_preference'
   | 'yes_no_question'
   | 'specs_question'
   | 'image_only'
@@ -313,6 +314,25 @@ function conversationHistoryTextForPrompt(message: ScrapedMessage, hasProduct: b
   return text;
 }
 
+export function currentBuyerTurnMessages(scraped: ScrapedMessage[]): ScrapedMessage[] {
+  const turn: ScrapedMessage[] = [];
+  for (let i = scraped.length - 1; i >= 0; i -= 1) {
+    const message = scraped[i];
+    if (message.role === 'seller') break;
+    if (message.role === 'buyer') turn.unshift(message);
+  }
+  return turn;
+}
+
+export function currentBuyerTurnText(scraped: ScrapedMessage[], hasProduct: boolean): string {
+  return currentBuyerTurnMessages(scraped)
+    .map((message) => buyerTypedTextForPromptFacts(message.text, hasProduct))
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function productShortMention(
   product: ScrapedProduct | null,
   order: ScrapedOrder | null,
@@ -395,6 +415,7 @@ export function conversationSubjectShortMention(
 export interface KnownBuyerFacts {
   parts: string[];
   colors: string[];
+  quantities: string[];
 }
 
 const KNOWN_COLOR_WORDS = [
@@ -425,17 +446,23 @@ export function extractKnownBuyerFacts(scraped: ScrapedMessage[]): KnownBuyerFac
   const normalized = normalizeIntentText(typedText);
   const parts: string[] = [];
   const colors: string[] = [];
+  const quantities: string[] = [];
   if (/\bpratinhos?\b|\bpratos?\b/.test(normalized)) parts.push('pratinho');
   if (/\bpezinhos?\b/.test(normalized)) parts.push('pezinho');
   if (/\brodinhas?\b/.test(normalized)) parts.push('rodinha');
   if (/\btampas?\b/.test(normalized)) parts.push('tampa');
   if (/\btravas?\b/.test(normalized)) parts.push('trava');
+  for (const match of normalized.matchAll(/\b(\d{1,3})\s*(?:unidades?|unid\.?|un\b|pe[cç]as?|p[cç]s?)?\b/g)) {
+    const quantity = match[1];
+    if (quantity && Number(quantity) > 0) quantities.push(quantity);
+  }
   for (const color of KNOWN_COLOR_WORDS) {
     if (new RegExp(`\\b${color}\\b`).test(normalized)) colors.push(color);
   }
   return {
     parts: [...new Set(parts)],
     colors: [...new Set(colors)],
+    quantities: [...new Set(quantities)],
   };
 }
 
@@ -445,7 +472,7 @@ export function extractKnownBuyerFacts(scraped: ScrapedMessage[]): KnownBuyerFac
 
 /**
  * Heuristic intent classifier. Runs client-side, zero LLM cost.
- * Uses the LAST buyer message + presence of product card to pick a category.
+ * Uses the latest buyer turn + presence of product card to pick a category.
  */
 export function classifyIntent(
   scraped: ScrapedMessage[],
@@ -456,7 +483,9 @@ export function classifyIntent(
   const lastBuyer = buyerMessages[buyerMessages.length - 1];
   if (!lastBuyer) return 'fallback';
 
-  const text = (lastBuyer.text ?? '').trim();
+  const latestTypedTurn = currentBuyerTurnText(scraped, hasProduct);
+  const lastBubbleText = (lastBuyer.text ?? '').trim();
+  const text = (latestTypedTurn || lastBubbleText).trim();
   const lower = normalizeIntentText(text);
   const recentBuyerText = buyerMessages
     .slice(-4)
@@ -486,11 +515,28 @@ export function classifyIntent(
     /\b(a pagar|nao pago|não pago|aguardando pagamento)\b/i.test(pendingOrderStatus);
   const checkoutHelpSignal =
     /(finaliza(?:r)?\s+(?:a\s+)?compra|fechar\s+(?:a\s+)?compra|concluir\s+(?:a\s+)?compra|seguir\s+com\s+(?:a\s+)?compra|ajud[ae]?\s+com\s+(?:a\s+)?compra|pedido\s+(?:a\s+)?pagar)/i;
+  const colorOrVariantSignal =
+    /\b(?:cor|cores|variacao|varia[cç][aã]o|cinza|preto|preta|pretos|pretas|branco|branca|brancos|brancas|marrom|azul|verde|vermelho|vermelha|rosa|amarelo|amarela|sortid[ao]s?|aleat[oó]ri[ao]s?)\b/i;
+  const quantitySignal = /\b\d{1,3}\s*(?:unidades?|unid\.?|un\b|pe[cç]as?|p[cç]s?)?\b/i;
+  const sendTodaySignal = /\b(?:hoje|hj)\b/i;
+  const sendRequestSignal =
+    /\b(?:pode|consegue|conseguem|tem como|favor|por favor|quero|queria|preciso)\b.{0,80}\b(?:enviar|mandar|separar|postar)\b/i.test(
+      lower,
+    ) ||
+    /\b(?:enviar|mandar|separar|postar)\b.{0,80}\b(?:hoje|hj|cinza|preto|preta|pretos|pretas|branco|branca|marrom|azul|verde|vermelho|rosa|\d{1,3})\b/i.test(
+      lower,
+    );
+  const orderPreferenceSignal =
+    (sendRequestSignal && (colorOrVariantSignal.test(lower) || quantitySignal.test(lower) || sendTodaySignal.test(lower))) ||
+    (colorOrVariantSignal.test(lower) &&
+      /\b(?:confirmar|confirma|mandar|enviar|envio|separar|seguir|preferencia|preferência|nao mandar aleatoria|não mandar aleatória)\b/i.test(
+        lower,
+      ));
 
   // Image-only marker we inject ourselves
   if (/^\[\d* ?imagens? enviadas?\]$/i.test(text)) return 'image_only';
-  if (isProductCardOnlyText(text)) return 'product_card_only';
-  if (isLikelyProductTitleOnlyText(text, hasProduct)) return 'product_card_only';
+  if (!latestTypedTurn && isProductCardOnlyText(lastBubbleText)) return 'product_card_only';
+  if (!latestTypedTurn && isLikelyProductTitleOnlyText(lastBubbleText, hasProduct)) return 'product_card_only';
 
   // Pure greeting must win over "has product + very short text". Otherwise
   // "Oi" in a chat with product context becomes a sales/product inquiry and
@@ -553,6 +599,8 @@ export function classifyIntent(
     return 'payment_confirmation';
   }
 
+  if (orderPreferenceSignal) return 'order_preference';
+
   if (
     deliveredConfirmationSignal.test(lower) &&
     !lastBuyerNonReceiptSignal.test(lower) &&
@@ -591,8 +639,8 @@ export function classifyIntent(
   const productCardSignal = /R\$\s*\d|^produto\b|voce esta perguntando sobre|o cliente esta perguntando sobre/i.test(
     lower,
   );
-  if (productCardSignal && !hasQ && text.length < 260) return 'product_card_only';
-  if (hasProduct && text.length < 25 && !hasQ) return 'product_card_only';
+  if (!latestTypedTurn && productCardSignal && !hasQ && text.length < 260) return 'product_card_only';
+  if (!latestTypedTurn && hasProduct && text.length < 25 && !hasQ) return 'product_card_only';
 
   const explicitProductInterest =
     /(gostaria|queria|quero|preciso|procuro|interesse|comprar|fechar|finalizar|dispon[ií]vel|estoque|valor|pre[cç]o|frete)/i;
@@ -878,6 +926,33 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       emoji: '🤝',
       instruction:
         'STANCE: faça um encerramento cordial e breve, dizendo que se precisar de algo mais é só chamar/estamos à disposição. NÃO mencione produto, pedido, rastreio, suporte, transportadora ou Shopee.',
+    },
+  ],
+
+  order_preference: [
+    {
+      value: 'confirm_preference',
+      label: 'Confirmar',
+      subtitle: 'Confirma pedido',
+      emoji: '✓',
+      instruction:
+        'STANCE: confirme a preferência real do comprador: cor, variação, quantidade e/ou pedido de envio hoje. Use os dados que ele já escreveu e NÃO pergunte de novo. Se ele pediu envio hoje, diga que vai priorizar/separar para envio hoje, sem prometer o que não estiver garantido.',
+    },
+    {
+      value: 'prepare_order',
+      label: 'Separar',
+      subtitle: 'Ação da loja',
+      emoji: '📦',
+      instruction:
+        'STANCE: responda como loja preparando o pedido. Diga que vai separar/enviar seguindo a quantidade e cor/variação pedida. Se houver qualquer impedimento, diga que avisa antes do envio. NÃO fale de produto genérico nem pergunte qual dúvida.',
+    },
+    {
+      value: 'reassure_preference',
+      label: 'Tranquilizar',
+      subtitle: 'Evita envio errado',
+      emoji: '💛',
+      instruction:
+        'STANCE: tranquilize o comprador de que a preferência dele foi entendida. Use a cor/quantidade citada e deixe claro que não será enviado aleatório se ele pediu variação específica. Não peça confirmação do que já foi dito.',
     },
   ],
 
@@ -1370,6 +1445,13 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
         'REGRA DE PAGAMENTO: agradeça o aviso, explique que a Shopee processa/valida o pagamento e diga que vai conferir/acompanhar no sistema. NÃO diga que o produto está disponível, NÃO fale de catálogo/estoque e NÃO peça código do pedido.',
         'REGRA DE PAPEL: fale como vendedor respondendo a um pedido já aberto. Nunca escreva frases que invertam os papéis, como "vi que você gostou", "quer finalizar a compra?" ou qualquer texto de prospecção da loja para o cliente.',
       ];
+    case 'order_preference':
+      return [
+        'SITUAÇÃO: o comprador está definindo como quer o pedido/envio: cor, variação, quantidade ou pedido para enviar hoje. Responda como loja operacional, não como dúvida de produto.',
+        'REGRA DE PREFERÊNCIA: use exatamente os dados que ele já deu. Se disse "2 pretas", responda sobre separar/enviar 2 unidades pretas; não pergunte qual dúvida ele tem.',
+        'REGRA DE ENVIO HOJE: se ele pediu "pode enviar hoje/hj", diga que vai priorizar/separar para o envio hoje, com ressalva curta caso haja impedimento. Não prometa prazo absoluto se não estiver confirmado.',
+        'PROIBIDO NESTE CASO: não classifique como produto sem pergunta, não responda "me fala o que quer confirmar", não fale de medidas/uso e não peça confirmação da cor/quantidade já informada.',
+      ];
     case 'image_only':
       return [
         'SITUAÇÃO: o comprador enviou imagem sem texto claro. Agradeça/acuse recebimento e peça uma descrição curta do que ele quer resolver; não adivinhe o conteúdo da imagem.',
@@ -1525,10 +1607,17 @@ export function buildPromptMessages({
       'INTENT RECOMPRA/RETORNO: se as mensagens atuais não explicam qual problema está pendente, NÃO invente peça, defeito, trinca, montagem ou assunto. Agradeça a recorrência e diga que vai checar o retorno pendente de forma neutra.',
     );
   }
+  const latestTypedTurn = currentBuyerTurnText(scraped, !!contextProduct || !!order);
   const lastBuyer = [...scraped].reverse().find((m) => m.role === 'buyer');
-  if (lastBuyer?.text) {
+  const focusText = latestTypedTurn || lastBuyer?.text || '';
+  if (latestTypedTurn && lastBuyer?.text && latestTypedTurn !== lastBuyer.text) {
     behaviour.push(
-      `FOCO: ${describeLastBuyerForPrompt(lastBuyer.text)}. Se a resposta não tratar essa dúvida/problema principal, está errada.`,
+      `TURNO ATUAL DO COMPRADOR: "${latestTypedTurn.slice(0, 700)}". Interprete as bolhas recentes juntas; a última bolha isolada pode ser só complemento de cor, quantidade, prazo ou preferência.`,
+    );
+  }
+  if (focusText) {
+    behaviour.push(
+      `FOCO: ${describeLastBuyerForPrompt(focusText)}. Se a resposta não tratar essa dúvida/problema principal, está errada.`,
     );
   }
   if (hasSellerDraft(customInstruction)) {
@@ -1656,7 +1745,8 @@ export function buildPromptMessages({
 export function conversationKey(scraped: ScrapedMessage[]): string {
   const lastBuyer = [...scraped].reverse().find((message) => message.role === 'buyer');
   const target = lastBuyer ?? scraped[scraped.length - 1];
-  const text = (target?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
+  const turnText = currentBuyerTurnText(scraped, true);
+  const text = (turnText || target?.text || '').replace(/\s+/g, ' ').trim().slice(0, 360);
   const productTitle = (target?.productTitle ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
   const images = target?.images?.slice(0, 3).join(',') ?? '';
   return `${target?.role ?? ''}|${target?.kind ?? 'text'}|${target?.fingerprint ?? ''}|${text}|${productTitle}|${images}`;

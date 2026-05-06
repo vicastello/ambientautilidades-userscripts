@@ -16,6 +16,8 @@ const requiredSnippets = [
   'fallbackSuggestionPlan(suggestionContext)',
   'coerceSuggestionPlanFromContext(suggestionPlan, suggestionContext)',
   'Última mensagem real do comprador',
+  'Turno atual completo do comprador',
+  'analise o turno inteiro como uma única mensagem',
   'a loja não tem contato direto com a transportadora',
   'validateSuggestionPayload',
   'buildSuggestionRepairPrompt',
