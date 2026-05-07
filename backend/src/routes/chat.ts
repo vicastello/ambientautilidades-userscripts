@@ -635,6 +635,21 @@ function draftConfirmsShipment(
   if (!draft) return false;
   return (
     /\b(?:ja|j[aá])\s+(?:foi\s+)?(?:enviad[oa]|despachad[oa]|postad[oa])\b/.test(draft) ||
+    /\b(?:foi\s+)?(?:enviad[oa]|despachad[oa]|postad[oa])\b.{0,40}\b(?:hoje|hj)\b/.test(
+      draft,
+    ) ||
+    /\b(?:enviamos|enviei|despachamos|despachei|postamos|postei)\b.{0,50}\b(?:hoje|hj|pedido|produto|item)?\b/.test(
+      draft,
+    ) ||
+    /\b(?:fizemos|realizamos|concluimos|feito|realizado|concluido)\b.{0,50}\b(?:envio|postagem|despacho)\b/.test(
+      draft,
+    ) ||
+    /\b(?:envio|postagem|despacho)\b.{0,50}\b(?:feito|realizado|concluido|fizemos|realizamos|hoje|hj)\b/.test(
+      draft,
+    ) ||
+    /\b(?:pedido|produto|item)\b.{0,50}\b(?:saiu|foi\s+(?:enviad[oa]|despachad[oa]|postad[oa]))\b/.test(
+      draft,
+    ) ||
     /\b(?:pedido|produto|item)\b.{0,50}\b(?:ja|j[aá])\s+(?:foi\s+)?(?:enviad[oa]|despachad[oa]|postad[oa])\b/.test(
       draft,
     )
@@ -992,7 +1007,7 @@ function buildSuggestionAnalysisMessages(params: {
           ? 'Se o rascunho diz que temos uma cor/variação específica, preserve essa cor como verdade da loja. Se o comprador pediu outra cor, apresente a alternativa do rascunho e não prometa a cor pedida pelo comprador.'
           : '',
         customInstruction && draftConfirmsShipment(context)
-          ? 'Se o rascunho diz que já foi enviado, preserve isso como fato concluído. Não transforme em "vamos separar", "priorizar envio", "tentar enviar hoje" ou qualquer ação futura.'
+          ? 'Se o rascunho diz que já foi enviado, enviamos hoje, fizemos o envio hoje, postamos ou despachamos, preserve isso como fato concluído. Não transforme em "vamos separar", "priorizar envio", "tentar enviar hoje" ou qualquer ação futura.'
           : '',
         orderTitle ? `Produto do pedido: ${orderTitle}` : '',
         orderStatus ? `Status do pedido: ${orderStatus}` : '',

@@ -200,7 +200,7 @@ if (/qual duvida|qual ponto|me fala o que quer confirmar/i.test(fallback)) {
 
 const sentDraftContext: SuggestionQualityContext = {
   ...splitPreferenceContext,
-  customInstruction: 'ja foi enviado',
+  customInstruction: 'fizemos o envio hoje',
 };
 result = validateSuggestionPayload({
   raw: payload([
@@ -214,6 +214,17 @@ result = validateSuggestionPayload({
 });
 assertIssue('sent draft should not become future action', result, 'missing_sent_confirmation');
 assertIssue('sent draft should not become future separation', result, 'sent_draft_changed_to_future');
+result = validateSuggestionPayload({
+  raw: payload([
+    'Entendi direitinho: 2 unidades na cor preta. Vou deixar preparado para tentar seguir com o envio hoje e aviso antes se tiver qualquer problema.',
+    'Certo, vamos priorizar 2 unidades na cor preta no envio de hoje.',
+    'Pode deixar! Vamos separar 2 unidades na cor preta.',
+  ]),
+  plan: basePlan('order_preference'),
+  context: sentDraftContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('sent today draft catches prepared future wording', result, 'sent_draft_changed_to_future');
 fallback = buildDeterministicSuggestionPayload({
   plan: basePlan('order_preference'),
   context: sentDraftContext,

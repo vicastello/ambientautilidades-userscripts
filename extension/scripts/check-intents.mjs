@@ -1218,18 +1218,19 @@ const sentDraftPrompt = buildBatchPromptMessages({
   stances: draftStances,
   length: 'curto',
   useEmojis: false,
-  customInstruction: 'ja foi enviado',
+  customInstruction: 'fizemos o envio hoje',
 })
   .map((m) => m.content)
   .join('\n');
 
 for (const required of [
   'envio já realizado',
-  'SE O RASCUNHO DISSER QUE O PEDIDO/PRODUTO JÁ FOI ENVIADO',
+  'SE O RASCUNHO DISSER QUE O PEDIDO/PRODUTO JÁ FOI ENVIADO, ENVIAMOS HOJE, FIZEMOS O ENVIO HOJE',
   'preserve isso como fato concluído',
   'NÃO transforme em "vamos separar"',
   'vou priorizar',
   'vou tentar enviar hoje',
+  'vou deixar preparado',
 ]) {
   if (!sentDraftPrompt.includes(required)) {
     failed += 1;

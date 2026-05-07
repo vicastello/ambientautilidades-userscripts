@@ -288,6 +288,21 @@ function draftConfirmsShipment(
   if (!draft) return false;
   return (
     /\b(?:ja|j[aá])\s+(?:foi\s+)?(?:enviad[oa]|despachad[oa]|postad[oa])\b/.test(draft) ||
+    /\b(?:foi\s+)?(?:enviad[oa]|despachad[oa]|postad[oa])\b.{0,40}\b(?:hoje|hj)\b/.test(
+      draft,
+    ) ||
+    /\b(?:enviamos|enviei|despachamos|despachei|postamos|postei)\b.{0,50}\b(?:hoje|hj|pedido|produto|item)?\b/.test(
+      draft,
+    ) ||
+    /\b(?:fizemos|realizamos|concluimos|feito|realizado|concluido)\b.{0,50}\b(?:envio|postagem|despacho)\b/.test(
+      draft,
+    ) ||
+    /\b(?:envio|postagem|despacho)\b.{0,50}\b(?:feito|realizado|concluido|fizemos|realizamos|hoje|hj)\b/.test(
+      draft,
+    ) ||
+    /\b(?:pedido|produto|item)\b.{0,50}\b(?:saiu|foi\s+(?:enviad[oa]|despachad[oa]|postad[oa]))\b/.test(
+      draft,
+    ) ||
     /\b(?:pedido|produto|item)\b.{0,50}\b(?:ja|j[aá])\s+(?:foi\s+)?(?:enviad[oa]|despachad[oa]|postad[oa])\b/.test(
       draft,
     )
@@ -607,7 +622,7 @@ function validateActionSpecificText(params: {
     }
   }
   if (shipmentDraft) {
-    if (!hasAny(text, /\b(ja foi enviado|ja enviado|ja enviamos|foi enviado|enviado hoje|pedido ja saiu|pedido saiu|despachad|postad)\b/)) {
+    if (!hasAny(text, /\b(ja foi enviado|ja enviado|ja enviamos|foi enviado|enviado hoje|enviamos hoje|fizemos o envio|envio foi feito|envio feito|pedido ja saiu|pedido saiu|despachad|postad)\b/)) {
       pushIssue(
         issues,
         'missing_sent_confirmation',
@@ -619,7 +634,7 @@ function validateActionSpecificText(params: {
     if (
       hasAny(
         text,
-        /\b(vamos|vou|iremos)\b.{0,48}\b(separar|priorizar|tentar enviar|preparar)\b|\bcaso nao seja possivel separar\b/,
+        /\b(?:vamos|vou|iremos|deixo|deixar|seguiremos)\b.{0,60}\b(?:separar|priorizar|tentar|preparar|seguir com o envio|envio hoje)\b|\bcaso nao seja possivel separar\b/,
       )
     ) {
       pushIssue(
@@ -720,7 +735,7 @@ function validateActionSpecificText(params: {
         );
       }
       const hasCommitment = shipmentDraft
-        ? hasAny(text, /\b(ja foi enviado|ja enviado|ja enviamos|foi enviado|enviado hoje|pedido ja saiu|pedido saiu|despachad|postad)\b/)
+        ? hasAny(text, /\b(ja foi enviado|ja enviado|ja enviamos|foi enviado|enviado hoje|enviamos hoje|fizemos o envio|envio foi feito|envio feito|pedido ja saiu|pedido saiu|despachad|postad)\b/)
         : hasAny(
             text,
             /\b(vamos|vou|iremos|deixo|deixar|seguiremos|posso)\b.{0,48}\b(enviar|mandar|separar|seguir|priorizar|preparar)\b|\b(enviar|mandar|separar|priorizar|preparar)\b.{0,32}\b(cor|variacao)\b/,
