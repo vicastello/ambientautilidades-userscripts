@@ -512,6 +512,8 @@ export function classifyIntent(
     /(n[aã]o\s+(?:recebi|chegou)|nao\s+(?:recebi|chegou)|\bn\s+(?:recebi|chegou)|sem\s+(?:me\s+)?entregar|deu baixa.{0,60}(sem|n[aã]o|nao).{0,24}entreg|baixa.{0,40}(sem|n[aã]o|nao).{0,24}entreg|entregador.{0,60}(n[aã]o|nao|sem).{0,24}entreg)/i;
   const deliveredConfirmationSignal =
     /((?:meu|meu\s+o|o\s+meu|esse|este|o)\s+(?:pedido|produto|compra|encomenda).{0,48}(?:foi|esta|est[aá]|consta|aparece|apareceu|chegou)?\s*(?:entregue|chegou)|(?:pedido|produto|compra|encomenda).{0,48}(?:entregue|chegou)\s*(?:hoje|hj|certinho|certo|em casa)?|\bchegou\b.{0,32}(?:em casa|certinho|certo|hoje|hj|com sucesso)|\bentregou\b.{0,32}(?:hoje|hj|certinho|certo))/i;
+  const positivePurchaseFeedbackSignal =
+    /\b(?:gostei|amei|adorei|muito bom|muito boa|otimo|ótimo|otima|ótima|excelente|perfeito|perfeita|maravilhoso|maravilhosa)\b.{0,80}\b(?:compra|pedido|produto|item|chegou|recebi)\b|\b(?:compra|pedido|produto|item)\b.{0,80}\b(?:muito bom|muito boa|otimo|ótimo|otima|ótima|excelente|perfeito|perfeita|maravilhoso|maravilhosa|gostei|amei|adorei)\b/i;
   const pendingOrderStatus = normalizeIntentText(order?.status ?? '');
   const hasPendingOrder =
     /\b(a pagar|nao pago|não pago|aguardando pagamento)\b/i.test(pendingOrderStatus);
@@ -608,6 +610,10 @@ export function classifyIntent(
     !lastBuyerNonReceiptSignal.test(lower) &&
     !returnRedirectSignal.test(lower)
   ) {
+    return 'order_delivered_confirmation';
+  }
+
+  if (positivePurchaseFeedbackSignal.test(lower) && !complaintSignal.test(lower)) {
     return 'order_delivered_confirmation';
   }
 
@@ -1408,9 +1414,9 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
       ];
     case 'order_delivered_confirmation':
       return [
-        'SITUAÇÃO: o comprador avisou que o pedido foi entregue/chegou. Se ele NÃO disse que falta receber, é fechamento positivo, não problema de logística.',
-        'REGRA DE PEDIDO ENTREGUE: responda com algo como "Que bom que chegou", agradeça pelo aviso se couber e finalize com disponibilidade curta.',
-        'PROIBIDO NESTE CASO: não oriente rastreio, não fale com suporte da Shopee, não mencione transportadora, não sugira devolução, não peça para confirmar se recebeu e não reabra hipótese de problema/defeito no produto.',
+        'SITUAÇÃO: o comprador avisou que o pedido foi entregue/chegou OU elogiou a compra/produto. Se ele NÃO disse que falta receber, é fechamento positivo, não problema de logística.',
+        'REGRA DE FEEDBACK POSITIVO: quando ele diz "Gostei muito da minha compra", "muito bom" ou parecido, responda ao elogio sem citar produto específico. Exemplo de estilo: "Que bom saber disso! Fico muito feliz que tenha gostado. Se precisar de algo mais, estou por aqui."',
+        'PROIBIDO NESTE CASO: não cite nome/categoria de produto, não oriente rastreio, não fale com suporte da Shopee, não mencione transportadora, não sugira devolução, não peça para confirmar se recebeu e não reabra hipótese de problema/defeito no produto.',
       ];
     case 'complaint':
       return [
@@ -1527,7 +1533,7 @@ export function buildPromptMessages({
     );
   } else if (intent === 'order_delivered_confirmation') {
     behaviour.push(
-      'FECHAMENTO POSITIVO: o comprador avisou que o pedido foi entregue/chegou. Não dê nova saudação formal, não trate como atraso e não envie para Shopee. Responda com alívio/alegria e disponibilidade curta.',
+      'FECHAMENTO POSITIVO: o comprador avisou que o pedido foi entregue/chegou ou elogiou a compra. Não dê nova saudação formal, não trate como atraso e não envie para Shopee. Responda com alívio/alegria e disponibilidade curta. Não cite produto específico neste fechamento.',
     );
   } else if (isFirst) {
     behaviour.push(
@@ -2010,8 +2016,11 @@ function polishDeliveredSuggestionText(text: string, stanceKey?: string): string
     .replace(/\bqualquer coisa no produto[^.?!]*[.?!]?/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
+  const leaksProductContext =
+    /\b(fruteira|floreira|vasos?|marmitas?|tenis|t[eê]nis|sapato|escorredor|porta escovas|porta talheres|rodinhas?|pezinhos?|pratinhos?|hastes?|ganchos?|kit)\b/i;
   if (
     compact.length >= 20 &&
+    !leaksProductContext.test(compact) &&
     !/\b(rastre|transportadora|suporte da Shopee|devolu[cç][aã]o|reembolso|estorno)\b/i.test(compact)
   ) {
     return compact;

@@ -529,6 +529,22 @@ function hasAny(text: string, pattern: RegExp): boolean {
   return pattern.test(normalize(text));
 }
 
+function isPositivePurchaseFeedbackContext(
+  context: SuggestionQualityContext | null | undefined,
+): boolean {
+  const buyer = normalize(currentBuyerTurnText(context) || lastBuyerText(context));
+  if (!buyer || buyer.length > 180) return false;
+  const praise =
+    /\b(gostei|amei|adorei|muito bom|muito boa|otimo|otima|excelente|perfeito|perfeita|maravilhoso|maravilhosa)\b/.test(
+      buyer,
+    );
+  const purchase = /\b(compra|pedido|produto|item|recebi|chegou)\b/.test(buyer);
+  const complaint = /\b(nao|n|ruim|defeito|quebrad|faltou|faltando|demora|atras|devolu|reembolso|estorno|problema)\b/.test(
+    buyer,
+  );
+  return praise && purchase && !complaint;
+}
+
 function pushIssue(
   issues: SuggestionQualityIssue[],
   code: string,
@@ -787,6 +803,20 @@ function validateActionSpecificText(params: {
       break;
     }
     case 'delivered_positive_close': {
+      if (
+        hasAny(
+          text,
+          /\b(fruteira|floreira|vasos?|marmitas?|tenis|sapato|escorredor|porta escovas|porta talheres|rodinhas?|pezinhos?|pratinhos?|hastes?|ganchos?|kit)\b/,
+        )
+      ) {
+        pushIssue(
+          issues,
+          'positive_close_mentions_product',
+          'Fechamento positivo/elogio nao deve citar produto especifico; isso evita reaproveitar contexto antigo ou item errado.',
+          'error',
+          stanceKey,
+        );
+      }
       if (hasAny(text, /\b(rastre|transportadora|suporte da shopee|devolucao|reembolso)\b/)) {
         pushIssue(
           issues,
@@ -1195,6 +1225,7 @@ export function buildDeterministicSuggestionPayload(params: {
   const colorAvailabilityDraft = draftConfirmsColorAvailability(params.context);
   const deniedBuyerColor = repeatedDeniedBuyerColor(params.context);
   const buyerPart = buyerPrimaryPart(params.context);
+  const positiveFeedback = isPositivePurchaseFeedbackContext(params.context);
 
   if (colorAvailabilityDraft && color) {
     const requestedColor = buyerColors.find((buyerColor) => buyerColor !== color);
@@ -1246,11 +1277,17 @@ export function buildDeterministicSuggestionPayload(params: {
         'Certo, seguimos a disposicao para ajudar no que precisar.',
       ]);
     case 'delivered_positive_close':
-      return payloadFromTexts(params.requestedStanceKeys, [
-        'Que bom que chegou! Fico feliz que deu tudo certo. Se precisar de mais alguma coisa, estamos a disposicao.',
-        'Perfeito, que bom saber que recebeu certinho. Qualquer coisa, pode chamar por aqui.',
-        'Otima noticia! Fico feliz que tenha dado certo. Seguimos a disposicao.',
-      ]);
+      return positiveFeedback
+        ? payloadFromTexts(params.requestedStanceKeys, [
+            'Que bom saber disso! Fico muito feliz que tenha gostado. Se precisar de algo mais, estou por aqui.',
+            'Fico feliz demais em saber que gostou da compra. Obrigado por contar pra gente!',
+            'Que ótimo receber esse retorno! Qualquer coisa que precisar depois, pode chamar por aqui.',
+          ])
+        : payloadFromTexts(params.requestedStanceKeys, [
+            'Que bom que chegou! Fico feliz que deu tudo certo. Se precisar de mais alguma coisa, estamos a disposicao.',
+            'Perfeito, que bom saber que recebeu certinho. Qualquer coisa, pode chamar por aqui.',
+            'Otima noticia! Fico feliz que tenha dado certo. Seguimos a disposicao.',
+          ]);
     case 'order_preference':
       return payloadFromTexts(params.requestedStanceKeys, [
         askedSendToday

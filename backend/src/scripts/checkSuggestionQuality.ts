@@ -105,6 +105,39 @@ result = validateSuggestionPayload({
 });
 assertIssue('delivered reopens product problem', result, 'delivered_reopens_problem');
 
+const positiveFeedbackContext: SuggestionQualityContext = {
+  intent: 'order_delivered_confirmation',
+  messages: [{ role: 'user', content: 'Gostei muito da minha compra muito bom' }],
+  product: { title: 'Escorredor de Talheres 3 Divisórias Plástico Resistente Diversas Cores' },
+  order: {
+    status: 'Concluído',
+    item: {
+      title: 'Escorredor de Talheres 3 Divisórias Plástico Resistente Diversas Cores',
+      variant: 'Vermelho',
+    },
+  },
+};
+result = validateSuggestionPayload({
+  raw: payload([
+    'Fico muito feliz em saber disso 😊 Obrigada por contar pra mim, e que bom que o kit de vasos te agradou.',
+    'Que bom que a fruteira agradou.',
+    'Fico feliz que o escorredor ficou bom.',
+  ]),
+  plan: basePlan('delivered_positive_close'),
+  context: positiveFeedbackContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('positive feedback should not mention product', result, 'positive_close_mentions_product');
+fallback = buildDeterministicSuggestionPayload({
+  plan: basePlan('delivered_positive_close'),
+  context: positiveFeedbackContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIncludes('positive feedback fallback acknowledges praise', fallback, 'gostou');
+if (/vaso|fruteira|escorredor|kit|produto/i.test(fallback)) {
+  throw new Error(`positive feedback fallback should not mention product: ${fallback}`);
+}
+
 const colorContext: SuggestionQualityContext = {
   intent: 'order_preference',
   messages: [

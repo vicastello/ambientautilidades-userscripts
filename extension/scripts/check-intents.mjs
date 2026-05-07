@@ -229,6 +229,12 @@ const cases = [
     intent: 'order_delivered_confirmation',
   },
   {
+    name: 'positive purchase feedback is positive closure',
+    messages: [buyer('Gostei muito da minha compra muito bom')],
+    hasProduct: true,
+    intent: 'order_delivered_confirmation',
+  },
+  {
     name: 'new delivered update overrides old not-received logistics context',
     messages: [
       buyer('Eu n recebi meu pedido'),
@@ -1069,7 +1075,7 @@ if (polishedAcknowledgement !== 'Perfeito, qualquer coisa estamos à disposiçã
 }
 
 const polishedDelivered = parseBatchResponse(
-  '{"stances":[{"key":"delivered_glad","text":"Que bom que chegou! Se notar qualquer coisa no produto, me chama que eu vejo certinho."},{"key":"delivered_ack","text":"Acompanhe o rastreio pelo app e fale com o suporte da Shopee."}]}',
+  '{"stances":[{"key":"delivered_glad","text":"Que bom que chegou! Se notar qualquer coisa no produto, me chama que eu vejo certinho."},{"key":"delivered_ack","text":"Acompanhe o rastreio pelo app e fale com o suporte da Shopee."},{"key":"delivered_available","text":"Fico muito feliz em saber disso 😊 Obrigada por contar pra mim, e que bom que o kit de vasos te agradou."}]}',
 );
 if (/\bnotar|produto|rastreio|suporte da Shopee\b/i.test(polishedDelivered.get('delivered_glad') || '')) {
   failed += 1;
@@ -1078,6 +1084,10 @@ if (/\bnotar|produto|rastreio|suporte da Shopee\b/i.test(polishedDelivered.get('
 if (polishedDelivered.get('delivered_ack') !== 'Que bom saber que chegou certinho. Obrigado por avisar, seguimos à disposição.') {
   failed += 1;
   console.error(`FAIL delivered-positive fallback produced: ${polishedDelivered.get('delivered_ack')}`);
+}
+if (/\bkit|vaso|produto|fruteira|escorredor\b/i.test(polishedDelivered.get('delivered_available') || '')) {
+  failed += 1;
+  console.error(`FAIL delivered-positive polishing leaked old product context: ${polishedDelivered.get('delivered_available')}`);
 }
 
 const polishedGratitude = parseBatchResponse(

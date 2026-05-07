@@ -742,6 +742,7 @@ function fallbackSuggestionPlan(
   const availabilityDraft = draftConfirmsAvailability(context);
   const deniedBuyerColor = repeatedDeniedBuyerColor(context);
   const buyerPart = buyerKnownPart(context);
+  const positivePurchaseFeedback = isPositivePurchaseFeedback(lastBuyer);
   const sendRequest =
     /\b(?:pode|consegue|conseguem|tem como|favor|por favor|quero|queria|preciso)\b.{0,80}\b(?:enviar|mandar|separar|postar)\b/.test(
       lower,
@@ -766,7 +767,7 @@ function fallbackSuggestionPlan(
         ? 'product_question'
       : buyerPart && /\b(vende|vender|tem|igual|separado|avuls|avulsa|avulso)\b/.test(lower)
         ? 'product_usage'
-      : /\b(entregue|chegou)\b/.test(lower) && !/\b(nao|n|não)\s+(recebi|chegou)\b/.test(lower)
+      : (positivePurchaseFeedback || /\b(entregue|chegou)\b/.test(lower)) && !/\b(nao|n|não)\s+(recebi|chegou)\b/.test(lower)
       ? 'delivered_positive_close'
       : (sendRequest && preferenceDetail) ||
           /\b(cor|cinza|preto|branco|marrom|azul|verde|vermelho|rosa|aleator)/.test(lower)
@@ -870,6 +871,23 @@ function isPureAcknowledgement(text: string): boolean {
   );
 }
 
+function isPositivePurchaseFeedback(text: string): boolean {
+  const normalized = normalizeSupportText(text)
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalized || normalized.length > 180) return false;
+  const praise =
+    /\b(gostei|amei|adorei|muito bom|muito boa|otimo|otima|excelente|perfeito|perfeita|maravilhoso|maravilhosa)\b/.test(
+      normalized,
+    );
+  const purchase = /\b(compra|pedido|produto|item|recebi|chegou)\b/.test(normalized);
+  const complaint = /\b(nao|n|ruim|defeito|quebrad|faltou|faltando|demora|atras|devolu|reembolso|estorno|problema)\b/.test(
+    normalized,
+  );
+  return praise && purchase && !complaint;
+}
+
 function coerceSuggestionPlanFromContext(
   plan: SuggestionPlan,
   context: ReturnType<typeof inferSuggestionContextFromMessages>,
@@ -905,7 +923,9 @@ function coerceSuggestionPlanFromContext(
     /\b(entrega atrasad|demora na entrega|demorando na entrega|atrasou|atrasad[ao]|rastreio|rastreamento|transportadora|nao chegou|n chegou)\b/.test(
       lower,
     );
+  const positivePurchaseFeedback = isPositivePurchaseFeedback(lastBuyer);
   const deliveredPositive =
+    positivePurchaseFeedback ||
     !nonReceipt &&
     (/\b(?:pedido|produto|compra|encomenda)\b.{0,60}\b(?:foi|esta|ta|consta|aparece|apareceu|chegou)?\s*(?:entregue|chegou)\b/.test(
       lower,
@@ -1136,6 +1156,7 @@ function buildSuggestionAnalysisMessages(params: {
         'Regras de decisão:',
         '- Se o comprador mandou várias bolhas seguidas, analise o turno inteiro como uma única mensagem. Ex.: "Pode enviar hj, por favor? 2 pretas" é order_preference, não produto sem pergunta.',
         '- Se o comprador disse que o pedido/produto foi entregue ou chegou, e não disse que falta receber, é delivered_positive_close.',
+        '- Se o comprador elogiou a compra/produto, como "Gostei muito da minha compra, muito bom", é delivered_positive_close. Responda ao elogio e não cite produto específico.',
         '- Se o comprador só pediu para confirmar cor/variação e não mandar aleatória, é order_preference.',
         '- Se a loja já negou uma cor/variação no histórico e o comprador insiste nela, NÃO é nova preferência operacional: reconheça a indisponibilidade e ofereça ajuda com alternativa.',
         '- Se o comprador perguntou por uma peça específica visível no produto/card, como haste ou gancho, responda sobre essa peça; não peça para confirmar a peça novamente.',
@@ -1168,6 +1189,14 @@ function buildPlanConditioningMessage(plan: SuggestionPlan): ChatMessage {
       .filter(Boolean)
       .join('\n'),
   };
+}
+
+function shouldSkipLearnedExamplesForPlan(plan: SuggestionPlan): boolean {
+  return (
+    plan.action === 'thanks_close' ||
+    plan.action === 'acknowledgement_close' ||
+    plan.action === 'delivered_positive_close'
+  );
 }
 
 router.post(
@@ -1490,10 +1519,6 @@ router.post(
       loadSuggestionTraining(user.id),
       loadRelevantResponseMemories({ userId: user.id, context: suggestionContext }),
     ]);
-    const contextualMemoryMessages = hasSellerDraft
-      ? []
-      : buildResponseMemoryMessages(responseMemories);
-    const trainingMessages = buildSuggestionTrainingMessages(trainingRows, suggestionContext);
     const visibleContextMessages = buildSuggestionVisibleContextMessages(suggestionContext);
 
     let analysisRes: ProviderResponse | null = null;
@@ -1531,6 +1556,14 @@ router.post(
       );
     }
     suggestionPlan = coerceSuggestionPlanFromContext(suggestionPlan, suggestionContext);
+    const skipLearnedExamples =
+      hasSellerDraft || shouldSkipLearnedExamplesForPlan(suggestionPlan);
+    const contextualMemoryMessages = skipLearnedExamples
+      ? []
+      : buildResponseMemoryMessages(responseMemories);
+    const trainingMessages = skipLearnedExamples
+      ? []
+      : buildSuggestionTrainingMessages(trainingRows, suggestionContext);
 
     const assembled: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
