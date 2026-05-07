@@ -360,13 +360,17 @@ for (const required of [
   'VOCABULÁRIO diferente',
   'não termine as 3 respostas com "que eu te ajudo"',
   'não termine todas as respostas com "que eu te ajudo" nem repita "qual dúvida surgiu"',
+  'FRASES PROIBIDAS NESTE CASO',
+  'chamou atenção',
+  'por onde quer começar',
+  'forma bem direta',
   'escuta ativa + contexto específico + próximo passo',
   'As 3 respostas precisam ser realmente diferentes',
   '1ª resposta humana',
   'Olá,',
   'Nome curto para falar do produto: os vasos redondos',
   'sobre os vasos redondos',
-  'MENU DE OPÇÕES',
+  'AJUDA GUIADA',
   'ACOLHEDORA',
   'PADRÃO DE ATENDIMENTO',
   'comprador só enviou/selecionou os vasos redondos',
@@ -984,7 +988,7 @@ const polished = parseBatchResponse(
 ).get('offer_product_help');
 if (
   polished !==
-  'Posso te orientar sobre medidas, detalhes ou uso desse produto. Qual ponto você quer ver primeiro?'
+  'Quer confirmar medida, material ou algum detalhe desse produto? Me fala que eu vejo certinho pra você.'
 ) {
   failed += 1;
   console.error(`FAIL suggestion polishing produced: ${polished}`);
@@ -1011,10 +1015,20 @@ const polishedProductHelp = parseBatchResponse(
 ).get('offer_product_help');
 if (
   polishedProductHelp !==
-  'Posso te orientar sobre medidas, detalhes ou uso desse produto. Qual ponto você quer ver primeiro?'
+  'Quer confirmar medida, material ou algum detalhe desse produto? Me fala que eu vejo certinho pra você.'
 ) {
   failed += 1;
   console.error(`FAIL product-card agreement opener polishing produced: ${polishedProductHelp}`);
+}
+const polishedProductAwkward = parseBatchResponse(
+  '{"stances":[{"key":"clarify_intent","text":"Fico por aqui pra te ajudar com o porta escovas. Se surgir qualquer dúvida, me chama que eu respondo de forma bem direta 👍"}]}',
+).get('clarify_intent');
+if (
+  polishedProductAwkward !==
+  'Pode me mandar sua dúvida sobre esse produto. Eu te ajudo a escolher certinho.'
+) {
+  failed += 1;
+  console.error(`FAIL product-card awkward polishing produced: ${polishedProductAwkward}`);
 }
 const polishedProductPartGuess = parseBatchResponse(
   '{"stances":[{"key":"ask_product_question","text":"Entendi, é a rodinha da fruteira. Para eu te orientar certinho, me manda uma foto da peça e do encaixe."}]}',
@@ -1035,7 +1049,7 @@ for (const [key, text] of sanitizedProductOnlyTexts) {
     failed += 1;
     console.error(`FAIL product-card-only sanitized text still has sales/availability assertion for ${key}: ${text}`);
   }
-  if (!/\b(d[uú]vida|qual ponto|me manda|confirmar)\b/i.test(text)) {
+  if (!/\b(d[uú]vida|me fala|me manda|confirmar|detalhe|medida|material)\b/i.test(text)) {
     failed += 1;
     console.error(`FAIL product-card-only sanitized text does not ask the buyer doubt for ${key}: ${text}`);
   }

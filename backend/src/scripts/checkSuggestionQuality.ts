@@ -300,12 +300,29 @@ result = validateSuggestionPayload({
 assertIssue('product card wrong opener', result, 'product_card_wrong_opener');
 assertIssue('product card availability', result, 'product_card_invents_availability');
 assertIssue('product card missing product reference', result, 'product_card_missing_product_reference');
+result = validateSuggestionPayload({
+  raw: payload([
+    'Oi, boa noite! Vi que voce chamou atencao para o porta escovas. Qual ponto dele voce quer confirmar primeiro?',
+    'Posso te orientar sobre o porta escovas sem complicar. Por onde quer comecar?',
+    'Fico por aqui pra te ajudar com o porta escovas. Respondo de forma bem direta.',
+  ]),
+  plan: basePlan('product_card_only'),
+  context: {
+    intent: 'product_card_only',
+    product: { title: 'Porta Escovas de Dente e Pasta com Tampa Plástico' },
+  },
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('product card awkward wording', result, 'product_card_awkward_phrase');
 fallback = buildDeterministicSuggestionPayload({
   plan: basePlan('product_card_only'),
   context: productCardContext,
   requestedStanceKeys: ['k1', 'k2', 'k3'],
 });
 assertIncludes('product card fallback', fallback, 'vasos cuia');
+if (/qual ponto|por onde quer comecar|chamou atencao|sem complicar|forma bem direta/i.test(fallback)) {
+  throw new Error(`product card fallback should sound natural: ${fallback}`);
+}
 
 result = validateSuggestionPayload({
   raw: payload([

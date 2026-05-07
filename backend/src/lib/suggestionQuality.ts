@@ -884,6 +884,20 @@ function validateActionSpecificText(params: {
           stanceKey,
         );
       }
+      if (
+        hasAny(
+          text,
+          /\b(chamou atencao|qual ponto|por onde quer comecar|sem complicar|forma bem direta|fico por aqui pra te ajudar)\b/,
+        )
+      ) {
+        pushIssue(
+          issues,
+          'product_card_awkward_phrase',
+          'Produto sem pergunta deve soar como chat humano simples, sem frases artificiais ou de roteiro.',
+          'error',
+          stanceKey,
+        );
+      }
       break;
     }
     default:
@@ -1114,9 +1128,9 @@ export function buildDeterministicSuggestionPayload(params: {
       ]);
     case 'product_card_only':
       return payloadFromTexts(params.requestedStanceKeys, [
-        `Oi! Vi que voce abriu ${product}. Me fala o que quer confirmar que eu vejo certinho.`,
-        `Posso te orientar sobre medidas, uso ou detalhes de ${product}. Qual ponto voce quer ver primeiro?`,
-        `Fico por aqui para te ajudar com ${product}. Se tiver alguma duvida, me manda que eu respondo.`,
+        `Oi! Me fala qual duvida voce tem sobre ${product} que eu te ajudo.`,
+        `Quer confirmar medida, material ou algum detalhe de ${product}? Me fala que eu vejo certinho pra voce.`,
+        `Pode me mandar sua duvida sobre ${product}. Eu te ajudo a escolher certinho.`,
       ]);
     case 'payment_followup':
       return payloadFromTexts(params.requestedStanceKeys, [

@@ -801,7 +801,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Descobre a dúvida',
       emoji: '?',
       instruction:
-        'STANCE #1 DIRETA: o comprador enviou apenas um produto, sem texto/pergunta. Faça uma pergunta objetiva e aberta, com abertura humana se for a primeira resposta humana. Se houver nome curto do produto, use-o no lugar de "esse produto". Exemplo de estilo: "Oi, boa noite! Me fala qual dúvida surgiu sobre os vasos cuia." NÃO termine igual às outras opções, NÃO confirme disponibilidade/estoque/catálogo, NÃO venda, NÃO fale de variação/boa saída, NÃO cite o nome completo do produto e NÃO use a palavra "card".',
+        'STANCE #1 DIRETA: o comprador enviou apenas um produto, sem texto/pergunta. Faça uma pergunta simples, como atendente real. Se houver nome curto do produto, use-o no lugar de "esse produto". Exemplo de estilo: "Oi, boa noite! Me fala qual dúvida você tem sobre os vasos cuia que eu te ajudo." NÃO termine igual às outras opções, NÃO confirme disponibilidade/estoque/catálogo, NÃO venda, NÃO fale de variação/boa saída, NÃO cite o nome completo do produto e NÃO use a palavra "card".',
     },
     {
       value: 'offer_product_help',
@@ -809,7 +809,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Oferece opções de ajuda',
       emoji: '✓',
       instruction:
-        'STANCE #2 MENU DE OPÇÕES: ofereça tópicos específicos de ajuda sem perguntar a mesma coisa da stance Perguntar. Soe próximo, não seco. Como o comprador não fez pedido nem pergunta, NÃO comece com "Claro", "Perfeito", "Entendi" ou outro conector de concordância. Se houver nome curto do produto, use-o naturalmente. Exemplo de estilo: "Posso orientar sobre medidas, detalhes ou uso das floreiras. Qual ponto você quer ver primeiro?" NÃO use "qual dúvida surgiu" nesta stance. NÃO escolha uma peça interna do título (rodinha, pezinho, pratinho, cesto, tampa, haste) como se fosse a dúvida do comprador. Sem disponibilidade, estoque, catálogo, venda, variação, boa saída, dois-pontos/lista, nome completo do produto e linguagem interna.',
+        'STANCE #2 AJUDA GUIADA: ofereça 2 ou 3 assuntos comuns de ajuda sem parecer roteiro. Soe próximo, não seco. Como o comprador não fez pedido nem pergunta, NÃO comece com "Claro", "Perfeito", "Entendi" ou outro conector de concordância. Se houver nome curto do produto, use-o naturalmente. Exemplo de estilo: "Quer confirmar medida, material ou algum detalhe dos vasos cuia? Me fala que eu vejo certinho pra você." NÃO use "qual ponto", "por onde quer começar" nem "qual dúvida surgiu" nesta stance. NÃO escolha uma peça interna do título (rodinha, pezinho, pratinho, cesto, tampa, haste) como se fosse a dúvida do comprador. Sem disponibilidade, estoque, catálogo, venda, variação, boa saída, dois-pontos/lista, nome completo do produto e linguagem interna.',
     },
     {
       value: 'clarify_intent',
@@ -817,7 +817,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Convida a conversa',
       emoji: '🔎',
       instruction:
-        'STANCE #3 ACOLHEDORA: convide a conversa de forma livre e humana, sem soar como venda. Mencione o nome curto do produto quando existir, mas não force fechamento de compra. Exemplo de estilo: "Fico por aqui pra te orientar sobre os vasos cuia. Se tiver alguma dúvida, me manda que eu respondo." NÃO use "qual dúvida surgiu" nesta stance. Sem afirmar estoque, disponibilidade, catálogo, boa saída, variação, prazo ou benefício.',
+        'STANCE #3 ACOLHEDORA: convide a conversa de forma livre e humana, sem soar como venda. Mencione o nome curto do produto quando existir, mas não force fechamento de compra. Exemplo de estilo: "Pode me mandar sua dúvida sobre os vasos cuia. Eu te ajudo a escolher certinho." NÃO use "qual ponto", "por onde quer começar", "chamou atenção", "sem complicar", "forma bem direta" nem "qual dúvida surgiu" nesta stance. Sem afirmar estoque, disponibilidade, catálogo, boa saída, variação, prazo ou benefício.',
     },
   ],
 
@@ -1381,7 +1381,8 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
         `SITUAÇÃO: o comprador só enviou/selecionou ${item}, sem pergunta escrita. Não tente adivinhar a dúvida, não descreva preço/prazo/estoque/disponibilidade/catálogo/variação/boa saída e não faça venda forçada.`,
         `PADRÃO ESPERADO: cumprimente se for a primeira resposta humana, mencione ${item} de forma curta e termine com uma pergunta aberta. Cada opção deve perguntar de um jeito diferente: direta, menu de ajuda e acolhedora.`,
         'REGRA DE TÍTULO: palavras do nome do produto, como rodinha, pezinho, pratinho, cesto, tampa, haste, gancho ou suporte, NÃO são dúvida do comprador. Só fale de uma peça específica se o comprador escreveu essa peça em uma mensagem real.',
-        'EVITE REPETIÇÃO: não termine todas as respostas com "que eu te ajudo" nem repita "qual dúvida surgiu" em todas. Use finais variados como "o que quer confirmar?", "qual ponto você quer ver primeiro?" ou "se tiver alguma dúvida, me manda".',
+        'EVITE REPETIÇÃO: não termine todas as respostas com "que eu te ajudo" nem repita "qual dúvida surgiu" em todas. Use finais naturais como "me fala que eu vejo certinho", "o que você quer confirmar?" ou "pode me mandar sua dúvida".',
+        'FRASES PROIBIDAS NESTE CASO: "chamou atenção", "qual ponto", "por onde quer começar", "sem complicar", "forma bem direta", "fico por aqui pra te ajudar". Elas soam artificiais no chat.',
         'ABERTURA PROIBIDA NESTE CASO: não comece com "Claro", "Perfeito", "Entendi", "Certo" ou "Sem problema", porque o comprador ainda não pediu nada para você concordar. Comece com saudação ou com ajuda direta.',
       ];
     case 'greeting':
@@ -1964,13 +1965,15 @@ function polishProductCardOnlySuggestionText(text: string, stanceKey?: string): 
     .trim();
   const fallbackByStance = (stanceKey?: string): string => {
     if (stanceKey === 'offer_product_help') {
-      return 'Posso te orientar sobre medidas, detalhes ou uso desse produto. Qual ponto você quer ver primeiro?';
+      return 'Quer confirmar medida, material ou algum detalhe desse produto? Me fala que eu vejo certinho pra você.';
     }
     if (stanceKey === 'clarify_intent') {
-      return 'Fico por aqui para te orientar sobre esse produto. Se tiver alguma dúvida, me manda que eu respondo.';
+      return 'Pode me mandar sua dúvida sobre esse produto. Eu te ajudo a escolher certinho.';
     }
-    return 'Oi! Vi que você abriu esse produto. Me fala o que quer confirmar que eu vejo certinho.';
+    return 'Oi! Me fala qual dúvida você tem sobre esse produto que eu te ajudo.';
   };
+  const awkwardPhrase =
+    /\b(?:chamou aten[cç][aã]o|qual ponto|por onde quer come[cç]ar|sem complicar|forma bem direta|fico por aqui pra te ajudar)\b/i;
   const forbiddenSalesAssertion =
     /\b(?:temos|est[aá]|segue|continua|fica|produto)\b.{0,40}\b(?:dispon[ií]vel|disponibilidade|estoque|cat[aá]logo|varia[cç][aãõ]o|varia[cç][oõ]es|boa sa[ií]da|vende(?:mos|r)?|vendendo)\b/i;
   const forbiddenDirectPhrase =
@@ -1978,7 +1981,12 @@ function polishProductCardOnlySuggestionText(text: string, stanceKey?: string): 
   const partAssumption =
     /\b(?:rodinhas?|p[eé]zinhos?|pratinhos?|pratos?|cestos?|tampas?|hastes?|ganchos?|suportes?|encaixes?)\b/i.test(compact) &&
     /\b(?:pe[cç]a|parte|encaixe|me manda|envia|foto|verificar|confirmar|qual|sobre|da fruteira|do vaso|do produto)\b/i.test(compact);
-  if (!forbiddenSalesAssertion.test(compact) && !forbiddenDirectPhrase.test(compact) && !partAssumption) {
+  if (
+    !forbiddenSalesAssertion.test(compact) &&
+    !forbiddenDirectPhrase.test(compact) &&
+    !partAssumption &&
+    !awkwardPhrase.test(compact)
+  ) {
     return compact;
   }
   if (/medidas|montagem|uso|detalhes|encaixe|instala[cç][aã]o|tampa|rodinhas|cestos/i.test(compact)) {
