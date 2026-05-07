@@ -610,6 +610,24 @@ function draftConfirmsAvailability(
   return availability || orderCta;
 }
 
+const SUPPORT_COLOR_PATTERN =
+  '(?:bege|branco|branca|cinza|preto|preta|marrom|azul|verde|vermelho|vermelha|rosa|amarelo|amarela|grafite|transparente)';
+
+function draftConfirmsColorAvailability(
+  context: ReturnType<typeof inferSuggestionContextFromMessages>,
+): boolean {
+  const draft = normalizeSupportText(contextCustomInstruction(context));
+  if (!draft) return false;
+  return (
+    new RegExp(`\\b(?:temos|tem|tenho|trabalhamos|disponivel|disponiveis)\\b.{0,80}\\b(?:cor|cores|${SUPPORT_COLOR_PATTERN})\\b`).test(
+      draft,
+    ) ||
+    new RegExp(`\\b(?:cor|cores|${SUPPORT_COLOR_PATTERN})\\b.{0,80}\\b(?:temos|tem|tenho|trabalhamos|disponivel|disponiveis)\\b`).test(
+      draft,
+    )
+  );
+}
+
 function draftConfirmsShipment(
   context: ReturnType<typeof inferSuggestionContextFromMessages>,
 ): boolean {
@@ -634,6 +652,7 @@ function fallbackSuggestionPlan(
     .toLowerCase();
   const openedReturnDraft = mentionsOpenedReturnDraft(context);
   const shipmentDraft = draftConfirmsShipment(context);
+  const colorAvailabilityDraft = draftConfirmsColorAvailability(context);
   const availabilityDraft = draftConfirmsAvailability(context);
   const sendRequest =
     /\b(?:pode|consegue|conseguem|tem como|favor|por favor|quero|queria|preciso)\b.{0,80}\b(?:enviar|mandar|separar|postar)\b/.test(
@@ -650,6 +669,8 @@ function fallbackSuggestionPlan(
     openedReturnDraft
       ? 'return_or_broken_transport'
       : shipmentDraft
+        ? 'order_preference'
+      : colorAvailabilityDraft
         ? 'order_preference'
       : availabilityDraft
         ? 'product_question'
@@ -684,6 +705,8 @@ function fallbackSuggestionPlan(
     forbidden_topics:
       shipmentDraft
         ? ['vamos separar', 'vou separar', 'priorizar envio', 'tentar enviar', 'caso nao seja possivel separar']
+        : colorAvailabilityDraft
+          ? ['seguir cor pedida pelo comprador se o rascunho trouxe outra cor', 'inventar disponibilidade de outra cor']
         : availabilityDraft
         ? ['avisar quando atualizar', 'acompanhar atualização', 'deixar por dentro', 'estoque pendente']
         : action === 'delivered_positive_close'
@@ -696,6 +719,8 @@ function fallbackSuggestionPlan(
         ? 'pedir desculpas, reconhecer que a solicitação de devolução já foi aberta pelo app da Shopee, orientar o comprador a acompanhar pelo app/suporte da Shopee e não prometer acompanhamento ativo pela loja'
         : shipmentDraft
           ? 'informar que o pedido/produto ja foi enviado, preservando cor/quantidade quando aparecerem no contexto; nao transformar em acao futura'
+        : colorAvailabilityDraft
+          ? 'informar a cor/variacao disponivel no rascunho do vendedor; se o comprador pediu outra cor, apresentar a alternativa sem prometer a cor pedida'
         : availabilityDraft
           ? 'informar que as novas unidades já estão disponíveis/incluídas e convidar o comprador a fazer ou finalizar o pedido, sem prometer avisar atualização futura'
         : action === 'delivered_positive_close'
@@ -754,6 +779,7 @@ function coerceSuggestionPlanFromContext(
   const draftLower = normalizeSupportText(contextCustomInstruction(context));
   const openedReturnDraft = mentionsOpenedReturnDraft(context);
   const shipmentDraft = draftConfirmsShipment(context);
+  const colorAvailabilityDraft = draftConfirmsColorAvailability(context);
   const availabilityDraft = draftConfirmsAvailability(context);
   const orderStatus = normalizeSupportText(context?.order?.status);
   const productTitle =
@@ -821,6 +847,14 @@ function coerceSuggestionPlanFromContext(
       'priorizar envio',
       'tentar enviar',
       'caso nao seja possivel separar',
+    ];
+  } else if (colorAvailabilityDraft) {
+    action = 'order_preference';
+    safeNextStep =
+      'informar a cor/variacao disponivel no rascunho do vendedor; se o comprador pediu outra cor, apresentar a alternativa sem prometer a cor pedida';
+    forbiddenTopics = [
+      'seguir cor pedida pelo comprador se o rascunho trouxe outra cor',
+      'inventar disponibilidade de outra cor',
     ];
   } else if (availabilityDraft) {
     action = 'product_question';
@@ -953,6 +987,9 @@ function buildSuggestionAnalysisMessages(params: {
           : '',
         customInstruction && draftConfirmsAvailability(context)
           ? 'Se o rascunho diz que novas unidades foram incluídas/chegaram/estão disponíveis, preserve isso como disponibilidade atual e convide o comprador a fazer/finalizar o pedido. Não transforme em promessa futura de avisar, acompanhar atualização ou "deixar por dentro".'
+          : '',
+        customInstruction && draftConfirmsColorAvailability(context)
+          ? 'Se o rascunho diz que temos uma cor/variação específica, preserve essa cor como verdade da loja. Se o comprador pediu outra cor, apresente a alternativa do rascunho e não prometa a cor pedida pelo comprador.'
           : '',
         customInstruction && draftConfirmsShipment(context)
           ? 'Se o rascunho diz que já foi enviado, preserve isso como fato concluído. Não transforme em "vamos separar", "priorizar envio", "tentar enviar hoje" ou qualquer ação futura.'

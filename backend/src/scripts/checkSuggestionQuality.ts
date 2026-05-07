@@ -226,6 +226,35 @@ if (/vamos separar|priorizar o envio|tentar enviar|caso nao seja possivel separa
   throw new Error(`sent draft fallback should not turn into future action: ${fallback}`);
 }
 
+const colorAlternativeDraftContext: SuggestionQualityContext = {
+  intent: 'order_preference',
+  customInstruction: 'temos a cor bege',
+  messages: [{ role: 'user', content: 'Tem branco' }],
+  product: { title: 'Kit 6 Vasos de Parede Plástico Resistente' },
+};
+result = validateSuggestionPayload({
+  raw: payload([
+    'Pode deixar! Vamos separar na cor branco para o seu pedido.',
+    'Temos branco e vamos enviar branco.',
+    'Certo, vou preparar na cor branca.',
+  ]),
+  plan: basePlan('order_preference'),
+  context: colorAlternativeDraftContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('draft color must be preserved', result, 'missing_draft_color');
+assertIssue('buyer color should not override draft color', result, 'buyer_color_overrode_draft');
+fallback = buildDeterministicSuggestionPayload({
+  plan: basePlan('order_preference'),
+  context: colorAlternativeDraftContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIncludes('color alternative fallback keeps draft color', fallback, 'bege');
+assertIncludes('color alternative fallback references requested color', fallback, 'branco');
+if (/vamos separar na cor branco|preparar na cor branco|enviar branco/i.test(fallback)) {
+  throw new Error(`color alternative fallback should not promise requested unavailable color: ${fallback}`);
+}
+
 const gratitudeContext: SuggestionQualityContext = {
   intent: 'gratitude',
   messages: [{ role: 'user', content: 'Muito obrigada, deu certo 🙏' }],

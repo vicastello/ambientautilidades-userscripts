@@ -111,20 +111,27 @@ const PRODUCT_TERMS = [
 ];
 
 const COLOR_TERMS = [
-  'cinza',
-  'preto',
-  'preta',
+  'amarelo',
+  'amarela',
+  'azul',
+  'bege',
   'branco',
   'branca',
+  'cinza',
+  'dourado',
+  'grafite',
+  'laranja',
   'marrom',
-  'azul',
+  'preto',
+  'preta',
+  'rosa',
+  'roxo',
+  'sortida',
+  'transparente',
   'verde',
   'vermelho',
   'vermelha',
-  'rosa',
-  'amarelo',
-  'amarela',
-  'sortida',
+  'violeta',
   'aleatoria',
   'aleatorio',
 ];
@@ -343,6 +350,27 @@ function buyerKnownColors(context: SuggestionQualityContext | null | undefined):
   return COLOR_TERMS.filter((color) => haystack.includes(color));
 }
 
+function draftKnownColors(context: SuggestionQualityContext | null | undefined): string[] {
+  const draft = normalize(customInstructionText(context));
+  if (!draft) return [];
+  return COLOR_TERMS.filter((color) => new RegExp(`\\b${color}\\b`).test(draft));
+}
+
+function draftConfirmsColorAvailability(
+  context: SuggestionQualityContext | null | undefined,
+): boolean {
+  const draft = normalize(customInstructionText(context));
+  if (!draft || !draftKnownColors(context).length) return false;
+  return (
+    /\b(?:temos|tem|disponivel|disponiveis|tenho|trabalhamos)\b.{0,80}\b(?:cor|cores|bege|branco|branca|cinza|preto|preta|marrom|azul|verde|vermelho|vermelha|rosa|amarelo|amarela|grafite|transparente)\b/.test(
+      draft,
+    ) ||
+    /\b(?:cor|cores|bege|branco|branca|cinza|preto|preta|marrom|azul|verde|vermelho|vermelha|rosa|amarelo|amarela|grafite|transparente)\b.{0,80}\b(?:temos|tem|disponivel|disponiveis|tenho|trabalhamos)\b/.test(
+      draft,
+    )
+  );
+}
+
 function buyerKnownQuantities(context: SuggestionQualityContext | null | undefined): string[] {
   const buyer = normalize(currentBuyerTurnText(context) || lastBuyerText(context));
   const quantities = new Set<string>();
@@ -552,6 +580,32 @@ function validateActionSpecificText(params: {
       );
     }
   }
+  if (draftConfirmsColorAvailability(context)) {
+    const draftColors = draftKnownColors(context);
+    const buyerColors = buyerKnownColors(context).filter((color) => !draftColors.includes(color));
+    if (draftColors.length && !draftColors.some((color) => normalized.includes(color))) {
+      pushIssue(
+        issues,
+        'missing_draft_color',
+        `Rascunho informou cor disponivel (${draftColors.join(', ')}); a resposta precisa preservar essa cor.`,
+        'error',
+        stanceKey,
+      );
+    }
+    if (
+      buyerColors.length &&
+      buyerColors.some((color) => normalized.includes(color)) &&
+      !draftColors.some((color) => normalized.includes(color))
+    ) {
+      pushIssue(
+        issues,
+        'buyer_color_overrode_draft',
+        `Resposta seguiu cor do comprador (${buyerColors.join(', ')}) e ignorou a alternativa do vendedor (${draftColors.join(', ')}).`,
+        'error',
+        stanceKey,
+      );
+    }
+  }
   if (shipmentDraft) {
     if (!hasAny(text, /\b(ja foi enviado|ja enviado|ja enviamos|foi enviado|enviado hoje|pedido ja saiu|pedido saiu|despachad|postad)\b/)) {
       pushIssue(
@@ -628,7 +682,8 @@ function validateActionSpecificText(params: {
       break;
     }
     case 'order_preference': {
-      const colors = buyerKnownColors(context);
+      const draftColors = draftKnownColors(context);
+      const colors = draftColors.length ? draftColors : buyerKnownColors(context);
       const quantities = buyerKnownQuantities(context);
       const askedSendToday = buyerAskedSendToday(context);
       if (colors.length && !colors.some((color) => normalized.includes(color))) {
@@ -945,7 +1000,9 @@ export function buildDeterministicSuggestionPayload(params: {
 }): string {
   const product = shortProductName(params.context);
   const availableSubject = availabilitySubject(params.context);
-  const colors = buyerKnownColors(params.context);
+  const draftColors = draftKnownColors(params.context);
+  const buyerColors = buyerKnownColors(params.context);
+  const colors = draftColors.length ? draftColors : buyerColors;
   const color = colors[0];
   const quantities = buyerKnownQuantities(params.context);
   const quantity = quantities[0];
@@ -959,6 +1016,19 @@ export function buildDeterministicSuggestionPayload(params: {
     : 'do jeito que voce pediu';
   const openedReturn = draftMentionsOpenedReturn(params.context);
   const shipmentDraft = draftConfirmsShipment(params.context);
+  const colorAvailabilityDraft = draftConfirmsColorAvailability(params.context);
+
+  if (colorAvailabilityDraft && color) {
+    const requestedColor = buyerColors.find((buyerColor) => buyerColor !== color);
+    const requestedClause = requestedColor
+      ? `No ${requestedColor}, no momento não temos, mas temos na cor ${color}.`
+      : `Temos na cor ${color}.`;
+    return payloadFromTexts(params.requestedStanceKeys, [
+      `Oi! ${requestedClause} Se quiser, posso seguir com essa opção para você.`,
+      `${requestedClause} Posso te ajudar com essa cor se ela servir para o que você precisa.`,
+      `Temos a opção ${color} disponível por aqui. Se você quiser, seguimos com ela.`,
+    ]);
+  }
 
   if (shipmentDraft) {
     const suffix = preferenceParts.length ? `: ${preference}` : '';

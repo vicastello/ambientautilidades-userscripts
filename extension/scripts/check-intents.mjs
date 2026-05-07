@@ -1237,6 +1237,35 @@ for (const required of [
   }
 }
 
+const colorAlternativeDraftPrompt = buildBatchPromptMessages({
+  scraped: [buyer('Tem branco')],
+  product: {
+    img: '',
+    title: 'Kit 6 Vasos de Parede 3,4L Plástico Resistente',
+    desc: '',
+  },
+  order: null,
+  intent: 'order_preference',
+  stances: draftStances,
+  length: 'curto',
+  useEmojis: false,
+  customInstruction: 'temos a cor bege',
+})
+  .map((m) => m.content)
+  .join('\n');
+
+for (const required of [
+  'cor/variação disponível informada pelo vendedor',
+  'SE O RASCUNHO DISSER QUE TEMOS UMA COR/VARIAÇÃO ESPECÍFICA',
+  'preserve a cor do rascunho como verdade da loja',
+  'NÃO diga que vamos separar a cor pedida pelo comprador',
+]) {
+  if (!colorAlternativeDraftPrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL color-alternative draft prompt missing guardrail: ${required}`);
+  }
+}
+
 const couponReadyDraftPrompt = buildBatchPromptMessages({
   scraped: [
     seller(
