@@ -450,6 +450,8 @@ export function extractKnownBuyerFacts(scraped: ScrapedMessage[]): KnownBuyerFac
   if (/\bpratinhos?\b|\bpratos?\b/.test(normalized)) parts.push('pratinho');
   if (/\bpezinhos?\b/.test(normalized)) parts.push('pezinho');
   if (/\brodinhas?\b/.test(normalized)) parts.push('rodinha');
+  if (/\bhastes?\b/.test(normalized)) parts.push('haste');
+  if (/\bganchos?\b/.test(normalized)) parts.push('gancho');
   if (/\btampas?\b/.test(normalized)) parts.push('tampa');
   if (/\btravas?\b/.test(normalized)) parts.push('trava');
   for (const match of normalized.matchAll(/\b(\d{1,3})\s*(?:unidades?|unid\.?|un\b|pe[cç]as?|p[cç]s?)?\b/g)) {
@@ -501,7 +503,7 @@ export function classifyIntent(
   const complaintSignal =
     /(falt(ou|ando)|veio faltando|n[aã]o fecha|nao fecha|n[aã]o gostei|nao gostei|n[aã]o compraria|nao compraria|quebrad|defeit|errad|trocar|troca\b|n[aã]o funciona|nao funciona|estragad|veio diferent|muito diferent|n[aã]o era|nao era|produto ruim|produto veio|pe[cç]a falt|peca falt)/i;
   const usageOrPartSignal =
-    /(usando|usar|uso\b|como (plantar|montar|encaixar|usar)|montagem|encaixe|encaixar|furo|pratinho|pe[cç]a(?:\s+avulsa)?|peca(?:\s+avulsa)?|p[eé]zinho|pezinho|rodinha|tampa|trava|parte|avuls|vende(?:ria|m)? s[oó]|vende(?:r)? separado|comprar separado|separado|so o|so a|compativel|compat[ií]vel|serve|cabe)/i;
+    /(usando|usar|uso\b|como (plantar|montar|encaixar|usar)|montagem|encaixe|encaixar|furo|pratinho|pe[cç]a(?:\s+avulsa)?|peca(?:\s+avulsa)?|p[eé]zinho|pezinho|rodinha|haste|gancho|tampa|trava|parte|avuls|vende(?:ria|m)? s[oó]|vende(?:r)? separado|comprar separado|separado|so o|so a|compativel|compat[ií]vel|serve|cabe)/i;
   const repeatCustomerSignal =
     /(segunda|terceir[ao]|quarta|quinta).{0,24}(compro|compra|comprando|vcs|voces|voc[eê]s|loja)|compro.{0,24}(sempre|de novo|novamente|vcs|voces|voc[eê]s)/i;
   const paymentSignal =
@@ -615,7 +617,7 @@ export function classifyIntent(
   if (
     usageOrPartSignal.test(lower) &&
     (hasQ ||
-      /furo|pratinho|pe[cç]a|peca|p[eé]zinho|pezinho|rodinha|parte|avuls|vende(?:ria|m)? s[oó]|vende(?:r)? separado|comprar separado|separado|so o|so a|quebrou|quebrada|quebrado|montagem/i.test(
+      /furo|pratinho|pe[cç]a|peca|p[eé]zinho|pezinho|rodinha|haste|gancho|parte|avuls|vende(?:ria|m)? s[oó]|vende(?:r)? separado|comprar separado|separado|so o|so a|quebrou|quebrada|quebrado|montagem/i.test(
         lower,
       ))
   ) {
@@ -828,7 +830,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Explica uso com cuidado',
       emoji: '✓',
       instruction:
-        'STANCE: responda especificamente a dúvida de uso, montagem, compatibilidade ou peça do produto. Use só o que aparece no histórico/contexto; se não tiver certeza, diga que vai verificar com a equipe para orientar corretamente. Se o comprador já nomeou a peça ou cor (ex: pezinho, pratinho marrom), use essa informação e NÃO peça para confirmar de novo. NÃO direcione para Shopee, NÃO fale de reembolso e NÃO invente instruções técnicas.',
+        'STANCE: responda especificamente a dúvida de uso, montagem, compatibilidade ou peça do produto. Use só o que aparece no histórico/contexto; se não tiver certeza, diga que vai verificar com a equipe para orientar corretamente. Se o comprador já nomeou a peça ou cor (ex: haste, gancho, pezinho, pratinho marrom), use essa informação e NÃO peça para confirmar de novo. Se ele perguntou "vende essa haste/gancho igual desse produto?", trate como peça já identificada pelo card e diga que vai verificar/enviar o link correto. NÃO direcione para Shopee, NÃO fale de reembolso e NÃO invente instruções técnicas.',
     },
     {
       value: 'check_part',
@@ -836,7 +838,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Verifica reposição/peça',
       emoji: '🔎',
       instruction:
-        'STANCE: se o comprador perguntou sobre peça avulsa, peça faltante ou reposição, acolha e fale da peça específica já citada (ex: pezinho, pratinho, rodinha). Se a peça já foi citada, NÃO pergunte "qual parte quebrou" nem "qual peça falta"; diga que vai verificar disponibilidade/reposição dessa peça, ou use a instrução do vendedor se ele já confirmou que tem. Peça foto/cor/modelo só se isso ainda não estiver claro no histórico ou no pedido. NÃO peça código do pedido.',
+        'STANCE: se o comprador perguntou sobre peça avulsa, peça faltante ou reposição, acolha e fale da peça específica já citada (ex: haste, gancho, pezinho, pratinho, rodinha). Se a peça já foi citada, NÃO pergunte "qual parte quebrou" nem "qual peça falta"; diga que vai verificar disponibilidade/reposição dessa peça, ou use a instrução do vendedor se ele já confirmou que tem. Peça foto/cor/modelo só se isso ainda não estiver claro no histórico ou no pedido. NÃO peça código do pedido.',
     },
     {
       value: 'confirm_detail',
@@ -1322,7 +1324,7 @@ function sellerDraftInstruction(customInstruction: string): string {
     'SE O RASCUNHO DISSER QUE O CLIENTE JÁ ABRIU PEDIDO/SOLICITAÇÃO DE DEVOLUÇÃO: a resposta final precisa dizer isso de forma natural ("vi que você já abriu a solicitação de devolução pelo app da Shopee"). NÃO peça foto/vídeo, NÃO volte para diagnóstico, NÃO diga "vou verificar" como se a devolução ainda não existisse e NÃO prometa "vou acompanhar/ficar atenta por aqui"; oriente acompanhar pelo app ou falar com o suporte da Shopee.',
     'SE O RASCUNHO DISSER QUE NOVAS UNIDADES FORAM INCLUÍDAS/CHEGARAM/ESTÃO DISPONÍVEIS: trate como disponibilidade atual. Convide o cliente a fazer/finalizar o pedido com naturalidade. NÃO transforme isso em "vou avisar quando atualizar", "fico de olho", "deixo por dentro" ou acompanhamento futuro.',
     'SE O RASCUNHO DISSER QUE TEMOS UMA COR/VARIAÇÃO ESPECÍFICA: preserve a cor do rascunho como verdade da loja. Se o comprador pediu outra cor, responda com naturalidade que essa outra não temos/no momento não aparece disponível, mas temos a cor informada pelo vendedor. NÃO diga que vamos separar a cor pedida pelo comprador se o rascunho trouxe outra cor.',
-    'SE O RASCUNHO DISSER QUE O PEDIDO/PRODUTO JÁ FOI ENVIADO, ENVIAMOS HOJE, FIZEMOS O ENVIO HOJE, POSTAMOS OU DESPACHAMOS: preserve isso como fato concluído. A resposta final deve dizer que já foi enviado/que o envio foi feito hoje, de forma natural. NÃO transforme em "vamos separar", "vou priorizar", "vou tentar enviar hoje", "vou deixar preparado" ou qualquer ação futura.',
+    'SE O RASCUNHO DISSER QUE O PEDIDO/PRODUTO JÁ FOI ENVIADO, ENVIAMOS HOJE, FIZEMOS O ENVIO HOJE, POSTAMOS OU DESPACHAMOS: preserve isso como fato concluído. A resposta final deve dizer que já foi enviado/que o envio foi feito hoje, de forma natural. NÃO transforme em "vamos separar", "vou priorizar", "vou tentar enviar hoje", "vou deixar preparado" ou qualquer ação futura. Se o comprador pediu cor/quantidade depois disso, NÃO diga que a preferência ficou registrada e NÃO fale em alterar/mudar pedido; apenas confirme que já foi enviado e feche com disponibilidade.',
     'POLÍTICA DE DEVOLUÇÃO: nunca mencione "reembolso" nem "estorno" na resposta final. Se o rascunho ou o cliente usar essa palavra, converta para "pedido/solicitação de devolução pelo app da Shopee" ou "suporte da Shopee".',
     mustKeep,
     closingGuardrail,
@@ -1363,6 +1365,8 @@ function smartPlannerContract(args: {
     '- Comprador: "o meu pedido foi entregue hj" => ação delivered_positive_close. Responda "Que bom que chegou", agradeça o aviso e feche com disponibilidade. Proibido rastreio, transportadora, suporte Shopee, devolução.',
     '- Comprador: "não recebi / deu baixa sem entregar / entrega atrasada" => ação logistics_support. Peça desculpa, diga que a loja não tem contato direto com a transportadora, oriente rastrear no app e diga que vai enviar o botão do suporte da Shopee.',
     '- Comprador: "confirma a cor cinza, se não tiver me avisa, não mandar aleatória" => ação order_preference. Confirme com ação concreta: vamos separar/enviar/seguir a cor pedida/cinza e, se houver qualquer problema com essa cor, avisaremos antes de enviar. Proibido responder só "vou considerar/anotar" e proibido pedir para confirmar a cor de novo.',
+    '- Histórico: atendente já disse "no branco não temos, temos bege" e comprador respondeu "estava querendo branco" => NÃO prometa branco. Responda que infelizmente branco não temos mesmo no momento e ofereça ajuda com outra opção.',
+    '- Comprador: "você vende essa haste igual desse produto?" com card/produto visível => ação product_usage. A peça já foi identificada como haste; não peça confirmação de qual peça é. Diga que vai verificar/enviar o link correto da haste/peça.',
     '- Comprador só mandou produto/card sem texto => ação product_card_only. Pergunte o que ele quer confirmar sobre o produto de forma natural, variando estrutura entre as 3 opções. Proibido confirmar estoque/disponibilidade.',
     '- Comprador agradeceu ou disse "ok/deu certo" => ação de fechamento. Responda curto, sem retomar produto/pedido/suporte.',
     'O JSON final deve incluir um campo "plan" resumindo essa análise e um array "stances". O campo "plan" é para auditoria; os textos em "stances" devem seguir o plano.',
@@ -1434,6 +1438,8 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
     case 'specs_question':
       return [
         'SITUAÇÃO: dúvida de uso, montagem, peça, compatibilidade ou especificação. Responda só com informação visível/confirmada; se faltar dado técnico, diga que vai verificar para não passar orientação errada.',
+        'REGRA DE PEÇA JÁ NOMEADA: se o comprador escreveu haste, gancho, rodinha, pezinho, pratinho, tampa ou outra peça, essa peça já está identificada. Não peça para confirmar "qual peça/parte"; responda usando a peça e o produto visível.',
+        'EXEMPLO: "você vende essa haste igual desse produto?" com card do produto => diga que vai verificar/enviar o link correto da haste/peça desse produto. Não pergunte se é a haste/gancho do próprio produto.',
       ];
     case 'yes_no_question':
     case 'open_question':

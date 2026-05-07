@@ -216,24 +216,23 @@ assertIssue('sent draft should not become future action', result, 'missing_sent_
 assertIssue('sent draft should not become future separation', result, 'sent_draft_changed_to_future');
 result = validateSuggestionPayload({
   raw: payload([
+    'Oi! Vi seu pedido do Kit 2 Saboneteiras e te aviso que ele já foi enviado ontem. Então, por aqui não consigo alterar o envio agora. A preferência por 2 pretas fica registrada.',
     'Entendi direitinho: 2 unidades na cor preta. Vou deixar preparado para tentar seguir com o envio hoje e aviso antes se tiver qualquer problema.',
     'Certo, vamos priorizar 2 unidades na cor preta no envio de hoje.',
-    'Pode deixar! Vamos separar 2 unidades na cor preta.',
   ]),
   plan: basePlan('order_preference'),
   context: sentDraftContext,
   requestedStanceKeys: ['k1', 'k2', 'k3'],
 });
 assertIssue('sent today draft catches prepared future wording', result, 'sent_draft_changed_to_future');
+assertIssue('sent today draft should not retain late preference', result, 'sent_draft_kept_late_preference');
 fallback = buildDeterministicSuggestionPayload({
   plan: basePlan('order_preference'),
   context: sentDraftContext,
   requestedStanceKeys: ['k1', 'k2', 'k3'],
 });
 assertIncludes('sent draft fallback preserves sent', fallback, 'Ja foi enviado');
-assertIncludes('sent draft fallback quantity', fallback, '2 unidades');
-assertIncludes('sent draft fallback color', fallback, 'preta');
-if (/vamos separar|priorizar o envio|tentar enviar|caso nao seja possivel separar/i.test(fallback)) {
+if (/2 unidades|preta|prefer[eê]ncia|registrad|alterar|mudar|vamos separar|priorizar o envio|tentar enviar|caso nao seja possivel separar/i.test(fallback)) {
   throw new Error(`sent draft fallback should not turn into future action: ${fallback}`);
 }
 
@@ -264,6 +263,67 @@ assertIncludes('color alternative fallback keeps draft color', fallback, 'bege')
 assertIncludes('color alternative fallback references requested color', fallback, 'branco');
 if (/vamos separar na cor branco|preparar na cor branco|enviar branco/i.test(fallback)) {
   throw new Error(`color alternative fallback should not promise requested unavailable color: ${fallback}`);
+}
+
+const deniedWhiteContext: SuggestionQualityContext = {
+  intent: 'order_preference',
+  messages: [
+    {
+      role: 'assistant',
+      content:
+        'No branco, no momento não temos, mas temos na cor bege. Posso ajudar com essa cor se ela servir.',
+    },
+    { role: 'user', content: 'Estava querendo branco' },
+  ],
+  product: { title: 'Kit 6 Vasos de Parede 3,4L Plástico Resistente' },
+};
+result = validateSuggestionPayload({
+  raw: payload([
+    'Pode deixar! Vamos separar na cor branco para o seu pedido.',
+    'Entendi, vou enviar branco se tiver no estoque.',
+    'Certo, vamos preparar na cor branco.',
+  ]),
+  plan: basePlan('order_preference'),
+  context: deniedWhiteContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('denied white should be acknowledged', result, 'missing_denied_color_ack');
+assertIssue('denied white should not be promised', result, 'denied_color_promised');
+fallback = buildDeterministicSuggestionPayload({
+  plan: basePlan('order_preference'),
+  context: deniedWhiteContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIncludes('denied white fallback keeps white', fallback, 'branco');
+assertIncludes('denied white fallback says no stock', fallback, 'nao temos');
+if (/vamos separar|enviar branco|mandar branco|preparar.*branco|temos branco/i.test(fallback)) {
+  throw new Error(`denied white fallback should not promise unavailable color: ${fallback}`);
+}
+
+const namedPartContext: SuggestionQualityContext = {
+  intent: 'product_usage',
+  messages: [{ role: 'user', content: 'Ola, voce vende essa haste igual desse vaso?' }],
+  product: { title: 'Kit Vasos Cuia N28 4,4L Suspensos com Gancho' },
+};
+result = validateSuggestionPayload({
+  raw: payload([
+    'Só me confirma se você quer a haste/gancho do próprio vaso cuia.',
+    'Qual peça você precisa para esse vaso?',
+    'Me fala qual parte que eu vejo certinho.',
+  ]),
+  plan: basePlan('product_usage'),
+  context: namedPartContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('named part should not ask again', result, 'named_part_asked_again');
+fallback = buildDeterministicSuggestionPayload({
+  plan: basePlan('product_usage'),
+  context: namedPartContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIncludes('named part fallback mentions haste', fallback, 'haste');
+if (/me confirma|qual peça|qual peca|qual parte/i.test(fallback)) {
+  throw new Error(`named part fallback should not ask what part was requested: ${fallback}`);
 }
 
 const gratitudeContext: SuggestionQualityContext = {

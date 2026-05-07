@@ -612,6 +612,24 @@ function draftConfirmsAvailability(
 
 const SUPPORT_COLOR_PATTERN =
   '(?:bege|branco|branca|cinza|preto|preta|marrom|azul|verde|vermelho|vermelha|rosa|amarelo|amarela|grafite|transparente)';
+const SUPPORT_COLOR_TERMS = [
+  'bege',
+  'branco',
+  'branca',
+  'cinza',
+  'preto',
+  'preta',
+  'marrom',
+  'azul',
+  'verde',
+  'vermelho',
+  'vermelha',
+  'rosa',
+  'amarelo',
+  'amarela',
+  'grafite',
+  'transparente',
+];
 
 function draftConfirmsColorAvailability(
   context: ReturnType<typeof inferSuggestionContextFromMessages>,
@@ -626,6 +644,59 @@ function draftConfirmsColorAvailability(
       draft,
     )
   );
+}
+
+function buyerKnownColors(context: ReturnType<typeof inferSuggestionContextFromMessages>): string[] {
+  const buyer = normalizeSupportText(focusBuyerMessage(context));
+  const variant = normalizeSupportText(context?.order?.item?.variant);
+  const haystack = [buyer, variant].filter(Boolean).join(' ');
+  return SUPPORT_COLOR_TERMS.filter((color) => new RegExp(`\\b${color}\\b`).test(haystack));
+}
+
+function assistantDeniedColors(
+  context: ReturnType<typeof inferSuggestionContextFromMessages>,
+): string[] {
+  const denied = new Set<string>();
+  const assistantMessages = (context?.messages ?? []).filter((message) => message.role === 'assistant');
+  for (const message of assistantMessages) {
+    const text = normalizeSupportText(message.content);
+    if (!text) continue;
+    for (const color of SUPPORT_COLOR_TERMS) {
+      const colorPattern = color.replace(/\s+/g, '\\s+');
+      const beforeDenial = new RegExp(
+        `\\b(?:no|na|em|cor|na cor)?\\s*${colorPattern}\\b.{0,90}\\b(?:nao temos|nao tem|nao trabalhamos|sem estoque|indisponivel|nao esta disponivel|nao disponivel)\\b`,
+      );
+      const denialBefore = new RegExp(
+        `\\b(?:nao temos|nao tem|nao trabalhamos|sem estoque|indisponivel|nao esta disponivel|nao disponivel)\\b.{0,90}\\b${colorPattern}\\b`,
+      );
+      if (beforeDenial.test(text) || denialBefore.test(text)) denied.add(color);
+    }
+  }
+  return [...denied];
+}
+
+function repeatedDeniedBuyerColor(
+  context: ReturnType<typeof inferSuggestionContextFromMessages>,
+): string | null {
+  const buyerColors = buyerKnownColors(context);
+  if (!buyerColors.length) return null;
+  const deniedColors = assistantDeniedColors(context);
+  return deniedColors.find((color) => buyerColors.includes(color)) ?? null;
+}
+
+function buyerKnownPart(context: ReturnType<typeof inferSuggestionContextFromMessages>): string | null {
+  const buyer = normalizeSupportText(focusBuyerMessage(context));
+  const match = buyer.match(/\b(haste|hastes|gancho|ganchos|pezinho|pezinhos|rodinha|rodinhas|pratinho|pratinhos|tampa|tampas|trava|travas)\b/);
+  const part = match?.[1];
+  if (!part) return null;
+  if (part === 'hastes') return 'haste';
+  if (part === 'ganchos') return 'gancho';
+  if (part === 'pezinhos') return 'pezinho';
+  if (part === 'rodinhas') return 'rodinha';
+  if (part === 'pratinhos') return 'pratinho';
+  if (part === 'tampas') return 'tampa';
+  if (part === 'travas') return 'trava';
+  return part;
 }
 
 function draftConfirmsShipment(
@@ -669,6 +740,8 @@ function fallbackSuggestionPlan(
   const shipmentDraft = draftConfirmsShipment(context);
   const colorAvailabilityDraft = draftConfirmsColorAvailability(context);
   const availabilityDraft = draftConfirmsAvailability(context);
+  const deniedBuyerColor = repeatedDeniedBuyerColor(context);
+  const buyerPart = buyerKnownPart(context);
   const sendRequest =
     /\b(?:pode|consegue|conseguem|tem como|favor|por favor|quero|queria|preciso)\b.{0,80}\b(?:enviar|mandar|separar|postar)\b/.test(
       lower,
@@ -681,7 +754,9 @@ function fallbackSuggestionPlan(
       lower,
     );
   const action: SuggestionPlan['action'] =
-    openedReturnDraft
+    deniedBuyerColor
+      ? 'product_question'
+      : openedReturnDraft
       ? 'return_or_broken_transport'
       : shipmentDraft
         ? 'order_preference'
@@ -689,6 +764,8 @@ function fallbackSuggestionPlan(
         ? 'order_preference'
       : availabilityDraft
         ? 'product_question'
+      : buyerPart && /\b(vende|vender|tem|igual|separado|avuls|avulsa|avulso)\b/.test(lower)
+        ? 'product_usage'
       : /\b(entregue|chegou)\b/.test(lower) && !/\b(nao|n|não)\s+(recebi|chegou)\b/.test(lower)
       ? 'delivered_positive_close'
       : (sendRequest && preferenceDetail) ||
@@ -720,6 +797,13 @@ function fallbackSuggestionPlan(
     forbidden_topics:
       shipmentDraft
         ? ['vamos separar', 'vou separar', 'priorizar envio', 'tentar enviar', 'caso nao seja possivel separar']
+        : deniedBuyerColor
+        ? [
+            'vamos separar',
+            `enviar ${deniedBuyerColor}`,
+            `mandar ${deniedBuyerColor}`,
+            `preparar ${deniedBuyerColor}`,
+          ]
         : colorAvailabilityDraft
           ? ['seguir cor pedida pelo comprador se o rascunho trouxe outra cor', 'inventar disponibilidade de outra cor']
         : availabilityDraft
@@ -732,8 +816,10 @@ function fallbackSuggestionPlan(
     safe_next_step:
       action === 'return_or_broken_transport' && openedReturnDraft
         ? 'pedir desculpas, reconhecer que a solicitação de devolução já foi aberta pelo app da Shopee, orientar o comprador a acompanhar pelo app/suporte da Shopee e não prometer acompanhamento ativo pela loja'
+        : deniedBuyerColor
+          ? `reconhecer que ${deniedBuyerColor} infelizmente nao temos mesmo, nao prometer separar/enviar essa cor e fechar oferecendo ajuda com outra opcao`
         : shipmentDraft
-          ? 'informar que o pedido/produto ja foi enviado, preservando cor/quantidade quando aparecerem no contexto; nao transformar em acao futura'
+          ? 'informar que o pedido/produto ja foi enviado; nao retomar preferencia nova do comprador, nao falar em alterar pedido e nao transformar em acao futura'
         : colorAvailabilityDraft
           ? 'informar a cor/variacao disponivel no rascunho do vendedor; se o comprador pediu outra cor, apresentar a alternativa sem prometer a cor pedida'
         : availabilityDraft
@@ -742,6 +828,8 @@ function fallbackSuggestionPlan(
         ? 'agradecer o aviso, demonstrar alívio e fechar com disponibilidade'
         : action === 'order_preference'
           ? 'confirmar que a preferência será seguida e avisar antes caso não seja possível'
+          : buyerPart && action === 'product_usage'
+          ? `responder sobre ${buyerPart} ja mencionada, sem pedir confirmacao da peca novamente`
           : 'responder diretamente à última mensagem usando somente fatos visíveis',
     confidence: 0.35,
   };
@@ -796,6 +884,8 @@ function coerceSuggestionPlanFromContext(
   const shipmentDraft = draftConfirmsShipment(context);
   const colorAvailabilityDraft = draftConfirmsColorAvailability(context);
   const availabilityDraft = draftConfirmsAvailability(context);
+  const deniedBuyerColor = repeatedDeniedBuyerColor(context);
+  const buyerPart = buyerKnownPart(context);
   const orderStatus = normalizeSupportText(context?.order?.status);
   const productTitle =
     compactContextText(
@@ -852,16 +942,28 @@ function coerceSuggestionPlanFromContext(
   let safeNextStep = plan.safe_next_step;
   let forbiddenTopics = plan.forbidden_topics;
 
-  if (shipmentDraft) {
+  if (deniedBuyerColor) {
+    action = 'product_question';
+    safeNextStep = `reconhecer que ${deniedBuyerColor} infelizmente nao temos mesmo, nao prometer separar/enviar essa cor e fechar oferecendo ajuda com outra opcao`;
+    forbiddenTopics = [
+      'vamos separar',
+      `enviar ${deniedBuyerColor}`,
+      `mandar ${deniedBuyerColor}`,
+      `preparar ${deniedBuyerColor}`,
+    ];
+  } else if (shipmentDraft) {
     action = 'order_preference';
     safeNextStep =
-      'informar que o pedido/produto ja foi enviado, preservando cor/quantidade quando aparecerem no contexto; nao transformar em acao futura';
+      'informar que o pedido/produto ja foi enviado; nao retomar preferencia nova do comprador, nao falar em alterar pedido e nao transformar em acao futura';
     forbiddenTopics = [
       'vamos separar',
       'vou separar',
       'priorizar envio',
       'tentar enviar',
       'caso nao seja possivel separar',
+      'preferência fica registrada',
+      'alterar pedido',
+      'mudar o envio',
     ];
   } else if (colorAvailabilityDraft) {
     action = 'order_preference';
@@ -922,9 +1024,16 @@ function coerceSuggestionPlanFromContext(
     action = 'product_card_only';
     safeNextStep = `perguntar de forma natural qual dúvida o comprador tem sobre ${productTitle}`;
     forbiddenTopics = ['estoque', 'disponibilidade', 'catálogo', 'venda garantida', 'peça interna sem ser perguntada'];
+  } else if (buyerPart && /\b(vende|vender|tem|igual|separado|avuls|avulsa|avulso)\b/.test(lower)) {
+    action = 'product_usage';
+    safeNextStep = `responder sobre ${buyerPart} ja mencionada pelo comprador, sem pedir confirmacao da peça novamente`;
+    forbiddenTopics = ['pedir confirmação da peça já mencionada', 'qual parte', 'qual peça'];
   }
 
-  if (!action || action === plan.action) return plan;
+  const shouldForcePlan =
+    Boolean(deniedBuyerColor || shipmentDraft || colorAvailabilityDraft || availabilityDraft) ||
+    Boolean(buyerPart && action === 'product_usage');
+  if (!action || (action === plan.action && !shouldForcePlan)) return plan;
   return {
     ...plan,
     action,
@@ -959,6 +1068,8 @@ function buildSuggestionAnalysisMessages(params: {
   const customInstruction = compactContextText(context?.customInstruction, 500);
   const snapshot = context?.contextSnapshot;
   const currentTurn = currentBuyerTurnText(context);
+  const deniedBuyerColor = repeatedDeniedBuyerColor(context);
+  const buyerPart = buyerKnownPart(context);
   const facts = (context?.order?.facts ?? [])
     .map((fact) => compactContextText(fact, 180))
     .filter(Boolean)
@@ -1007,7 +1118,13 @@ function buildSuggestionAnalysisMessages(params: {
           ? 'Se o rascunho diz que temos uma cor/variação específica, preserve essa cor como verdade da loja. Se o comprador pediu outra cor, apresente a alternativa do rascunho e não prometa a cor pedida pelo comprador.'
           : '',
         customInstruction && draftConfirmsShipment(context)
-          ? 'Se o rascunho diz que já foi enviado, enviamos hoje, fizemos o envio hoje, postamos ou despachamos, preserve isso como fato concluído. Não transforme em "vamos separar", "priorizar envio", "tentar enviar hoje" ou qualquer ação futura.'
+          ? 'Se o rascunho diz que já foi enviado, enviamos hoje, fizemos o envio hoje, postamos ou despachamos, preserve isso como fato concluído. Não transforme em "vamos separar", "priorizar envio", "tentar enviar hoje" ou qualquer ação futura. Se o comprador pediu cor/quantidade depois disso, NÃO diga que a preferência ficou registrada e NÃO fale em alterar/mudar pedido; apenas confirme que já foi enviado e feche com disponibilidade.'
+          : '',
+        deniedBuyerColor
+          ? `Memória crítica: a loja já informou que NÃO tem ${deniedBuyerColor}, e o comprador voltou a insistir nessa cor. A resposta correta deve reconhecer que infelizmente ${deniedBuyerColor} não temos mesmo no momento. Proibido prometer separar, enviar, mandar ou preparar ${deniedBuyerColor}.`
+          : '',
+        buyerPart
+          ? `Peça já mencionada pelo comprador: ${buyerPart}. Se a pergunta for sobre venda/reposição dessa peça no produto visível, NÃO peça confirmação da peça de novo; responda usando ${buyerPart}.`
           : '',
         orderTitle ? `Produto do pedido: ${orderTitle}` : '',
         orderStatus ? `Status do pedido: ${orderStatus}` : '',
@@ -1020,6 +1137,8 @@ function buildSuggestionAnalysisMessages(params: {
         '- Se o comprador mandou várias bolhas seguidas, analise o turno inteiro como uma única mensagem. Ex.: "Pode enviar hj, por favor? 2 pretas" é order_preference, não produto sem pergunta.',
         '- Se o comprador disse que o pedido/produto foi entregue ou chegou, e não disse que falta receber, é delivered_positive_close.',
         '- Se o comprador só pediu para confirmar cor/variação e não mandar aleatória, é order_preference.',
+        '- Se a loja já negou uma cor/variação no histórico e o comprador insiste nela, NÃO é nova preferência operacional: reconheça a indisponibilidade e ofereça ajuda com alternativa.',
+        '- Se o comprador perguntou por uma peça específica visível no produto/card, como haste ou gancho, responda sobre essa peça; não peça para confirmar a peça novamente.',
         '- Se o comprador disse que não recebeu, atrasou, deu baixa sem entregar ou pergunta logística, é logistics_support.',
         '- Se o produto chegou quebrado/avariado com pedido de devolução, é return_or_broken_transport.',
         '- Se só agradeceu/ok/deu certo, é fechamento curto.',

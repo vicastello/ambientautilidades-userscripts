@@ -136,6 +136,25 @@ const COLOR_TERMS = [
   'aleatorio',
 ];
 
+const PART_TERMS = [
+  'gancho',
+  'ganchos',
+  'haste',
+  'hastes',
+  'pezinho',
+  'pezinhos',
+  'pratinho',
+  'pratinhos',
+  'prato',
+  'pratos',
+  'rodinha',
+  'rodinhas',
+  'tampa',
+  'tampas',
+  'trava',
+  'travas',
+];
+
 const STOPWORDS = new Set([
   'com',
   'para',
@@ -365,6 +384,51 @@ function buyerKnownColors(context: SuggestionQualityContext | null | undefined):
   return COLOR_TERMS.filter((color) => haystack.includes(color));
 }
 
+function assistantDeniedColors(context: SuggestionQualityContext | null | undefined): string[] {
+  const denied = new Set<string>();
+  const assistantMessages = (context?.messages ?? []).filter((message) => message.role === 'assistant');
+  for (const message of assistantMessages) {
+    const text = normalize(message.content);
+    if (!text) continue;
+    for (const color of COLOR_TERMS) {
+      const colorPattern = color.replace(/\s+/g, '\\s+');
+      const beforeDenial = new RegExp(
+        `\\b(?:no|na|em|cor|na cor)?\\s*${colorPattern}\\b.{0,90}\\b(?:nao temos|nao tem|nao trabalhamos|sem estoque|indisponivel|nao esta disponivel|nao disponivel)\\b`,
+      );
+      const denialBefore = new RegExp(
+        `\\b(?:nao temos|nao tem|nao trabalhamos|sem estoque|indisponivel|nao esta disponivel|nao disponivel)\\b.{0,90}\\b${colorPattern}\\b`,
+      );
+      if (beforeDenial.test(text) || denialBefore.test(text)) denied.add(color);
+    }
+  }
+  return [...denied];
+}
+
+function repeatedDeniedBuyerColor(context: SuggestionQualityContext | null | undefined): string | null {
+  const buyerColors = buyerKnownColors(context);
+  if (!buyerColors.length) return null;
+  const deniedColors = assistantDeniedColors(context);
+  return deniedColors.find((color) => buyerColors.includes(color)) ?? null;
+}
+
+function buyerKnownParts(context: SuggestionQualityContext | null | undefined): string[] {
+  const buyer = normalize(currentBuyerTurnText(context) || lastBuyerText(context));
+  return PART_TERMS.filter((part) => new RegExp(`\\b${part}\\b`).test(buyer));
+}
+
+function buyerPrimaryPart(context: SuggestionQualityContext | null | undefined): string | null {
+  const part = buyerKnownParts(context)[0] ?? null;
+  if (!part) return null;
+  if (part === 'ganchos') return 'gancho';
+  if (part === 'hastes') return 'haste';
+  if (part === 'pezinhos') return 'pezinho';
+  if (part === 'pratinhos' || part === 'pratos') return 'pratinho';
+  if (part === 'rodinhas') return 'rodinha';
+  if (part === 'tampas') return 'tampa';
+  if (part === 'travas') return 'trava';
+  return part;
+}
+
 function draftKnownColors(context: SuggestionQualityContext | null | undefined): string[] {
   const draft = normalize(customInstructionText(context));
   if (!draft) return [];
@@ -425,6 +489,8 @@ function quantityMentionedInText(quantity: string, normalizedText: string): bool
 
 function availabilitySubject(context: SuggestionQualityContext | null | undefined): string {
   const haystack = contextText(context);
+  if (/\bhastes?\b/.test(haystack)) return 'haste';
+  if (/\bganchos?\b/.test(haystack)) return 'gancho';
   if (/\brodinhas?\b/.test(haystack)) return 'rodinhas da fruteira';
   if (/\bp[eé]zinhos?\b|\bpezinhos?\b/.test(haystack)) return 'pezinhos da fruteira';
   if (/\bpratinhos?\b/.test(haystack)) return 'pratinhos';
@@ -483,6 +549,8 @@ function validateActionSpecificText(params: {
   const { text, stanceKey, plan, context, issues } = params;
   const normalized = normalize(text);
   const shipmentDraft = draftConfirmsShipment(context);
+  const deniedBuyerColor = repeatedDeniedBuyerColor(context);
+  const buyerPart = buyerPrimaryPart(context);
 
   for (const forbidden of plan.forbidden_topics ?? []) {
     if (forbidden && normalize(forbidden) && normalized.includes(normalize(forbidden))) {
@@ -621,6 +689,40 @@ function validateActionSpecificText(params: {
       );
     }
   }
+  if (deniedBuyerColor) {
+    const colorPattern = new RegExp(`\\b${deniedBuyerColor}\\b`);
+    if (
+      !colorPattern.test(normalized) ||
+      !hasAny(
+        text,
+        /\b(?:infelizmente|no momento|realmente|mesmo|nao temos|nao tem|sem estoque|indisponivel|nao esta disponivel)\b/,
+      )
+    ) {
+      pushIssue(
+        issues,
+        'missing_denied_color_ack',
+        `A loja ja informou que nao tem ${deniedBuyerColor}; a resposta precisa reconhecer essa negativa em vez de tratar como pedido novo.`,
+        'error',
+        stanceKey,
+      );
+    }
+    if (
+      hasAny(
+        text,
+        new RegExp(
+          `\\b(?:vamos|vou|iremos|deixo|deixar|seguiremos|pode deixar)\\b.{0,70}\\b(?:separar|enviar|mandar|preparar|seguir|priorizar)\\b.{0,70}\\b${deniedBuyerColor}\\b|\\b${deniedBuyerColor}\\b.{0,70}\\b(?:vamos|vou|iremos|deixo|deixar|seguiremos)\\b.{0,70}\\b(?:separar|enviar|mandar|preparar|seguir|priorizar)\\b`,
+        ),
+      )
+    ) {
+      pushIssue(
+        issues,
+        'denied_color_promised',
+        `Resposta prometeu separar/enviar ${deniedBuyerColor}, mas o historico ja negou essa cor.`,
+        'error',
+        stanceKey,
+      );
+    }
+  }
   if (shipmentDraft) {
     if (!hasAny(text, /\b(ja foi enviado|ja enviado|ja enviamos|foi enviado|enviado hoje|enviamos hoje|fizemos o envio|envio foi feito|envio feito|pedido ja saiu|pedido saiu|despachad|postad)\b/)) {
       pushIssue(
@@ -641,6 +743,20 @@ function validateActionSpecificText(params: {
         issues,
         'sent_draft_changed_to_future',
         'Rascunho de envio concluido nao pode virar promessa futura de separar/priorizar/tentar enviar.',
+        'error',
+        stanceKey,
+      );
+    }
+    if (
+      hasAny(
+        text,
+        /\b(?:alterar|mudar|ajustar|trocar)\b.{0,40}\b(?:pedido|envio|cor|preferencia|preferência)\b|\b(?:preferencia|preferência)\b.{0,40}\b(?:registrad|anotad|considerad)\b|\b(?:2\s+pretas?|2\s+unidades?\s+na\s+cor\s+preta|na\s+cor\s+preta)\b/,
+      )
+    ) {
+      pushIssue(
+        issues,
+        'sent_draft_kept_late_preference',
+        'Quando o rascunho informa que ja foi enviado, nao retome preferencia nova do comprador nem fale em alterar/registrar pedido.',
         'error',
         stanceKey,
       );
@@ -697,6 +813,9 @@ function validateActionSpecificText(params: {
       break;
     }
     case 'order_preference': {
+      if (shipmentDraft || deniedBuyerColor) {
+        break;
+      }
       const draftColors = draftKnownColors(context);
       const colors = draftColors.length ? draftColors : buyerKnownColors(context);
       const quantities = buyerKnownQuantities(context);
@@ -766,6 +885,34 @@ function validateActionSpecificText(params: {
           'error',
           stanceKey,
         );
+      }
+      break;
+    }
+    case 'product_usage': {
+      if (buyerPart) {
+        if (!normalized.includes(buyerPart)) {
+          pushIssue(
+            issues,
+            'missing_named_part_reference',
+            `Comprador ja mencionou a peça "${buyerPart}"; a resposta precisa usar esse fato.`,
+            'error',
+            stanceKey,
+          );
+        }
+        if (
+          hasAny(
+            text,
+            /\b(?:me confirma|confirma pra mim|pode confirmar|so confirma|só confirma|qual parte|qual peca|qual peça|qual delas|qual item)\b/,
+          )
+        ) {
+          pushIssue(
+            issues,
+            'named_part_asked_again',
+            'Comprador ja mencionou a peça; nao peça confirmacao generica da peça/parte novamente.',
+            'error',
+            stanceKey,
+          );
+        }
       }
       break;
     }
@@ -1046,6 +1193,8 @@ export function buildDeterministicSuggestionPayload(params: {
   const openedReturn = draftMentionsOpenedReturn(params.context);
   const shipmentDraft = draftConfirmsShipment(params.context);
   const colorAvailabilityDraft = draftConfirmsColorAvailability(params.context);
+  const deniedBuyerColor = repeatedDeniedBuyerColor(params.context);
+  const buyerPart = buyerPrimaryPart(params.context);
 
   if (colorAvailabilityDraft && color) {
     const requestedColor = buyerColors.find((buyerColor) => buyerColor !== color);
@@ -1059,12 +1208,19 @@ export function buildDeterministicSuggestionPayload(params: {
     ]);
   }
 
-  if (shipmentDraft) {
-    const suffix = preferenceParts.length ? `: ${preference}` : '';
+  if (deniedBuyerColor) {
     return payloadFromTexts(params.requestedStanceKeys, [
-      `Pode deixar! Ja foi enviado hoje${suffix}, como voce pediu. Se precisar de mais alguma coisa, estamos a disposicao.`,
-      `Passando para confirmar: o pedido ja foi enviado${suffix}. Qualquer coisa, pode chamar por aqui.`,
-      `Fica tranquilo, ja enviamos${suffix}. Se precisar de algo mais, seguimos a disposicao.`,
+      `Infelizmente ${deniedBuyerColor} nao temos mesmo no momento. Se precisar de ajuda com outra opcao, estou a disposicao.`,
+      `No ${deniedBuyerColor}, realmente nao temos agora. Se outra cor servir ou se precisar de outra ajuda, posso te atender por aqui.`,
+      `Entendo. ${deniedBuyerColor} infelizmente nao temos no momento; qualquer coisa, sigo a disposicao para ajudar.`,
+    ]);
+  }
+
+  if (shipmentDraft) {
+    return payloadFromTexts(params.requestedStanceKeys, [
+      'Oi! O pedido ja foi enviado. Agora e so acompanhar a entrega pelo app da Shopee. Se precisar de algo mais, pode me chamar.',
+      'Passando para confirmar: seu pedido ja saiu para envio. Qualquer coisa, sigo a disposicao por aqui.',
+      'Seu pedido ja foi enviado, ta? Agora ele segue o fluxo de entrega pela Shopee.',
     ]);
   }
 
@@ -1143,6 +1299,19 @@ export function buildDeterministicSuggestionPayload(params: {
         `Poxa, sinto muito pelo problema com ${product}. Voce pode me enviar uma foto ou video curto mostrando o que aconteceu? Assim eu verifico e te oriento pelo melhor caminho.`,
         `Entendi, sinto muito pelo transtorno. Me manda uma imagem ou video rapido do defeito para eu avaliar certinho e te passar a solucao mais adequada.`,
         `Vamos resolver com cuidado. Se puder, envie uma foto ou video do problema com ${product}; com isso eu consigo verificar e orientar o proximo passo pela loja.`,
+      ]);
+    case 'product_usage':
+      if (buyerPart) {
+        return payloadFromTexts(params.requestedStanceKeys, [
+          `Oi! Entendi, e sobre ${buyerPart} desse produto. Vou verificar o link certinho da peca e te envio por aqui.`,
+          `Temos que conferir ${buyerPart} compativel com esse produto. Vou separar o link correto para nao te mandar a peca errada.`,
+          `Certo, vou verificar ${buyerPart} desse modelo e te mando a opcao correta por aqui.`,
+        ]);
+      }
+      return payloadFromTexts(params.requestedStanceKeys, [
+        `Oi! Me fala o detalhe que voce quer confirmar sobre ${product} que eu vejo certinho.`,
+        `Posso te orientar sobre ${product}. Me manda a duvida principal que eu verifico para voce.`,
+        `Certo, vou te ajudar com ${product}. Me diz o que voce precisa confirmar.`,
       ]);
     default:
       return payloadFromTexts(params.requestedStanceKeys, [

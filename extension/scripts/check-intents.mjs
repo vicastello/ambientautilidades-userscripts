@@ -98,6 +98,12 @@ const cases = [
     intent: 'product_usage',
   },
   {
+    name: 'named haste request from visible product is product_usage',
+    messages: [buyer('Ola, você vende essa haste igual desse vaso?')],
+    hasProduct: true,
+    intent: 'product_usage',
+  },
+  {
     name: 'bare product card asks for buyer doubt',
     messages: [
       buyer('ProdutoKit 2 Vasos Redondos Pequeno 1,5L com Prato Anti-Dengue Plástico Resistente para Jardim e VarandaR$20,90 - R$21,90R$32,90'),
@@ -1245,6 +1251,8 @@ for (const required of [
   'vou priorizar',
   'vou tentar enviar hoje',
   'vou deixar preparado',
+  'NÃO diga que a preferência ficou registrada',
+  'NÃO fale em alterar/mudar pedido',
 ]) {
   if (!sentDraftPrompt.includes(required)) {
     failed += 1;
@@ -1421,6 +1429,33 @@ for (const required of [
   if (!partAlreadyNamedPrompt.includes(required)) {
     failed += 1;
     console.error(`FAIL named-part prompt missing guardrail: ${required}`);
+  }
+}
+
+const hasteAlreadyNamedPrompt = buildBatchPromptMessages({
+  scraped: [buyer('Ola, você vende essa haste igual desse vaso?')],
+  product: {
+    img: '',
+    title: 'Kit Vasos Cuia N28 4,4L Suspensos com Gancho para Pendurar',
+    desc: '',
+  },
+  order: null,
+  intent: 'product_usage',
+  stances: getStancesForIntent('product_usage'),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+
+for (const required of [
+  'peça mencionada: haste',
+  'não peça para confirmar',
+  'vende essa haste/gancho igual desse produto',
+]) {
+  if (!hasteAlreadyNamedPrompt.toLowerCase().includes(required.toLowerCase())) {
+    failed += 1;
+    console.error(`FAIL haste prompt missing guardrail: ${required}`);
   }
 }
 
