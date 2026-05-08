@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit",
     "check:plans": "tsx src/scripts/checkPlans.ts",
     "check:feedback-review": "tsx src/scripts/checkFeedbackReview.ts",
+    "check:conversation-intelligence": "tsx src/scripts/checkConversationIntelligence.ts",
     "check:response-memory": "tsx src/scripts/checkResponseMemory.ts",
     "check:suggestion-planner": "tsx src/scripts/checkSuggestionPlanner.ts",
     "check:suggestion-quality": "tsx src/scripts/checkSuggestionQuality.ts",

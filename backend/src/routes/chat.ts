@@ -25,6 +25,12 @@ import {
 import { sendEmail } from '../lib/email/resend.js';
 import { logger } from '../lib/logger.js';
 import {
+  applyConversationIntelligenceToPlan,
+  buildConversationIntelligenceMessages,
+  deriveConversationIntelligence,
+  type ConversationIntelligenceState,
+} from '../lib/conversationIntelligence.js';
+import {
   buildResponseMemoryMessages,
   inferSuggestionContextFromMessages,
   loadRelevantResponseMemories,
@@ -1191,7 +1197,11 @@ function buildPlanConditioningMessage(plan: SuggestionPlan): ChatMessage {
   };
 }
 
-function shouldSkipLearnedExamplesForPlan(plan: SuggestionPlan): boolean {
+function shouldSkipLearnedExamplesForPlan(
+  plan: SuggestionPlan,
+  intelligence?: ConversationIntelligenceState,
+): boolean {
+  if (intelligence?.memoryPolicy === 'block') return true;
   return (
     plan.action === 'thanks_close' ||
     plan.action === 'acknowledgement_close' ||
@@ -1514,6 +1524,9 @@ router.post(
     const requestedStanceKeys = extractRequestedStanceKeys(incoming);
     const suggestionContext =
       body.suggestionContext ?? inferSuggestionContextFromMessages(incoming);
+    const conversationIntelligence = deriveConversationIntelligence(suggestionContext);
+    const conversationIntelligenceMessages =
+      buildConversationIntelligenceMessages(conversationIntelligence);
     const hasSellerDraft = !!suggestionContext?.customInstruction?.trim();
     const [trainingRows, responseMemories] = await Promise.all([
       loadSuggestionTraining(user.id),
@@ -1524,12 +1537,15 @@ router.post(
     let analysisRes: ProviderResponse | null = null;
     let suggestionPlan = fallbackSuggestionPlan(suggestionContext);
     try {
-      const analysisMessages = buildSuggestionAnalysisMessages({
-        storeName: user.storeName,
-        tone,
-        length,
-        context: suggestionContext,
-      });
+      const analysisMessages = [
+        ...conversationIntelligenceMessages,
+        ...buildSuggestionAnalysisMessages({
+          storeName: user.storeName,
+          tone,
+          length,
+          context: suggestionContext,
+        }),
+      ];
       if (providerId === 'openai') {
         analysisRes = await callOpenAI({
           apiKey,
@@ -1556,8 +1572,12 @@ router.post(
       );
     }
     suggestionPlan = coerceSuggestionPlanFromContext(suggestionPlan, suggestionContext);
+    suggestionPlan = applyConversationIntelligenceToPlan(
+      suggestionPlan,
+      conversationIntelligence,
+    ) as SuggestionPlan;
     const skipLearnedExamples =
-      hasSellerDraft || shouldSkipLearnedExamplesForPlan(suggestionPlan);
+      hasSellerDraft || shouldSkipLearnedExamplesForPlan(suggestionPlan, conversationIntelligence);
     const contextualMemoryMessages = skipLearnedExamples
       ? []
       : buildResponseMemoryMessages(responseMemories);
@@ -1568,6 +1588,7 @@ router.post(
     const assembled: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
       ...visibleContextMessages,
+      ...conversationIntelligenceMessages,
       ...contextualMemoryMessages,
       ...trainingMessages,
       buildPlanConditioningMessage(suggestionPlan),
@@ -1767,6 +1788,7 @@ router.post(
       usedByok: boolean;
       latencyMs: number;
       analysisPlan?: SuggestionPlan;
+      conversationIntelligence?: ConversationIntelligenceState;
       quality?: {
         ok: boolean;
         issues: SuggestionValidationResult['issues'];
@@ -1785,6 +1807,7 @@ router.post(
 
     if (shouldExposeSuggestionDebug(user)) {
       responsePayload.analysisPlan = suggestionPlan;
+      responsePayload.conversationIntelligence = conversationIntelligence;
       responsePayload.quality = {
         ok: suggestionValidation.ok,
         issues: suggestionValidation.issues,
