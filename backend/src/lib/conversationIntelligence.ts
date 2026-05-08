@@ -322,9 +322,20 @@ export function deriveConversationIntelligence(
     /\b(entrega atrasad|demora na entrega|demorando na entrega|atrasou|atrasad[ao]|rastreio|rastreamento|transportadora|nao chegou|n chegou|sera entregue|ser[aá] entregue)\b/.test(
       lower,
     );
+  const futureDeliveryQuestion =
+    /\b(?:sera|vai ser|ser entregue|sera entregue|vai chegar|chega|chegar)\b.{0,40}\b(?:pedido|produto|entregue|entrega)\b/.test(
+      lower,
+    ) ||
+    /\b(?:pedido|produto|entrega)\b.{0,60}\b(?:sera|vai ser|ser entregue|sera entregue|vai chegar|chega|chegar)\b/.test(
+      lower,
+    ) ||
+    /\b(?:gostaria|queria|quero|preciso)\b.{0,80}\b(?:saber|ver)\b.{0,80}\b(?:entregue|entrega|chegar)\b/.test(
+      lower,
+    );
   const deliveredPositive =
     isPositivePurchaseFeedback(lastBuyer) ||
     (!nonReceipt &&
+      !futureDeliveryQuestion &&
       (/\b(?:pedido|produto|compra|encomenda)\b.{0,60}\b(?:foi|esta|ta|consta|aparece|apareceu|chegou)?\s*(?:entregue|chegou)\b/.test(
         lower,
       ) ||

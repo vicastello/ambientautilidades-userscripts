@@ -965,7 +965,7 @@ function validateActionSpecificText(params: {
           stanceKey,
         );
       }
-      if (!hasAny(text, /\b(meus pedidos|rastrear|rastreamento|ver detalhes)\b/)) {
+      if (!hasAny(text, /\b(meus pedidos|rastrear|rastreamento|rastreio|ver detalhes)\b/)) {
         pushIssue(
           issues,
           'missing_tracking_step',
@@ -995,7 +995,12 @@ function validateActionSpecificText(params: {
           stanceKey,
         );
       }
-      if (!hasAny(text, /\b(devolucao pelo app|solicitar devolucao|meus pedidos|suporte da shopee)\b/)) {
+      if (
+        !hasAny(
+          text,
+          /\b(devolucao pelo app|devolucao\b.{0,40}\bapp|solicitacao de devolucao|pedido de devolucao|solicitar devolucao|meus pedidos|suporte da shopee)\b/,
+        )
+      ) {
         pushIssue(
           issues,
           'missing_return_app_step',
@@ -1234,8 +1239,8 @@ export function buildDeterministicSuggestionPayload(params: {
       : `Temos na cor ${color}.`;
     return payloadFromTexts(params.requestedStanceKeys, [
       `Oi! ${requestedClause} Se quiser, posso seguir com essa opção para você.`,
-      `${requestedClause} Posso te ajudar com essa cor se ela servir para o que você precisa.`,
-      `Temos a opção ${color} disponível por aqui. Se você quiser, seguimos com ela.`,
+      `${requestedClause} Se essa cor servir, posso seguir com ela para você.`,
+      `Temos a opção ${color} disponível por aqui. Se você quiser, posso seguir com essa cor.`,
     ]);
   }
 
@@ -1311,7 +1316,7 @@ export function buildDeterministicSuggestionPayload(params: {
         return payloadFromTexts(params.requestedStanceKeys, [
           'Poxa, sinto muito pelo ocorrido com a fruteira. Vi que voce ja abriu a solicitacao de devolucao pelo app da Shopee; agora e importante acompanhar por la. Tambem vou enviar abaixo o botao do suporte da Shopee para facilitar.',
           'Sinto muito mesmo pelo transtorno. Como a solicitacao de devolucao ja foi aberta pelo app da Shopee, o acompanhamento fica por esse fluxo. Se precisar falar direto com o suporte, vou deixar o botao abaixo.',
-          'Entendi, sinto muito pela peca faltando e pelo pezinho quebrado. Vi que voce ja abriu o pedido de devolucao pelo app da Shopee; acompanhe por la e use o botao do suporte da Shopee abaixo se precisar.',
+          'Entendi, sinto muito pela peca faltando e pelo pe quebrado. Vi que voce ja abriu o pedido de devolucao pelo app da Shopee; acompanhe por la e use o botao do suporte da Shopee abaixo se precisar.',
         ]);
       }
       return payloadFromTexts(params.requestedStanceKeys, [
