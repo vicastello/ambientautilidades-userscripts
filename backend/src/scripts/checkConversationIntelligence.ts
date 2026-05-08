@@ -97,6 +97,19 @@ assert.equal(state.buyerPart, 'haste');
 assert.ok(state.forbiddenTopics.includes('qual peca'));
 
 context = {
+  intent: 'yes_no_question',
+  messages: [buyer('Os pratos são grudados no vaso?')],
+  product: {
+    title: 'Vaso Redondo Plástico Pequeno 1,5L com Prato Anti-Dengue',
+  },
+};
+state = deriveConversationIntelligence(context);
+assert.equal(state.action, 'binary_product_feature_question');
+assert.equal(state.memoryPolicy, 'strict_product_match');
+assert.ok(state.signals.includes('binary_product_feature_question'));
+assert.match(state.safeNextStep, /confirmando/);
+
+context = {
   intent: 'product_card_only',
   messages: [buyer('[Produto enviado sem mensagem]')],
   product: { title: 'Porta Escovas de Dente e Pasta com Tampa Plástico' },

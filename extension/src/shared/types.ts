@@ -195,6 +195,7 @@ export interface SuggestionAnalysisPlan {
     | 'product_question'
     | 'product_card_only'
     | 'product_usage'
+    | 'binary_product_feature_question'
     | 'complaint_store_solution'
     | 'logistics_support'
     | 'return_or_broken_transport'

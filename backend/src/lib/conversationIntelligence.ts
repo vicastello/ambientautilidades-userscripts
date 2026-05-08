@@ -252,6 +252,21 @@ function isProductCardOnly(context: SuggestionContextLike | null, currentTurn: s
   );
 }
 
+function isBinaryProductFeatureQuestion(text: string): boolean {
+  const value = normalize(text);
+  if (!value || value.length > 220) return false;
+  const hasSubject =
+    /\b(pratos?|pratinhos?|vasos?|tampas?|hastes?|ganchos?|rodinhas?|pezinhos?|cestos?|pecas?|partes?|produto|item)\b/.test(
+      value,
+    );
+  const hasFeatureRelation =
+    /\b(grudad\w*|fix\w*|separad\w*|solt\w*|encaix\w*|removiveis?|vem com|junto|preso|serve|cabe|compativel|anti dengue)\b/.test(
+      value,
+    );
+  const isAvailabilityOrSale = /\b(vende|vender|valor|preco|estoque|disponivel)\b/.test(value);
+  return hasSubject && hasFeatureRelation && !isAvailabilityOrSale;
+}
+
 function subjectTitle(context: SuggestionContextLike | null): string | null {
   return (
     compact(context?.contextSnapshot?.subject?.title, 240) ||
@@ -266,6 +281,7 @@ function memoryPolicyFor(action: SuggestionPlanAction, hasSellerDraft: boolean):
   if (
     action === 'product_question' ||
     action === 'product_usage' ||
+    action === 'binary_product_feature_question' ||
     action === 'complaint_store_solution' ||
     action === 'order_preference'
   ) {
@@ -370,6 +386,7 @@ export function deriveConversationIntelligence(
     !!buyerPart && /\b(vende|vender|tem|igual|separado|avuls|avulsa|avulso|repor|reposicao|reposi[cç][aã]o)\b/.test(
       lower,
     );
+  const binaryProductFeatureQuestion = isBinaryProductFeatureQuestion(lastBuyer);
   const productCardOnly = isProductCardOnly(context, currentTurn);
 
   let action: SuggestionPlanAction = 'needs_clarification';
@@ -481,6 +498,17 @@ export function deriveConversationIntelligence(
     confidence = 0.9;
     safeNextStep = 'pedir desculpas e solicitar foto ou video curto do problema para orientar a solucao pela loja';
     forbiddenTopics = ['devolucao automatica', 'reembolso', 'estorno', 'culpar o comprador'];
+  } else if (binaryProductFeatureQuestion) {
+    signals.push('binary_product_feature_question');
+    action = 'binary_product_feature_question';
+    confidence = 0.91;
+    safeNextStep =
+      'gerar tres opcoes de decisao para a pergunta binaria: uma confirmando como sim, uma negando como nao e uma neutra dizendo que vai verificar com a equipe antes de afirmar';
+    forbiddenTopics = [
+      'pedir foto',
+      'pedir confirmacao do que ja foi perguntado',
+      'responder todas as opcoes como vou verificar',
+    ];
   } else if (productCardOnly) {
     signals.push('product_card_only');
     action = 'product_card_only';
@@ -543,6 +571,7 @@ export function applyConversationIntelligenceToPlan(
         'positive_purchase_feedback',
         'non_receipt_or_false_delivery',
         'named_part_question',
+        'binary_product_feature_question',
       ].includes(signal),
     );
 

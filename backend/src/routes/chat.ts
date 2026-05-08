@@ -466,6 +466,7 @@ const suggestionPlanSchema = z.object({
     'product_question',
     'product_card_only',
     'product_usage',
+    'binary_product_feature_question',
     'complaint_store_solution',
     'logistics_support',
     'return_or_broken_transport',
@@ -692,17 +693,34 @@ function repeatedDeniedBuyerColor(
 
 function buyerKnownPart(context: ReturnType<typeof inferSuggestionContextFromMessages>): string | null {
   const buyer = normalizeSupportText(focusBuyerMessage(context));
-  const match = buyer.match(/\b(haste|hastes|gancho|ganchos|pezinho|pezinhos|rodinha|rodinhas|pratinho|pratinhos|tampa|tampas|trava|travas)\b/);
+  const match = buyer.match(/\b(haste|hastes|gancho|ganchos|pezinho|pezinhos|rodinha|rodinhas|prato|pratos|pratinho|pratinhos|tampa|tampas|trava|travas)\b/);
   const part = match?.[1];
   if (!part) return null;
   if (part === 'hastes') return 'haste';
   if (part === 'ganchos') return 'gancho';
   if (part === 'pezinhos') return 'pezinho';
   if (part === 'rodinhas') return 'rodinha';
-  if (part === 'pratinhos') return 'pratinho';
+  if (part === 'pratinhos' || part === 'pratos') return 'pratinho';
   if (part === 'tampas') return 'tampa';
   if (part === 'travas') return 'trava';
   return part;
+}
+
+function isBinaryProductFeatureQuestion(
+  context: ReturnType<typeof inferSuggestionContextFromMessages>,
+): boolean {
+  const buyer = normalizeSupportText(focusBuyerMessage(context));
+  if (!buyer || buyer.length > 220) return false;
+  const hasSubject =
+    /\b(pratos?|pratinhos?|vasos?|tampas?|hastes?|ganchos?|rodinhas?|pezinhos?|cestos?|pecas?|partes?|produto|item)\b/.test(
+      buyer,
+    );
+  const hasFeatureRelation =
+    /\b(grudad\w*|fix\w*|separad\w*|solt\w*|encaix\w*|removiveis?|vem com|junto|preso|serve|cabe|compativel|anti dengue)\b/.test(
+      buyer,
+    );
+  const isAvailabilityOrSale = /\b(vende|vender|valor|preco|estoque|disponivel)\b/.test(buyer);
+  return hasSubject && hasFeatureRelation && !isAvailabilityOrSale;
 }
 
 function draftConfirmsShipment(
@@ -748,6 +766,7 @@ function fallbackSuggestionPlan(
   const availabilityDraft = draftConfirmsAvailability(context);
   const deniedBuyerColor = repeatedDeniedBuyerColor(context);
   const buyerPart = buyerKnownPart(context);
+  const binaryFeatureQuestion = isBinaryProductFeatureQuestion(context);
   const positivePurchaseFeedback = isPositivePurchaseFeedback(lastBuyer);
   const sendRequest =
     /\b(?:pode|consegue|conseguem|tem como|favor|por favor|quero|queria|preciso)\b.{0,80}\b(?:enviar|mandar|separar|postar)\b/.test(
@@ -771,6 +790,8 @@ function fallbackSuggestionPlan(
         ? 'order_preference'
       : availabilityDraft
         ? 'product_question'
+      : binaryFeatureQuestion
+        ? 'binary_product_feature_question'
       : buyerPart && /\b(vende|vender|tem|igual|separado|avuls|avulsa|avulso)\b/.test(lower)
         ? 'product_usage'
       : (positivePurchaseFeedback || /\b(entregue|chegou)\b/.test(lower)) && !/\b(nao|n|não)\s+(recebi|chegou)\b/.test(lower)
@@ -819,6 +840,8 @@ function fallbackSuggestionPlan(
         ? ['rastreio', 'transportadora', 'suporte da Shopee', 'devolução']
         : action === 'order_preference'
           ? ['pedir confirmação da cor já informada', 'enviar cor aleatória']
+          : action === 'binary_product_feature_question'
+            ? ['pedir foto', 'pedir confirmacao do que ja foi perguntado', 'responder todas as opcoes como vou verificar']
           : ['inventar dados não visíveis'],
     safe_next_step:
       action === 'return_or_broken_transport' && openedReturnDraft
@@ -835,6 +858,8 @@ function fallbackSuggestionPlan(
         ? 'agradecer o aviso, demonstrar alívio e fechar com disponibilidade'
         : action === 'order_preference'
           ? 'confirmar que a preferência será seguida e avisar antes caso não seja possível'
+          : action === 'binary_product_feature_question'
+            ? 'gerar tres opcoes: uma confirmando como sim, uma negando como nao e uma neutra dizendo que vai verificar com a equipe'
           : buyerPart && action === 'product_usage'
           ? `responder sobre ${buyerPart} ja mencionada, sem pedir confirmacao da peca novamente`
           : 'responder diretamente à última mensagem usando somente fatos visíveis',
@@ -910,6 +935,7 @@ function coerceSuggestionPlanFromContext(
   const availabilityDraft = draftConfirmsAvailability(context);
   const deniedBuyerColor = repeatedDeniedBuyerColor(context);
   const buyerPart = buyerKnownPart(context);
+  const binaryFeatureQuestion = isBinaryProductFeatureQuestion(context);
   const orderStatus = normalizeSupportText(context?.order?.status);
   const productTitle =
     compactContextText(
@@ -1046,6 +1072,15 @@ function coerceSuggestionPlanFromContext(
     action = 'complaint_store_solution';
     safeNextStep = 'pedir desculpas e solicitar foto ou vídeo curto do problema para orientar a solução pela loja';
     forbiddenTopics = ['devolução automática', 'reembolso', 'estorno', 'culpar o comprador'];
+  } else if (binaryFeatureQuestion) {
+    action = 'binary_product_feature_question';
+    safeNextStep =
+      'gerar tres opcoes de decisao para a pergunta binaria: uma confirmando como sim, uma negando como nao e uma neutra dizendo que vai verificar com a equipe';
+    forbiddenTopics = [
+      'pedir foto',
+      'pedir confirmação do que já foi perguntado',
+      'responder todas as opções como vou verificar',
+    ];
   } else if (productCardOnly) {
     action = 'product_card_only';
     safeNextStep = `perguntar de forma natural qual dúvida o comprador tem sobre ${productTitle}`;
@@ -1058,6 +1093,7 @@ function coerceSuggestionPlanFromContext(
 
   const shouldForcePlan =
     Boolean(deniedBuyerColor || shipmentDraft || colorAvailabilityDraft || availabilityDraft) ||
+    Boolean(binaryFeatureQuestion) ||
     Boolean(buyerPart && action === 'product_usage');
   if (!action || (action === plan.action && !shouldForcePlan)) return plan;
   return {
@@ -1158,7 +1194,7 @@ function buildSuggestionAnalysisMessages(params: {
         facts ? `Fatos visíveis do pedido: ${facts}` : '',
         recentMessages ? `Histórico recente:\n${recentMessages}` : '',
         '',
-        'Ações possíveis: greeting, thanks_close, acknowledgement_close, delivered_positive_close, order_preference, payment_followup, product_question, product_card_only, product_usage, complaint_store_solution, logistics_support, return_or_broken_transport, needs_clarification.',
+        'Ações possíveis: greeting, thanks_close, acknowledgement_close, delivered_positive_close, order_preference, payment_followup, product_question, product_card_only, product_usage, binary_product_feature_question, complaint_store_solution, logistics_support, return_or_broken_transport, needs_clarification.',
         'Regras de decisão:',
         '- Se o comprador mandou várias bolhas seguidas, analise o turno inteiro como uma única mensagem. Ex.: "Pode enviar hj, por favor? 2 pretas" é order_preference, não produto sem pergunta.',
         '- Se o comprador disse que o pedido/produto foi entregue ou chegou, e não disse que falta receber, é delivered_positive_close.',
@@ -1166,6 +1202,7 @@ function buildSuggestionAnalysisMessages(params: {
         '- Se o comprador só pediu para confirmar cor/variação e não mandar aleatória, é order_preference.',
         '- Se a loja já negou uma cor/variação no histórico e o comprador insiste nela, NÃO é nova preferência operacional: reconheça a indisponibilidade e ofereça ajuda com alternativa.',
         '- Se o comprador perguntou por uma peça específica visível no produto/card, como haste ou gancho, responda sobre essa peça; não peça para confirmar a peça novamente.',
+        '- Se o comprador fez pergunta binária sobre característica física do produto, como "o prato é fixo ou separado?", é binary_product_feature_question: as 3 sugestões devem ser sim, não e verificar com a equipe.',
         '- Se o comprador disse que não recebeu, atrasou, deu baixa sem entregar ou pergunta logística, é logistics_support.',
         '- Se o produto chegou quebrado/avariado com pedido de devolução, é return_or_broken_transport.',
         '- Se só agradeceu/ok/deu certo, é fechamento curto.',

@@ -310,6 +310,12 @@ const cases = [
     intent: 'yes_no_question',
   },
   {
+    name: 'binary product feature question is yes-no',
+    messages: [buyer('Os pratos são grudados no vaso?')],
+    hasProduct: true,
+    intent: 'yes_no_question',
+  },
+  {
     name: 'missing piece remains store-side complaint',
     messages: [buyer('este faltou 8, para encaixar 2 cestas'), buyer('e veio faltando 1 desse')],
     hasProduct: true,

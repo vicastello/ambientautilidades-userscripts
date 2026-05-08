@@ -504,6 +504,15 @@ export function classifyIntent(
     /(falt(ou|ando)|veio faltando|n[aã]o fecha|nao fecha|n[aã]o gostei|nao gostei|n[aã]o compraria|nao compraria|quebrad|defeit|errad|trocar|troca\b|n[aã]o funciona|nao funciona|estragad|veio diferent|muito diferent|n[aã]o era|nao era|produto ruim|produto veio|pe[cç]a falt|peca falt)/i;
   const usageOrPartSignal =
     /(usando|usar|uso\b|como (plantar|montar|encaixar|usar)|montagem|encaixe|encaixar|furo|pratinho|pe[cç]a(?:\s+avulsa)?|peca(?:\s+avulsa)?|p[eé]zinho|pezinho|rodinha|haste|gancho|tampa|trava|parte|avuls|vende(?:ria|m)? s[oó]|vende(?:r)? separado|comprar separado|separado|so o|so a|compativel|compat[ií]vel|serve|cabe)/i;
+  const binaryProductFeatureQuestion =
+    hasQ &&
+    /\b(pratos?|pratinhos?|vasos?|tampas?|hastes?|ganchos?|rodinhas?|pezinhos?|cestos?|pecas?|partes?|produto|item)\b/.test(
+      lower,
+    ) &&
+    /\b(grudad\w*|fix\w*|separad\w*|solt\w*|encaix\w*|removiveis?|vem com|junto|preso|serve|cabe|compativel|anti dengue)\b/.test(
+      lower,
+    ) &&
+    !/\b(vende|vender|valor|preco|pre[cç]o|estoque|disponivel)\b/.test(lower);
   const repeatCustomerSignal =
     /(segunda|terceir[ao]|quarta|quinta).{0,24}(compro|compra|comprando|vcs|voces|voc[eê]s|loja)|compro.{0,24}(sempre|de novo|novamente|vcs|voces|voc[eê]s)/i;
   const paymentSignal =
@@ -620,6 +629,8 @@ export function classifyIntent(
   // Questions about how to use a product, missing/avulsa parts, fit, or
   // compatibility should be answered by the store first. Do not send these to
   // Shopee support just because the text contains "não veio".
+  if (binaryProductFeatureQuestion) return 'yes_no_question';
+
   if (
     usageOrPartSignal.test(lower) &&
     (hasQ ||
@@ -967,27 +978,27 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
   yes_no_question: [
     {
       value: 'positiva',
-      label: 'Sim',
-      subtitle: 'Confirma',
+      label: 'Confirmar',
+      subtitle: 'Sim',
       emoji: '✓',
       instruction:
-        'STANCE: responda SIM / CONFIRMATIVA. Trate o pedido como factível. Se aplicável, ofereça próximo passo (fechar o pedido, escolher tamanho, etc).',
+        'STANCE: responda SIM / CONFIRMATIVA. Para pergunta factual de característica do produto, dê uma versão assumindo que a característica é verdadeira. Não peça foto nem confirmação do que já foi perguntado.',
     },
     {
       value: 'negativa',
-      label: 'Não',
-      subtitle: 'Recusa educada',
+      label: 'Negar',
+      subtitle: 'Não',
       emoji: '✗',
       instruction:
-        'STANCE: responda NÃO / DECLINATIVA mas educadamente. Use "infelizmente no momento não". Se possível, ofereça um caminho alternativo curto.',
+        'STANCE: responda NÃO / DECLINATIVA de forma educada. Para pergunta factual de característica do produto, dê uma versão assumindo que a característica não é verdadeira, sem inventar outro produto.',
     },
     {
       value: 'alternativa',
-      label: 'Alternativa',
-      subtitle: 'Pede detalhe ou oferece opção',
+      label: 'Verificar',
+      subtitle: 'Neutra',
       emoji: '↪',
       instruction:
-        'STANCE: NÃO afirme nem negue. Peça mais detalhes (modelo específico, finalidade) ou ofereça uma alternativa do catálogo.',
+        'STANCE: NÃO afirme nem negue. Diga que vai verificar com a equipe/anúncio para passar a informação certa e evitar orientar errado. Não peça foto se a pergunta já está clara.',
     },
   ],
 
@@ -1363,7 +1374,7 @@ function smartPlannerContract(args: {
   return [
     'MÉTODO OBRIGATÓRIO — PLANO DE ATENDIMENTO ANTES DE ESCREVER:',
     'Antes de escrever as respostas, faça uma análise estruturada e use a análise como fonte principal. O intent detectado pelo código é só uma pista fraca; a ÚLTIMA mensagem real do comprador manda mais que qualquer regex ou stance.',
-    'Classifique mentalmente a situação em uma destas ações: greeting, thanks_close, acknowledgement_close, delivered_positive_close, order_preference, payment_followup, product_question, product_card_only, product_usage, complaint_store_solution, logistics_support, return_or_broken_transport, needs_clarification.',
+    'Classifique mentalmente a situação em uma destas ações: greeting, thanks_close, acknowledgement_close, delivered_positive_close, order_preference, payment_followup, product_question, product_card_only, product_usage, binary_product_feature_question, complaint_store_solution, logistics_support, return_or_broken_transport, needs_clarification.',
     'Extraia fatos obrigatórios: produto/assunto atual, pedido/status, cor/variação/quantidade citada, problema declarado, pedido explícito do comprador e próximo passo seguro.',
     'Liste assuntos proibidos para este caso: não fale de Shopee/logística se o comprador só avisou que entregou; não fale de devolução se é só atraso; não peça confirmação de cor/variação já dita; não venda se ele só quer confirmar pedido; não invente estoque/link/cupom/prazo.',
     'Se a instrução de stance conflitar com a última mensagem ou com o plano, preserve apenas a key para a UI e escreva a resposta correta pelo plano.',
@@ -1373,6 +1384,7 @@ function smartPlannerContract(args: {
     '- Comprador: "confirma a cor cinza, se não tiver me avisa, não mandar aleatória" => ação order_preference. Confirme com ação concreta: vamos separar/enviar/seguir a cor pedida/cinza e, se houver qualquer problema com essa cor, avisaremos antes de enviar. Proibido responder só "vou considerar/anotar" e proibido pedir para confirmar a cor de novo.',
     '- Histórico: atendente já disse "no branco não temos, temos bege" e comprador respondeu "estava querendo branco" => NÃO prometa branco. Responda que infelizmente branco não temos mesmo no momento e ofereça ajuda com outra opção.',
     '- Comprador: "você vende essa haste igual desse produto?" com card/produto visível => ação product_usage. A peça já foi identificada como haste; não peça confirmação de qual peça é. Diga que vai verificar/enviar o link correto da haste/peça.',
+    '- Comprador: "o prato é fixo ou separado?" ou pergunta sim/não sobre característica física do produto => ação binary_product_feature_question. Gere 3 alternativas: uma confirmando, uma negando e uma neutra dizendo que vai verificar com a equipe.',
     '- Comprador só mandou produto/card sem texto => ação product_card_only. Pergunte o que ele quer confirmar sobre o produto de forma natural, variando estrutura entre as 3 opções. Proibido confirmar estoque/disponibilidade.',
     '- Comprador agradeceu ou disse "ok/deu certo" => ação de fechamento. Responda curto, sem retomar produto/pedido/suporte.',
     'O JSON final deve incluir um campo "plan" resumindo essa análise e um array "stances". O campo "plan" é para auditoria; os textos em "stances" devem seguir o plano.',
@@ -1448,6 +1460,11 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
         'EXEMPLO: "você vende essa haste igual desse produto?" com card do produto => diga que vai verificar/enviar o link correto da haste/peça desse produto. Não pergunte se é a haste/gancho do próprio produto.',
       ];
     case 'yes_no_question':
+      return [
+        'SITUAÇÃO: pergunta de sim/não sobre característica do produto. Não gere 3 respostas todas neutras; o vendedor precisa de opções de decisão.',
+        'PADRÃO ESPERADO: opção 1 confirma como se a resposta fosse SIM, opção 2 nega educadamente como se a resposta fosse NÃO, opção 3 é neutra e diz que vai verificar com a equipe/anúncio para passar a informação correta.',
+        'PROIBIDO NESTE CASO: não pedir foto, não perguntar de novo a mesma coisa, não vender outro produto e não transformar todas as opções em "vou verificar".',
+      ];
     case 'open_question':
       return [
         'SITUAÇÃO: pergunta concreta do comprador. Responda exatamente o que ele perguntou, com contexto suficiente para ajudar na decisão, e ofereça um próximo passo útil sem inventar dados.',

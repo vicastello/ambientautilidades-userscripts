@@ -238,6 +238,32 @@ export const suggestionGoldenCases: SuggestionGoldenCase[] = [
     ],
   },
   {
+    id: 'binary-product-feature-yes-no-verify',
+    description: 'Buyer asks if plates are glued to the vase; provide affirmative, negative and verify options.',
+    expectedAction: 'binary_product_feature_question',
+    expectedMemoryPolicy: 'strict_product_match',
+    expectedSignals: ['binary_product_feature_question'],
+    context: {
+      intent: 'yes_no_question',
+      messages: [buyer('Os pratos são grudados no vaso?')],
+      product: {
+        title: 'Vaso Redondo Plastico Pequeno 1,5L com Prato Anti-Dengue para Jardim e Varanda',
+      },
+    },
+    requiredFallback: [/Sim/i, /não é grudado|nao e grudado|vai separado/i, /verificar com a equipe|confirmo certinho/i],
+    forbiddenFallback: [/foto|video|me envia|manda uma imagem/i],
+    badPayloads: [
+      {
+        texts: [
+          'Vou verificar com a equipe e te aviso.',
+          'Preciso confirmar internamente antes.',
+          'Me manda uma foto para eu ver melhor.',
+        ],
+        issueCodes: ['binary_missing_affirmative', 'binary_missing_negative', 'binary_asks_unneeded_evidence'],
+      },
+    ],
+  },
+  {
     id: 'product-card-only-natural-question',
     description: 'Buyer only sent product card; ask their question with product short name and no availability claim.',
     expectedAction: 'product_card_only',

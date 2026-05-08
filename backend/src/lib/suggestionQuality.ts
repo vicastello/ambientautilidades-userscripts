@@ -8,6 +8,7 @@ export type SuggestionPlanAction =
   | 'product_question'
   | 'product_card_only'
   | 'product_usage'
+  | 'binary_product_feature_question'
   | 'complaint_store_solution'
   | 'logistics_support'
   | 'return_or_broken_transport'
@@ -429,6 +430,41 @@ function buyerPrimaryPart(context: SuggestionQualityContext | null | undefined):
   return part;
 }
 
+function binaryFeatureSubject(context: SuggestionQualityContext | null | undefined): {
+  confirm: string;
+  deny: string;
+  verify: string;
+} {
+  const buyer = normalize(currentBuyerTurnText(context) || lastBuyerText(context));
+  if (/\bpratos?\b|\bpratinhos?\b/.test(buyer) && /\bvasos?\b/.test(buyer)) {
+    return {
+      confirm: 'o prato vai grudado/fixo no vaso',
+      deny: 'o prato não é grudado no vaso; ele vai separado ou apenas encaixado',
+      verify: 'o prato desse modelo é grudado no vaso ou vai separado',
+    };
+  }
+  if (/\btampas?\b/.test(buyer)) {
+    return {
+      confirm: 'a tampa fica fixa/encaixada no produto',
+      deny: 'a tampa não é fixa; ela vai separada para encaixar',
+      verify: 'a tampa desse modelo é fixa ou separada',
+    };
+  }
+  if (/\bhastes?\b|\bganchos?\b/.test(buyer)) {
+    return {
+      confirm: 'essa haste/gancho faz parte do conjunto',
+      deny: 'essa haste/gancho não vai junto nesse conjunto',
+      verify: 'a haste/gancho desse modelo acompanha o conjunto',
+    };
+  }
+  const product = shortProductName(context);
+  return {
+    confirm: `essa característica aparece como parte de ${product}`,
+    deny: `essa característica não aparece como parte de ${product}`,
+    verify: `essa característica de ${product} está correta`,
+  };
+}
+
 function draftKnownColors(context: SuggestionQualityContext | null | undefined): string[] {
   const draft = normalize(customInstructionText(context));
   if (!draft) return [];
@@ -527,6 +563,20 @@ function similarity(a: string, b: string): number {
 
 function hasAny(text: string, pattern: RegExp): boolean {
   return pattern.test(normalize(text));
+}
+
+function binaryStanceKind(stanceKey: string): 'confirm' | 'deny' | 'verify' | 'unknown' {
+  const key = normalize(stanceKey);
+  if (['positiva', 'sim', 'confirmar', 'confirm_feature', 'yes', 'k1', 'option_1'].includes(key)) {
+    return 'confirm';
+  }
+  if (['negativa', 'nao', 'não', 'negar', 'deny', 'k2', 'option_2'].includes(key)) {
+    return 'deny';
+  }
+  if (['alternativa', 'verificar', 'neutra', 'verify', 'k3', 'option_3'].includes(key)) {
+    return 'verify';
+  }
+  return 'unknown';
 }
 
 function isPositivePurchaseFeedbackContext(
@@ -918,6 +968,65 @@ function validateActionSpecificText(params: {
       }
       break;
     }
+    case 'binary_product_feature_question': {
+      const kind = binaryStanceKind(stanceKey);
+      if (
+        kind === 'confirm' &&
+        !hasAny(text, /\b(sim|isso mesmo|correto|confere|vai grudado|e grudado|é grudado|fica fixo|fica junto|acompanha|faz parte)\b/)
+      ) {
+        pushIssue(
+          issues,
+          'binary_missing_affirmative',
+          'Pergunta binaria precisa ter uma opcao que responda como SIM/confirmacao.',
+          'error',
+          stanceKey,
+        );
+      }
+      if (
+        kind === 'confirm' &&
+        hasAny(text, /\b(vou verificar|vamos verificar|vou confirmar|vou checar|equipe)\b/)
+      ) {
+        pushIssue(
+          issues,
+          'binary_confirm_is_neutral',
+          'A opcao afirmativa nao deve virar resposta neutra de verificacao.',
+          'error',
+          stanceKey,
+        );
+      }
+      if (kind === 'deny' && !hasAny(text, /\b(nao|infelizmente nao|nao e|nao sao|nao vai|nao vem)\b/)) {
+        pushIssue(
+          issues,
+          'binary_missing_negative',
+          'Pergunta binaria precisa ter uma opcao que responda como NAO/negacao.',
+          'error',
+          stanceKey,
+        );
+      }
+      if (
+        kind === 'verify' &&
+        !hasAny(text, /\b(verificar|confirmar|checar|conferir)\b/) &&
+        !hasAny(text, /\b(equipe|anuncio|anúncio|internamente|fornecedor)\b/)
+      ) {
+        pushIssue(
+          issues,
+          'binary_missing_verify_option',
+          'Pergunta binaria precisa ter uma opcao neutra dizendo que vai verificar antes de afirmar.',
+          'error',
+          stanceKey,
+        );
+      }
+      if (hasAny(text, /\b(foto|video|imagem|manda|me envia)\b/)) {
+        pushIssue(
+          issues,
+          'binary_asks_unneeded_evidence',
+          'Pergunta binaria clara nao deve pedir foto/video; ofereca sim, nao ou verificacao pela equipe.',
+          'error',
+          stanceKey,
+        );
+      }
+      break;
+    }
     case 'product_usage': {
       if (buyerPart) {
         if (!normalized.includes(buyerPart)) {
@@ -1231,6 +1340,7 @@ export function buildDeterministicSuggestionPayload(params: {
   const deniedBuyerColor = repeatedDeniedBuyerColor(params.context);
   const buyerPart = buyerPrimaryPart(params.context);
   const positiveFeedback = isPositivePurchaseFeedbackContext(params.context);
+  const binaryFeature = binaryFeatureSubject(params.context);
 
   if (colorAvailabilityDraft && color) {
     const requestedColor = buyerColors.find((buyerColor) => buyerColor !== color);
@@ -1304,6 +1414,12 @@ export function buildDeterministicSuggestionPayload(params: {
         askedSendToday
           ? `Certo, vamos priorizar ${preference} no envio de hoje. Caso nao seja possivel separar assim, avisamos antes.`
           : `Certo, vamos preparar ${preference}. Caso nao seja possivel separar assim, avisamos antes.`,
+      ]);
+    case 'binary_product_feature_question':
+      return payloadFromTexts(params.requestedStanceKeys, [
+        `Sim, ${binaryFeature.confirm}. Se quiser, te ajudo com mais algum detalhe desse modelo.`,
+        `Não, ${binaryFeature.deny}. Assim você já consegue escolher com mais segurança.`,
+        `Para te passar com certeza, vou verificar com a equipe se ${binaryFeature.verify} e te confirmo certinho.`,
       ]);
     case 'logistics_support':
       return payloadFromTexts(params.requestedStanceKeys, [
