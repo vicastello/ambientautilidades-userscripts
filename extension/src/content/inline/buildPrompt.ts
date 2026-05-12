@@ -160,6 +160,36 @@ function isPreShipmentSendRequestText(value: string): boolean {
   );
 }
 
+function isPreShipmentOrderStatus(value?: string | null): boolean {
+  const status = normalizeIntentText(value ?? '').replace(/\s+/g, ' ').trim();
+  return /\b(a enviar|para enviar|aguardando envio|preparando|preparacao|separando|separacao|em separacao)\b/i.test(
+    status,
+  );
+}
+
+function isPreShipmentDispatchQuestionText(value: string): boolean {
+  const text = normalizeIntentText(value)
+    .replace(/[^a-z0-9\s>/-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return false;
+  if (
+    /\b(entrega|rastreio|rastreamento|transportadora|recebi|receber|chegou|entregador|baixa)\b/.test(
+      text,
+    )
+  ) {
+    return false;
+  }
+  const dispatchVerb =
+    '(?:despachar|despache|despacho|enviar|envie|envio|enviado|enviada|mandar|postar|postagem|separar|sair)';
+  const delayOrWhen =
+    '(?:demora|demorar|ainda|quando|previsao|prazo|data|vai|sera que|consegue|hoje|hj|rapido|urgente|urgencia)';
+  return (
+    new RegExp(`\\b${delayOrWhen}\\b.{0,90}\\b${dispatchVerb}\\b`).test(text) ||
+    new RegExp(`\\b${dispatchVerb}\\b.{0,90}\\b${delayOrWhen}\\b`).test(text)
+  );
+}
+
 function titleKeywords(value: string): string[] {
   const stopwords = new Set([
     'kit',
@@ -552,6 +582,12 @@ export function classifyIntent(
   const quantitySignal = /\b\d{1,3}\s*(?:unidades?|unid\.?|un\b|pe[cç]as?|p[cç]s?)?\b/i;
   const sendTodaySignal = /\b(?:hoje|hj)\b/i;
   const preShipmentSendRequestSignal = isPreShipmentSendRequestText(lower);
+  const preShipmentOrderContext = isPreShipmentOrderStatus(
+    `${order?.status ?? ''} ${order?.text ?? ''}`,
+  );
+  const preShipmentDispatchQuestionSignal =
+    isPreShipmentDispatchQuestionText(lower) &&
+    (preShipmentOrderContext || !lastBuyerNonReceiptSignal.test(lower));
   const sendRequestSignal =
     /\b(?:pode|podem|poderia|poderiam|consegue|conseguem|tem como|favor|por favor|quero|queria|preciso|gostaria)\b.{0,100}\b(?:enviar|mandar|separar|postar|despachar)\b/i.test(
       lower,
@@ -561,6 +597,7 @@ export function classifyIntent(
     );
   const orderPreferenceSignal =
     preShipmentSendRequestSignal ||
+    preShipmentDispatchQuestionSignal ||
     (sendRequestSignal && (colorOrVariantSignal.test(lower) || quantitySignal.test(lower) || sendTodaySignal.test(lower))) ||
     (colorOrVariantSignal.test(lower) &&
       /\b(?:confirmar|confirma|mandar|enviar|envio|separar|seguir|preferencia|preferência|nao mandar aleatoria|não mandar aleatória)\b/i.test(
@@ -1402,6 +1439,7 @@ function smartPlannerContract(args: {
     'CASOS-ÂNCORA:',
     '- Comprador: "o meu pedido foi entregue hj" => ação delivered_positive_close. Responda "Que bom que chegou", agradeça o aviso e feche com disponibilidade. Proibido rastreio, transportadora, suporte Shopee, devolução.',
     '- Comprador: "não recebi / deu baixa sem entregar / entrega atrasada" => ação logistics_support. Peça desculpa, diga que a loja não tem contato direto com a transportadora, oriente rastrear no app e diga que vai enviar o botão do suporte da Shopee.',
+    '- Pedido com status "A Enviar" e comprador pergunta "Demora ainda despachar?" ou pede envio rápido => ação order_preference/pré-despacho. Responda sobre verificar/priorizar separação e envio pela loja. Proibido rastreio, transportadora, suporte Shopee e devolução.',
     '- Comprador: "confirma a cor cinza, se não tiver me avisa, não mandar aleatória" => ação order_preference. Confirme com ação concreta: vamos separar/enviar/seguir a cor pedida/cinza e, se houver qualquer problema com essa cor, avisaremos antes de enviar. Proibido responder só "vou considerar/anotar" e proibido pedir para confirmar a cor de novo.',
     '- Histórico: atendente já disse "no branco não temos, temos bege" e comprador respondeu "estava querendo branco" => NÃO prometa branco. Responda que infelizmente branco não temos mesmo no momento e ofereça ajuda com outra opção.',
     '- Comprador: "você vende essa haste igual desse produto?" com card/produto visível => ação product_usage. A peça já foi identificada como haste; não peça confirmação de qual peça é. Diga que vai verificar/enviar o link correto da haste/peça.',
@@ -1505,7 +1543,8 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
         'SITUAÇÃO: o comprador está definindo como quer o pedido/envio: cor, variação, quantidade ou pedido para enviar hoje. Responda como loja operacional, não como dúvida de produto.',
         'REGRA DE PREFERÊNCIA: use exatamente os dados que ele já deu. Se disse "2 pretas", responda sobre separar/enviar 2 unidades pretas; não pergunte qual dúvida ele tem.',
         'REGRA DE ENVIO URGENTE: se ele pediu "pode enviar hoje/hj", "enviar mais rápido", "urgente" ou "quanto antes", diga que vai priorizar/separar para o envio, com ressalva curta caso haja impedimento. Não prometa prazo absoluto se não estiver confirmado.',
-        'PROIBIDO NESTE CASO: não classifique como produto sem pergunta, não responda "me fala o que quer confirmar", não fale de medidas/uso e não peça confirmação da cor/quantidade já informada.',
+        'REGRA DE PRÉ-DESPACHO: se o pedido está "A Enviar" e ele pergunta se ainda demora para despachar/enviar, responda como loja verificando separação/despacho. Não trate como atraso de transporte.',
+        'PROIBIDO NESTE CASO: não classifique como produto sem pergunta, não responda "me fala o que quer confirmar", não fale de medidas/uso, não peça confirmação da cor/quantidade já informada, não fale de rastreio, transportadora, suporte da Shopee ou devolução.',
       ];
     case 'image_only':
       return [

@@ -238,6 +238,38 @@ const cases = [
     intent: 'order_preference',
   },
   {
+    name: 'pending order dispatch delay is order_preference not delivery_issue',
+    messages: [buyer('Demora ainda despachar?')],
+    hasProduct: true,
+    order: {
+      text: 'Status do pedido: A Enviar. Total do pedido: R$115,34.',
+      status: 'A Enviar',
+      item: {
+        title: 'Pote Extra-pequeno Baixo Marmita SlimLock 300ml Plástico Translúcido',
+      },
+    },
+    intent: 'order_preference',
+  },
+  {
+    name: 'dispatch delay question is order_preference even before sidebar status loads',
+    messages: [buyer('Demora ainda despachar?')],
+    hasProduct: true,
+    order: null,
+    intent: 'order_preference',
+  },
+  {
+    name: 'dispatch delay reads pre-shipment status from order text',
+    messages: [buyer('Demora ainda despachar?')],
+    hasProduct: true,
+    order: {
+      text: 'O cliente está perguntando sobre esse pedido. ID do Pedido: 2605. A Enviar. Enviar até: 22/04/2026.',
+      item: {
+        title: 'Pote Extra-pequeno Baixo Marmita SlimLock 300ml Plástico Translúcido',
+      },
+    },
+    intent: 'order_preference',
+  },
+  {
     name: 'delivered today update is positive closure',
     messages: [buyer('Oi boa tarde'), buyer('o meu pedido foi entregue hj')],
     hasProduct: false,
@@ -435,6 +467,8 @@ for (const required of [
   'pickVariationProfile',
   'variationProfile',
   'force: opts.force',
+  'SUGGEST_CACHE_SCHEMA',
+  'cachedSuggestionsMatchStances',
   'facts.colors.length',
   'não vamos mandar aleatória',
 ]) {
@@ -850,6 +884,56 @@ for (const forbidden of [
   if (urgentSendPrompt.includes(forbidden)) {
     failed += 1;
     console.error(`FAIL urgent send prompt leaked logistics/return flow: ${forbidden}`);
+  }
+}
+
+const pendingDispatchMessages = [buyer('Demora ainda despachar?')];
+const pendingDispatchOrder = {
+  text: 'Status do pedido: A Enviar. Total do pedido: R$115,34.',
+  status: 'A Enviar',
+  item: { title: 'Pote Extra-pequeno Baixo Marmita SlimLock 300ml Plástico Translúcido' },
+};
+const pendingDispatchIntent = classifyIntent(pendingDispatchMessages, true, pendingDispatchOrder);
+if (pendingDispatchIntent !== 'order_preference') {
+  failed += 1;
+  console.error(
+    `FAIL pending dispatch question should be order_preference: ${pendingDispatchIntent}`,
+  );
+}
+const pendingDispatchPrompt = buildBatchPromptMessages({
+  scraped: pendingDispatchMessages,
+  product: {
+    img: '',
+    title: 'Pote Extra-pequeno Baixo Marmita SlimLock 300ml Plástico Translúcido',
+    desc: '',
+  },
+  order: pendingDispatchOrder,
+  intent: pendingDispatchIntent,
+  stances: getStancesForIntent(pendingDispatchIntent),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+for (const required of [
+  'REGRA DE PRÉ-DESPACHO',
+  'Não trate como atraso de transporte',
+  'não fale de rastreio, transportadora, suporte da Shopee ou devolução',
+]) {
+  if (!pendingDispatchPrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL pending dispatch prompt missing pre-shipment guardrail: ${required}`);
+  }
+}
+for (const forbidden of [
+  'SITUAÇÃO: atraso, demora, rastreio',
+  'REGRA DE ATRASO',
+  'Ver detalhes/Rastrear entrega',
+  'Solicitar devolução',
+]) {
+  if (pendingDispatchPrompt.includes(forbidden)) {
+    failed += 1;
+    console.error(`FAIL pending dispatch prompt leaked delivery/return flow: ${forbidden}`);
   }
 }
 

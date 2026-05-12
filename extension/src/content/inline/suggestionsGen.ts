@@ -53,6 +53,7 @@ interface GenerateOptions {
  */
 const SUGGEST_CACHE_TTL_MS = 5 * 60 * 1000;
 const SUGGEST_CACHE_MAX = 30;
+const SUGGEST_CACHE_SCHEMA = 'intent-pre-shipment-v2';
 interface CachedSuggestions {
   at: number;
   data: Suggestion[];
@@ -159,6 +160,7 @@ function cacheKey(
   custom: string | undefined,
 ): string {
   return [
+    SUGGEST_CACHE_SCHEMA,
     buyerId,
     convKey,
     tone,
@@ -178,6 +180,15 @@ function readCache(key: string): Suggestion[] | null {
     return null;
   }
   return hit.data;
+}
+
+function cachedSuggestionsMatchStances(
+  cached: Suggestion[],
+  stances: readonly { value: string }[],
+): boolean {
+  if (cached.length === 0) return false;
+  const expected = new Set(stances.map((stance) => stance.value));
+  return cached.every((suggestion) => expected.has(suggestion.stance));
 }
 
 function writeCache(key: string, data: Suggestion[]): void {
@@ -319,6 +330,25 @@ function fallbackTextsForIntent(
       'Bom dia! Obrigada por avisar. Vou conferir aqui se o pagamento já constou/aprovou no sistema da Shopee e te retorno com o próximo passo.',
       'Entendi, obrigada pelo aviso. A Shopee faz a validação do pagamento; assim que aparecer aprovado aqui, o pedido segue para separação.',
       'Pode deixar, vou acompanhar por aqui. Se a Shopee ainda estiver atualizando o pagamento, assim que constar no sistema eu te aviso.',
+    ];
+  }
+  if (intent === 'order_preference') {
+    const color = facts.colors[0];
+    const quantity = facts.quantities[0];
+    const preference = [quantity ? `${quantity} unidade${quantity === '1' ? '' : 's'}` : '', color ? `na cor ${color}` : '']
+      .filter(Boolean)
+      .join(' ');
+    if (preference) {
+      return [
+        `Pode deixar, vamos separar ${preference} para o seu pedido. Se houver qualquer impedimento antes do envio, te aviso por aqui.${smile}`,
+        `Entendi certinho: ${preference}. Vou deixar essa preferência considerada na separação do pedido.`,
+        `Combinado, vamos cuidar para seguir com ${preference}. Caso não seja possível separar assim, avisamos antes de enviar.`,
+      ];
+    }
+    return [
+      `Oi! Vou verificar a separação do seu pedido e tentar priorizar o envio por aqui.${smile}`,
+      'Pode deixar, vou checar com a expedição como está a separação do pedido e te retorno por aqui.',
+      'Entendi a sua preocupação. Vou acompanhar a separação do pedido e, se houver qualquer impedimento antes do envio, te aviso.',
     ];
   }
   if (intent === 'order_delivered_confirmation') {
@@ -499,17 +529,26 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
   if (!opts.force) {
     const cached = readCache(ck);
     if (cached) {
-      if (!isCurrentConversation()) return;
-      logSuggest('cache_hit', { count: cached.length });
-      panelStore.patch({
-        suggestions: cached,
-        suggestionsLoading: false,
-        suggestionsError: null,
-        suggestionsErrorCode: null,
-        suggestionsBuyerId: targetBuyerId,
-        suggestionsKey: key,
-      });
-      return;
+      if (!cachedSuggestionsMatchStances(cached, stances)) {
+        suggestCache.delete(ck);
+        logSuggest('cache_stale_stance_set', {
+          cached: cached.map((suggestion) => suggestion.stance),
+          expected: stances.map((stance) => stance.value),
+          intent,
+        });
+      } else {
+        if (!isCurrentConversation()) return;
+        logSuggest('cache_hit', { count: cached.length });
+        panelStore.patch({
+          suggestions: cached,
+          suggestionsLoading: false,
+          suggestionsError: null,
+          suggestionsErrorCode: null,
+          suggestionsBuyerId: targetBuyerId,
+          suggestionsKey: key,
+        });
+        return;
+      }
     }
   }
   if (opts.cacheOnly) return;
