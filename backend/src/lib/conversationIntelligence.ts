@@ -244,6 +244,21 @@ function isPositivePurchaseFeedback(text: string): boolean {
   return praise && purchase && !complaint;
 }
 
+function isPreShipmentSendRequest(text: string): boolean {
+  const value = normalize(text);
+  if (!value) return false;
+  const sendVerb = '(?:enviar|envie|enviem|envia|envio|enviado|mandar|mande|mandem|postar|poste|postem|postagem|despachar|despache|despachem|despacho|separar|separe|separem)';
+  const urgency = '(?:hoje|hj|rapido|mais rapido|urgente|quanto antes|assim que possivel|o quanto antes)';
+  return (
+    new RegExp(`\\b(?:pode|consegue|conseguem|tem como|favor|por favor|preciso|queria|quero|gostaria)\\b.{0,120}\\b${sendVerb}\\b`).test(
+      value,
+    ) ||
+    new RegExp(`\\b${sendVerb}\\b.{0,120}\\b${urgency}\\b`).test(value) ||
+    new RegExp(`\\b${urgency}\\b.{0,120}\\b${sendVerb}\\b`).test(value) ||
+    /\b(?:mandar|postar|despachar|enviar)\b.{0,80}\b(?:logo|cedo|rapido)\b/.test(value)
+  );
+}
+
 function isProductCardOnly(context: SuggestionContextLike | null, currentTurn: string): boolean {
   return (
     !currentTurn &&
@@ -367,7 +382,8 @@ export function deriveConversationIntelligence(
       )) ||
     /\b(?:pode|consegue|conseguem|tem como|favor|por favor|quero|queria|preciso)\b.{0,80}\b(?:enviar|mandar|separar|postar)\b/.test(
       lower,
-    );
+    ) ||
+    isPreShipmentSendRequest(lower);
   const payment =
     /\b(paguei|pago|pagou|pagamento|fiz.{0,24}pagamento|pix|boleto|cartao)\b/.test(lower) ||
     /\ba pagar\b/.test(normalize(context?.order?.status));
@@ -463,6 +479,16 @@ export function deriveConversationIntelligence(
       ? 'agradecer o elogio e fechar com disponibilidade curta, sem citar produto especifico'
       : 'dizer que bom que chegou, agradecer o aviso e fechar com disponibilidade curta';
     forbiddenTopics = ['produto especifico', 'rastreio', 'transportadora', 'suporte da Shopee', 'devolucao'];
+  } else if (orderPreference) {
+    signals.push('order_preference');
+    action = 'order_preference';
+    confidence = 0.92;
+    safeNextStep = isPreShipmentSendRequest(lower)
+      ? 'confirmar que a loja vai separar/priorizar o envio conforme o pedido do comprador e avisar antes se houver impossibilidade; nao tratar como rastreio, transportadora ou suporte da Shopee'
+      : 'confirmar que a loja vai separar/enviar a cor ou variacao pedida e avisar antes se houver impossibilidade';
+    forbiddenTopics = isPreShipmentSendRequest(lower)
+      ? ['transportadora', 'rastreio', 'suporte da Shopee', 'devolucao']
+      : ['pedir confirmacao da preferencia ja informada', 'envio aleatorio'];
   } else if (deliveryDelay) {
     signals.push(nonReceipt ? 'non_receipt_or_false_delivery' : 'delivery_delay');
     action = 'logistics_support';
@@ -480,12 +506,6 @@ export function deriveConversationIntelligence(
     forbiddenTopics = openedReturnDraft
       ? ['reembolso', 'estorno', 'pedir foto ou video', 'voltar para diagnostico']
       : ['reembolso', 'estorno', 'culpar o comprador'];
-  } else if (orderPreference) {
-    signals.push('order_preference');
-    action = 'order_preference';
-    confidence = 0.92;
-    safeNextStep = 'confirmar que a loja vai separar/enviar a cor ou variacao pedida e avisar antes se houver impossibilidade';
-    forbiddenTopics = ['pedir confirmacao da preferencia ja informada', 'envio aleatorio'];
   } else if (payment) {
     signals.push('payment_followup');
     action = 'payment_followup';

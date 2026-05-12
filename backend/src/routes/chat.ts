@@ -791,7 +791,8 @@ function fallbackSuggestionPlan(
     ) ||
     /\b(?:enviar|mandar|separar|postar)\b.{0,80}\b(?:hoje|hj|cinza|preto|preta|pretos|pretas|branco|branca|marrom|azul|verde|vermelho|rosa|\d{1,3})\b/.test(
       lower,
-    );
+    ) ||
+    isPreShipmentSendRequest(lower);
   const preferenceDetail =
     /\b(cor|cinza|preto|preta|pretos|pretas|branco|branca|marrom|azul|verde|vermelho|vermelha|rosa|aleator|sortid|hoje|hj|\d{1,3})\b/.test(
       lower,
@@ -814,6 +815,7 @@ function fallbackSuggestionPlan(
       : (positivePurchaseFeedback || /\b(entregue|chegou)\b/.test(lower)) && !/\b(nao|n|não)\s+(recebi|chegou)\b/.test(lower)
       ? 'delivered_positive_close'
       : (sendRequest && preferenceDetail) ||
+          isPreShipmentSendRequest(lower) ||
           /\b(cor|cinza|preto|branco|marrom|azul|verde|vermelho|rosa|aleator)/.test(lower)
         ? 'order_preference'
         : intent === 'delivery_issue'
@@ -856,7 +858,9 @@ function fallbackSuggestionPlan(
         : action === 'delivered_positive_close'
         ? ['rastreio', 'transportadora', 'suporte da Shopee', 'devolução']
         : action === 'order_preference'
-          ? ['pedir confirmação da cor já informada', 'enviar cor aleatória']
+          ? isPreShipmentSendRequest(lower)
+            ? ['transportadora', 'rastreio', 'suporte da Shopee', 'devolução']
+            : ['pedir confirmação da cor já informada', 'enviar cor aleatória']
           : action === 'binary_product_feature_question'
             ? ['pedir foto', 'pedir confirmacao do que ja foi perguntado', 'responder todas as opcoes como vou verificar']
           : ['inventar dados não visíveis'],
@@ -874,7 +878,9 @@ function fallbackSuggestionPlan(
         : action === 'delivered_positive_close'
         ? 'agradecer o aviso, demonstrar alívio e fechar com disponibilidade'
         : action === 'order_preference'
-          ? 'confirmar que a preferência será seguida e avisar antes caso não seja possível'
+          ? isPreShipmentSendRequest(lower)
+            ? 'confirmar que a loja vai separar/priorizar o envio conforme o pedido do comprador e avisar antes se houver impossibilidade; não tratar como rastreio, transportadora ou suporte da Shopee'
+            : 'confirmar que a preferência será seguida e avisar antes caso não seja possível'
           : action === 'binary_product_feature_question'
             ? 'gerar tres opcoes: uma confirmando como sim, uma negando como nao e uma neutra dizendo que vai verificar com a equipe'
           : buyerPart && action === 'product_usage'
@@ -936,6 +942,26 @@ function isPositivePurchaseFeedback(text: string): boolean {
   return praise && purchase && !complaint;
 }
 
+function isPreShipmentSendRequest(text: string): boolean {
+  const normalized = normalizeSupportText(text)
+    .replace(/[^a-z0-9\s>/-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalized) return false;
+  const sendVerb = '(?:enviar|envie|enviem|envia|envio|enviado|mandar|mande|mandem|postar|poste|postem|postagem|despachar|despache|despachem|despacho|separar|separe|separem)';
+  const urgency = '(?:hoje|hj|rapido|mais rapido|urgente|quanto antes|assim que possivel|o quanto antes)';
+  return (
+    new RegExp(`\\b(?:pode|consegue|conseguem|tem como|favor|por favor|preciso|queria|quero|gostaria)\\b.{0,120}\\b${sendVerb}\\b`).test(
+      normalized,
+    ) ||
+    new RegExp(`\\b${sendVerb}\\b.{0,120}\\b${urgency}\\b`).test(normalized) ||
+    new RegExp(`\\b${urgency}\\b.{0,120}\\b${sendVerb}\\b`).test(normalized) ||
+    /\b(?:mandar|postar|despachar|enviar)\b.{0,80}\b(?:logo|cedo|rapido)\b/.test(
+      normalized,
+    )
+  );
+}
+
 function coerceSuggestionPlanFromContext(
   plan: SuggestionPlan,
   context: ReturnType<typeof inferSuggestionContextFromMessages>,
@@ -989,7 +1015,8 @@ function coerceSuggestionPlanFromContext(
       )) ||
     /\b(?:pode|consegue|conseguem|tem como|favor|por favor|quero|queria|preciso)\b.{0,80}\b(?:enviar|mandar|separar|postar)\b/.test(
       lower,
-    );
+    ) ||
+    isPreShipmentSendRequest(lower);
   const payment =
     /\b(paguei|pago|pagou|pagamento|fiz.{0,24}pagamento|pix|boleto|cartao)\b/.test(lower) ||
     /\ba pagar\b/.test(orderStatus);
@@ -1064,6 +1091,14 @@ function coerceSuggestionPlanFromContext(
     action = 'delivered_positive_close';
     safeNextStep = 'dizer que bom que chegou, agradecer o aviso e fechar com disponibilidade';
     forbiddenTopics = ['rastreio', 'transportadora', 'suporte da Shopee', 'devolução'];
+  } else if (orderPreference) {
+    action = 'order_preference';
+    safeNextStep = isPreShipmentSendRequest(lower)
+      ? 'confirmar que a loja vai separar/priorizar o envio conforme o pedido do comprador e avisar antes se houver impossibilidade; não tratar como rastreio, transportadora ou suporte da Shopee'
+      : 'confirmar que a loja vai separar/enviar a cor ou variação pedida e avisar antes se houver impossibilidade';
+    forbiddenTopics = isPreShipmentSendRequest(lower)
+      ? ['transportadora', 'rastreio', 'suporte da Shopee', 'devolução']
+      : ['pedir confirmação da preferência já informada', 'envio aleatório'];
   } else if (deliveryDelay) {
     action = 'logistics_support';
     safeNextStep =
@@ -1077,10 +1112,6 @@ function coerceSuggestionPlanFromContext(
     forbiddenTopics = openedReturnDraft
       ? ['reembolso', 'estorno', 'pedir foto ou vídeo', 'voltar para diagnóstico']
       : ['reembolso', 'estorno', 'culpar o comprador'];
-  } else if (orderPreference) {
-    action = 'order_preference';
-    safeNextStep = 'confirmar que a loja vai separar/enviar a cor ou variação pedida e avisar antes se houver impossibilidade';
-    forbiddenTopics = ['pedir confirmação da preferência já informada', 'envio aleatório'];
   } else if (payment) {
     action = 'payment_followup';
     safeNextStep = 'informar que a Shopee confirma o pagamento no sistema e que o pedido atualiza quando aprovar';
@@ -1223,6 +1254,7 @@ function buildSuggestionAnalysisMessages(params: {
         '- Se o comprador disse que o pedido/produto foi entregue ou chegou, e não disse que falta receber, é delivered_positive_close.',
         '- Se o comprador elogiou a compra/produto, como "Gostei muito da minha compra, muito bom", é delivered_positive_close. Responda ao elogio e não cite produto específico.',
         '- Se o comprador só pediu para confirmar cor/variação e não mandar aleatória, é order_preference.',
+        '- Se o comprador pediu para enviar, postar, despachar ou separar o pedido rápido/hoje/quanto antes enquanto o pedido ainda está antes do envio, é order_preference. NÃO trate como logística, rastreio, transportadora ou suporte da Shopee.',
         '- Se a loja já negou uma cor/variação no histórico e o comprador insiste nela, NÃO é nova preferência operacional: reconheça a indisponibilidade e ofereça ajuda com alternativa.',
         '- Se o comprador perguntou por uma peça específica visível no produto/card, como haste ou gancho, responda sobre essa peça; não peça para confirmar a peça novamente.',
         '- Se o comprador fez pergunta binária sobre característica física do produto, como "o prato é fixo ou separado?", é binary_product_feature_question: as 3 sugestões devem ser sim, não e verificar com a equipe.',

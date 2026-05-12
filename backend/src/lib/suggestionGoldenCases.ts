@@ -427,6 +427,46 @@ export const suggestionGoldenCases: SuggestionGoldenCase[] = [
     forbiddenFallback: [/qual duvida|qual ponto|me fala o que quer confirmar/i],
   },
   {
+    id: 'pre-shipment-urgency-is-not-logistics',
+    description: 'Buyer asks seller to send/ship quickly before dispatch; do not send them to carrier tracking/support.',
+    expectedAction: 'order_preference',
+    expectedMemoryPolicy: 'strict_product_match',
+    expectedSignals: ['order_preference'],
+    context: {
+      intent: 'order_preference',
+      messages: [
+        buyer('Boa tarde, efetuei a compra e preciso que envie o mais rapido possivel, por favor.'),
+      ],
+      order: {
+        status: 'A Enviar',
+        item: { title: 'Marmita 900ml com Porta Talheres', quantity: 1 },
+      },
+      contextSnapshot: {
+        currentBuyerTurn: {
+          text: 'Boa tarde, efetuei a compra e preciso que envie o mais rapido possivel, por favor.',
+          messageCount: 1,
+          lastIndex: 0,
+        },
+        lastBuyerMessage: {
+          text: 'Boa tarde, efetuei a compra e preciso que envie o mais rapido possivel, por favor.',
+          kind: 'text',
+        },
+      },
+    },
+    requiredFallback: [/priorizar|envio|separar/i],
+    forbiddenFallback: [/transportadora|rastreio|rastreamento|suporte da Shopee|devolu|reembolso|estorno/i],
+    badPayloads: [
+      {
+        texts: [
+          'A entrega fica com a transportadora da Shopee, acompanhe no rastreio.',
+          'Vou enviar o botao do suporte da Shopee para verificar a logistica.',
+          'Voce pode solicitar devolucao pelo app se atrasar.',
+        ],
+        issueCodes: ['pre_ship_request_sent_to_logistics'],
+      },
+    ],
+  },
+  {
     id: 'payment-followup-does-not-confirm-payment',
     description: 'Buyer says payment was made; store must not confirm approval unless Shopee status shows it.',
     expectedAction: 'payment_followup',

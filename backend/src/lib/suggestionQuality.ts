@@ -553,6 +553,23 @@ function buyerAskedSendToday(context: SuggestionQualityContext | null | undefine
   );
 }
 
+function buyerAskedPreShipmentSend(context: SuggestionQualityContext | null | undefined): boolean {
+  const buyer = normalize(currentBuyerTurnText(context) || lastBuyerText(context));
+  if (!buyer) return false;
+  const sendVerb = '(?:enviar|envie|enviem|envia|envio|enviado|mandar|mande|mandem|postar|poste|postem|postagem|despachar|despache|despachem|despacho|separar|separe|separem)';
+  const urgency = '(?:hoje|hj|rapido|mais rapido|urgente|quanto antes|assim que possivel|o quanto antes)';
+  return (
+    new RegExp(`\\b(?:pode|consegue|conseguem|tem como|favor|por favor|preciso|queria|quero|gostaria)\\b.{0,120}\\b${sendVerb}\\b`).test(
+      buyer,
+    ) ||
+    new RegExp(`\\b${sendVerb}\\b.{0,120}\\b${urgency}\\b`).test(buyer) ||
+    new RegExp(`\\b${urgency}\\b.{0,120}\\b${sendVerb}\\b`).test(buyer) ||
+    /\b(?:mandar|postar|despachar|enviar)\b.{0,80}\b(?:logo|cedo|rapido)\b/.test(
+      buyer,
+    )
+  );
+}
+
 function quantityMentionedInText(quantity: string, normalizedText: string): boolean {
   if (new RegExp(`\\b${quantity}\\b`).test(normalizedText)) return true;
   const words: Record<string, string[]> = {
@@ -1008,6 +1025,7 @@ function validateActionSpecificText(params: {
       const colors = draftColors.length ? draftColors : buyerKnownColors(context);
       const quantities = buyerKnownQuantities(context);
       const askedSendToday = buyerAskedSendToday(context);
+      const askedPreShipmentSend = buyerAskedPreShipmentSend(context);
       if (colors.length && !colors.some((color) => normalized.includes(color))) {
         pushIssue(
           issues,
@@ -1041,13 +1059,25 @@ function validateActionSpecificText(params: {
           stanceKey,
         );
       }
+      if (
+        askedPreShipmentSend &&
+        hasAny(text, /\b(transportadora|rastreio|rastreamento|suporte da shopee|chat da shopee|devolucao|reembolso|estorno)\b/)
+      ) {
+        pushIssue(
+          issues,
+          'pre_ship_request_sent_to_logistics',
+          'Pedido para enviar/separar antes do despacho nao deve virar rastreio, transportadora, suporte Shopee ou devolucao.',
+          'error',
+          stanceKey,
+        );
+      }
       const hasCommitment = shipmentDraft
         ? hasAny(text, /\b(ja foi enviado|ja enviado|ja enviamos|foi enviado|enviado hoje|enviamos hoje|fizemos o envio|envio foi feito|envio feito|pedido ja saiu|pedido saiu|despachad|postad)\b/)
         : hasAny(
             text,
             /\b(vamos|vou|iremos|deixo|deixar|seguiremos|posso)\b.{0,48}\b(enviar|mandar|separar|seguir|priorizar|preparar)\b|\b(enviar|mandar|separar|priorizar|preparar)\b.{0,32}\b(cor|variacao)\b/,
           );
-      if ((colors.length || quantities.length || askedSendToday) && !hasCommitment) {
+      if ((colors.length || quantities.length || askedSendToday || askedPreShipmentSend) && !hasCommitment) {
         pushIssue(
           issues,
           'weak_order_preference_commitment',
@@ -1164,6 +1194,15 @@ function validateActionSpecificText(params: {
       break;
     }
     case 'logistics_support': {
+      if (buyerAskedPreShipmentSend(context)) {
+        pushIssue(
+          issues,
+          'pre_ship_request_wrong_logistics_flow',
+          'Comprador pediu envio/separacao antes do despacho; isso deve ser order_preference, nao logistica/transportadora.',
+          'error',
+          stanceKey,
+        );
+      }
       if (hasAny(text, /\b(solicitar devolucao|abrir devolucao|pedir devolucao|reembolso)\b/)) {
         pushIssue(
           issues,
@@ -1435,7 +1474,8 @@ export function buildDeterministicSuggestionPayload(params: {
   const draftQuantities = draftKnownQuantities(params.context);
   const quantities = draftQuantities.length ? draftQuantities : buyerKnownQuantities(params.context);
   const quantity = quantities[0];
-  const askedSendToday = buyerAskedSendToday(params.context);
+  const askedSendToday =
+    buyerAskedSendToday(params.context) || buyerAskedPreShipmentSend(params.context);
   const preferenceParts = [
     quantity ? `${quantity} ${Number(quantity) === 1 ? 'unidade' : 'unidades'}` : '',
     color ? `na cor ${color}` : '',
