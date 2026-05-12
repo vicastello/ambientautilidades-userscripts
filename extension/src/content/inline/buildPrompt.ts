@@ -364,8 +364,17 @@ function conversationHistoryTextForPrompt(message: ScrapedMessage, hasProduct: b
 }
 
 export function currentBuyerTurnMessages(scraped: ScrapedMessage[]): ScrapedMessage[] {
-  const turn: ScrapedMessage[] = [];
+  let lastBuyerIndex = -1;
   for (let i = scraped.length - 1; i >= 0; i -= 1) {
+    if (scraped[i]?.role === 'buyer') {
+      lastBuyerIndex = i;
+      break;
+    }
+  }
+  if (lastBuyerIndex < 0) return [];
+
+  const turn: ScrapedMessage[] = [];
+  for (let i = lastBuyerIndex; i >= 0; i -= 1) {
     const message = scraped[i];
     if (message.role === 'seller') break;
     if (message.role === 'buyer') turn.unshift(message);

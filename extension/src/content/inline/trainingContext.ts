@@ -2,59 +2,15 @@ import type { SuggestionTrainingContext } from '@/shared/types';
 import { panelStore } from '../state/panelStore';
 import {
   classifyIntent,
-  conversationSubjectProduct,
-  currentBuyerTurnMessages,
-  currentBuyerTurnText,
   suggestionKey,
 } from './buildPrompt';
 import { assessContextReadiness } from './contextReadiness';
+import { buildConversationSemanticSnapshot } from './conversationSnapshot';
 
 function truncateText(value: string | undefined, max: number): string | undefined {
   const text = (value ?? '').replace(/\s+/g, ' ').trim();
   if (!text) return undefined;
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-}
-
-function normalizeTitle(value: string | undefined): string {
-  return (value ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function titleKeywords(value: string | undefined): string[] {
-  const stopwords = new Set([
-    'kit',
-    'produto',
-    'com',
-    'para',
-    'de',
-    'do',
-    'da',
-    'dos',
-    'das',
-    'anti',
-    'diversas',
-    'diversos',
-    'pequeno',
-    'pequena',
-    'grande',
-  ]);
-  return normalizeTitle(value)
-    .split(' ')
-    .filter((word) => word.length >= 4 && !stopwords.has(word) && !/^\d+$/.test(word));
-}
-
-function titlesLookRelated(a: string | undefined, b: string | undefined): boolean {
-  const aNorm = normalizeTitle(a);
-  const bNorm = normalizeTitle(b);
-  if (!aNorm || !bNorm) return true;
-  if (aNorm.includes(bNorm) || bNorm.includes(aNorm)) return true;
-  const bWords = new Set(titleKeywords(b));
-  return titleKeywords(a).filter((word) => bWords.has(word)).length >= 2;
 }
 
 function snapshotId(value: string): string {
@@ -76,47 +32,29 @@ export function buildSuggestionTrainingContext(
   const visibleFacts = (state.order?.facts ?? []).filter(
     (fact) => !/^ID do pedido visível:/i.test(fact),
   );
-  const subjectProduct = conversationSubjectProduct(state.scraped, state.product, state.order);
+  const semantic = buildConversationSemanticSnapshot(state);
+  const subjectProduct = semantic.subjectProduct;
   const contextProduct = subjectProduct ?? state.product;
-  const currentBuyerTurn = currentBuyerTurnMessages(state.scraped);
-  const currentBuyerTurnTypedText = currentBuyerTurnText(
-    state.scraped,
-    !!contextProduct || !!state.order,
-  );
-  const lastBuyerIndex = (() => {
-    for (let i = state.scraped.length - 1; i >= 0; i -= 1) {
-      if (state.scraped[i]?.role === 'buyer') return i;
-    }
-    return -1;
-  })();
-  const lastBuyer = lastBuyerIndex >= 0 ? state.scraped[lastBuyerIndex] : undefined;
-  const recentSubjectTitle = subjectProduct?.title;
-  const activeProductTitle = state.product?.title;
-  const orderItemTitle = state.order?.item?.title;
-  const subjectSource =
-    recentSubjectTitle
-      ? 'recent_chat_product'
-      : activeProductTitle
-        ? 'active_product'
-        : orderItemTitle
-          ? 'order_sidebar'
-          : 'none';
-  const subjectTitle = recentSubjectTitle ?? activeProductTitle ?? orderItemTitle;
+  const currentBuyerTurn = semantic.currentBuyerTurn;
+  const currentBuyerTurnTypedText = semantic.currentBuyerTurnText;
+  const lastBuyerIndex = semantic.lastBuyerIndex;
+  const lastBuyer = semantic.lastBuyer;
+  const recentSubjectTitle = semantic.recentProductTitle;
+  const activeProductTitle = semantic.activeProductTitle;
+  const orderItemTitle = semantic.orderItemTitle;
+  const subjectSource = semantic.subjectSource;
+  const subjectTitle = semantic.subjectTitle;
   const warnings: string[] = [];
-  if (lastBuyer?.kind === 'product_card') {
+  if (semantic.lastBuyerIsProductCard) {
     warnings.push('Última mensagem do comprador é um card de produto sem pergunta textual.');
   }
-  if (
-    currentBuyerTurnTypedText &&
-    lastBuyer?.text &&
-    currentBuyerTurnTypedText !== lastBuyer.text.replace(/\s+/g, ' ').trim()
-  ) {
+  if (semantic.warnings.includes('buyer_turn_has_multiple_messages')) {
     warnings.push('Última bolha do comprador parece ser complemento curto; usar o turno atual completo.');
   }
-  if (recentSubjectTitle && activeProductTitle && !titlesLookRelated(recentSubjectTitle, activeProductTitle)) {
+  if (semantic.warnings.includes('recent_product_differs_from_header_product')) {
     warnings.push('Assunto recente do chat diverge do produto fixado no topo.');
   }
-  if (subjectTitle && orderItemTitle && !titlesLookRelated(subjectTitle, orderItemTitle)) {
+  if (semantic.warnings.includes('order_sidebar_differs_from_conversation_subject')) {
     warnings.push('Pedido/sidebar parece falar de outro produto; usar o assunto mais recente da conversa.');
   }
   if (!lastBuyer) {
@@ -167,14 +105,7 @@ export function buildSuggestionTrainingContext(
     subject: {
       source: subjectSource,
       ...(subjectTitle ? { title: truncateText(subjectTitle, 240) } : {}),
-      confidence:
-        subjectSource === 'recent_chat_product'
-          ? 0.92
-          : subjectSource === 'active_product'
-            ? 0.78
-            : subjectSource === 'order_sidebar'
-              ? 0.62
-              : 0,
+      confidence: semantic.subjectConfidence,
     },
     sources: {
       ...(activeProductTitle ? { activeProductTitle: truncateText(activeProductTitle, 240) } : {}),

@@ -7,7 +7,16 @@ import ts from 'typescript';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const sourcePath = path.resolve(__dirname, '../src/content/inline/contextReadiness.ts');
+const semanticSnapshotPath = path.resolve(
+  __dirname,
+  '../src/content/inline/conversationSnapshot.ts',
+);
 const source = readFileSync(sourcePath, 'utf8');
+const trainingContextSource = readFileSync(
+  path.resolve(__dirname, '../src/content/inline/trainingContext.ts'),
+  'utf8',
+);
+const semanticSnapshotSource = readFileSync(semanticSnapshotPath, 'utf8');
 const suggestionDeckSource = readFileSync(
   path.resolve(__dirname, '../src/content/inline/SuggestionDeck.tsx'),
   'utf8',
@@ -20,31 +29,68 @@ const toolbarSource = readFileSync(
   path.resolve(__dirname, '../src/content/inline/Toolbar.tsx'),
   'utf8',
 );
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: {
-    module: ts.ModuleKind.CommonJS,
-    target: ts.ScriptTarget.ES2020,
-  },
-  fileName: sourcePath,
-});
+const moduleCache = new Map();
 
-const module = { exports: {} };
-const context = {
-  module,
-  exports: module.exports,
-  require(id) {
+function resolveTsModule(parentPath, id) {
+  if (!id.startsWith('.')) {
     throw new Error(`Unexpected runtime import in context readiness check: ${id}`);
-  },
-};
-vm.runInNewContext(outputText, context, { filename: 'contextReadiness.cjs' });
+  }
+  const base = path.resolve(path.dirname(parentPath), id);
+  const candidates = path.extname(base)
+    ? [base]
+    : [`${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts')];
+  const found = candidates.find((candidate) => {
+    try {
+      readFileSync(candidate);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  if (!found) {
+    throw new Error(`Could not resolve ${id} from ${parentPath}`);
+  }
+  return found;
+}
 
-const { assessContextReadiness } = module.exports;
+function loadTsModule(filePath) {
+  const absolutePath = path.resolve(filePath);
+  const cached = moduleCache.get(absolutePath);
+  if (cached) return cached.exports;
+  const module = { exports: {} };
+  moduleCache.set(absolutePath, module);
+  const sourceText = readFileSync(absolutePath, 'utf8');
+  const { outputText } = ts.transpileModule(sourceText, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2020,
+    },
+    fileName: absolutePath,
+  });
+  const context = {
+    module,
+    exports: module.exports,
+    require(id) {
+      return loadTsModule(resolveTsModule(absolutePath, id));
+    },
+  };
+  vm.runInNewContext(outputText, context, { filename: `${path.basename(absolutePath)}.cjs` });
+  return module.exports;
+}
+
+const { assessContextReadiness } = loadTsModule(sourcePath);
+const { buildConversationSemanticSnapshot } = loadTsModule(semanticSnapshotPath);
 if (typeof assessContextReadiness !== 'function') {
   throw new Error('assessContextReadiness was not exported');
+}
+if (typeof buildConversationSemanticSnapshot !== 'function') {
+  throw new Error('buildConversationSemanticSnapshot was not exported');
 }
 
 const buyer = (text, extra = {}) => ({ role: 'buyer', text, ...extra });
 const seller = (text) => ({ role: 'seller', text });
+const automatedSeller =
+  'Olá! Você está falando com a equipe da Ambienta Utilidades. É um prazer te atender! Envie sua pergunta ou pedido e retornaremos o mais rápido possível Resposta Automática';
 
 function base(overrides = {}) {
   return {
@@ -60,6 +106,22 @@ function base(overrides = {}) {
 let result = assessContextReadiness(base());
 assert.equal(result.ready, true);
 assert.equal(result.status, 'ready');
+
+result = assessContextReadiness(
+  base({
+    scraped: [buyer('Tem branco?'), seller(automatedSeller)],
+  }),
+);
+assert.equal(result.ready, true);
+assert.equal(result.status, 'ready');
+assert.equal(
+  buildConversationSemanticSnapshot(
+    base({
+      scraped: [buyer('Tem branco?'), seller(automatedSeller)],
+    }),
+  ).currentBuyerTurnText,
+  'Tem branco?',
+);
 
 result = assessContextReadiness(
   base({
@@ -120,6 +182,13 @@ result = assessContextReadiness(
 assert.equal(result.ready, true);
 assert.ok(result.warnings.includes('recent_product_differs_from_header_product'));
 
+assert.ok(
+  /buildConversationSemanticSnapshot/.test(source) &&
+    /buildConversationSemanticSnapshot/.test(trainingContextSource) &&
+    /conversationSubjectProduct/.test(semanticSnapshotSource) &&
+    /currentBuyerTurnText/.test(semanticSnapshotSource),
+  'context readiness and training context must share the centralized semantic conversation snapshot',
+);
 assert.ok(
   /assessContextReadiness\(state,\s*\{\s*allowSellerDraft:\s*false\s*\}\)/.test(
     suggestionDeckSource,
