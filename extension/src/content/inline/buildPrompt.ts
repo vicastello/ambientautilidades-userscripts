@@ -141,6 +141,25 @@ function normalizeIntentText(value: string): string {
     .toLowerCase();
 }
 
+function isPreShipmentSendRequestText(value: string): boolean {
+  const text = normalizeIntentText(value)
+    .replace(/[^a-z0-9\s>/-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return false;
+  const sendVerb =
+    '(?:enviar|envie|enviem|envia|envio|enviado|enviada|mandar|mande|mandem|postar|poste|postem|postagem|despachar|despache|despachem|despacho|separar|separe|separem)';
+  const requestWord =
+    '(?:pode|podem|poderia|poderiam|consegue|conseguem|tem como|favor|por favor|preciso|queria|quero|gostaria)';
+  const urgency =
+    '(?:hoje|hj|rapido|mais rapido|urgente|urgencia|quanto antes|assim que possivel|o quanto antes|logo|cedo)';
+  return (
+    new RegExp(`\\b${requestWord}\\b.{0,120}\\b${sendVerb}\\b`).test(text) ||
+    new RegExp(`\\b${sendVerb}\\b.{0,120}\\b${urgency}\\b`).test(text) ||
+    new RegExp(`\\b${urgency}\\b.{0,120}\\b${sendVerb}\\b`).test(text)
+  );
+}
+
 function titleKeywords(value: string): string[] {
   const stopwords = new Set([
     'kit',
@@ -532,14 +551,16 @@ export function classifyIntent(
     /\b(?:cor|cores|variacao|varia[cç][aã]o|cinza|preto|preta|pretos|pretas|branco|branca|brancos|brancas|marrom|azul|verde|vermelho|vermelha|rosa|amarelo|amarela|sortid[ao]s?|aleat[oó]ri[ao]s?)\b/i;
   const quantitySignal = /\b\d{1,3}\s*(?:unidades?|unid\.?|un\b|pe[cç]as?|p[cç]s?)?\b/i;
   const sendTodaySignal = /\b(?:hoje|hj)\b/i;
+  const preShipmentSendRequestSignal = isPreShipmentSendRequestText(lower);
   const sendRequestSignal =
-    /\b(?:pode|consegue|conseguem|tem como|favor|por favor|quero|queria|preciso)\b.{0,80}\b(?:enviar|mandar|separar|postar)\b/i.test(
+    /\b(?:pode|podem|poderia|poderiam|consegue|conseguem|tem como|favor|por favor|quero|queria|preciso|gostaria)\b.{0,100}\b(?:enviar|mandar|separar|postar|despachar)\b/i.test(
       lower,
     ) ||
-    /\b(?:enviar|mandar|separar|postar)\b.{0,80}\b(?:hoje|hj|cinza|preto|preta|pretos|pretas|branco|branca|marrom|azul|verde|vermelho|rosa|\d{1,3})\b/i.test(
+    /\b(?:enviar|mandar|separar|postar|despachar)\b.{0,100}\b(?:hoje|hj|rapido|urgente|urgencia|quanto antes|assim que possivel|o quanto antes|logo|cedo|cinza|preto|preta|pretos|pretas|branco|branca|marrom|azul|verde|vermelho|rosa|\d{1,3})\b/i.test(
       lower,
     );
   const orderPreferenceSignal =
+    preShipmentSendRequestSignal ||
     (sendRequestSignal && (colorOrVariantSignal.test(lower) || quantitySignal.test(lower) || sendTodaySignal.test(lower))) ||
     (colorOrVariantSignal.test(lower) &&
       /\b(?:confirmar|confirma|mandar|enviar|envio|separar|seguir|preferencia|preferência|nao mandar aleatoria|não mandar aleatória)\b/i.test(
@@ -955,7 +976,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Confirma pedido',
       emoji: '✓',
       instruction:
-        'STANCE: confirme a preferência real do comprador: cor, variação, quantidade e/ou pedido de envio hoje. Use os dados que ele já escreveu e NÃO pergunte de novo. Se ele pediu envio hoje, diga que vai priorizar/separar para envio hoje, sem prometer o que não estiver garantido.',
+        'STANCE: confirme a preferência real do comprador: cor, variação, quantidade e/ou pedido para enviar rápido/hoje. Use os dados que ele já escreveu e NÃO pergunte de novo. Se ele pediu urgência no envio, diga que vai priorizar/separar para o envio, sem prometer prazo absoluto que não estiver garantido.',
     },
     {
       value: 'prepare_order',
@@ -963,7 +984,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Ação da loja',
       emoji: '📦',
       instruction:
-        'STANCE: responda como loja preparando o pedido. Diga que vai separar/enviar seguindo a quantidade e cor/variação pedida. Se houver qualquer impedimento, diga que avisa antes do envio. NÃO fale de produto genérico nem pergunte qual dúvida.',
+        'STANCE: responda como loja preparando o pedido. Diga que vai separar/enviar seguindo a quantidade, cor/variação e urgência pedida. Se houver qualquer impedimento, diga que avisa antes do envio. NÃO fale de produto genérico nem pergunte qual dúvida.',
     },
     {
       value: 'reassure_preference',
@@ -971,7 +992,7 @@ const STANCES_BY_INTENT: Record<Intent, [StanceMeta, StanceMeta, StanceMeta]> = 
       subtitle: 'Evita envio errado',
       emoji: '💛',
       instruction:
-        'STANCE: tranquilize o comprador de que a preferência dele foi entendida. Use a cor/quantidade citada e deixe claro que não será enviado aleatório se ele pediu variação específica. Não peça confirmação do que já foi dito.',
+        'STANCE: tranquilize o comprador de que a preferência/urgência dele foi entendida. Use a cor/quantidade citada e deixe claro que não será enviado aleatório se ele pediu variação específica. Não peça confirmação do que já foi dito.',
     },
   ],
 
@@ -1483,7 +1504,7 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
       return [
         'SITUAÇÃO: o comprador está definindo como quer o pedido/envio: cor, variação, quantidade ou pedido para enviar hoje. Responda como loja operacional, não como dúvida de produto.',
         'REGRA DE PREFERÊNCIA: use exatamente os dados que ele já deu. Se disse "2 pretas", responda sobre separar/enviar 2 unidades pretas; não pergunte qual dúvida ele tem.',
-        'REGRA DE ENVIO HOJE: se ele pediu "pode enviar hoje/hj", diga que vai priorizar/separar para o envio hoje, com ressalva curta caso haja impedimento. Não prometa prazo absoluto se não estiver confirmado.',
+        'REGRA DE ENVIO URGENTE: se ele pediu "pode enviar hoje/hj", "enviar mais rápido", "urgente" ou "quanto antes", diga que vai priorizar/separar para o envio, com ressalva curta caso haja impedimento. Não prometa prazo absoluto se não estiver confirmado.',
         'PROIBIDO NESTE CASO: não classifique como produto sem pergunta, não responda "me fala o que quer confirmar", não fale de medidas/uso e não peça confirmação da cor/quantidade já informada.',
       ];
     case 'image_only':

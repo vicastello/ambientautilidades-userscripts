@@ -223,6 +223,21 @@ const cases = [
     intent: 'order_preference',
   },
   {
+    name: 'urgent pre-shipment send request is order_preference',
+    messages: [
+      buyer('Boa noite, tudo bem? Será que poderia enviar meu pedido o mais rápido? To precisando com urgência'),
+    ],
+    hasProduct: true,
+    order: {
+      text: 'Status do pedido: A Enviar. Total do pedido: R$67,90.',
+      status: 'A Enviar',
+      item: {
+        title: 'Fruteira de Chão 4 Andares com Rodinhas',
+      },
+    },
+    intent: 'order_preference',
+  },
+  {
     name: 'delivered today update is positive closure',
     messages: [buyer('Oi boa tarde'), buyer('o meu pedido foi entregue hj')],
     hasProduct: false,
@@ -780,6 +795,61 @@ for (const forbidden of ['comprador só enviou/selecionou', 'PRODUTO SEM PERGUNT
   if (splitPreferencePrompt.includes(forbidden)) {
     failed += 1;
     console.error(`FAIL split preference prompt leaked product-card flow: ${forbidden}`);
+  }
+}
+
+const urgentSendMessages = [
+  buyer('Boa noite, tudo bem? Será que poderia enviar meu pedido o mais rápido? To precisando com urgência'),
+];
+const urgentSendIntent = classifyIntent(urgentSendMessages, true, {
+  text: 'Status do pedido: A Enviar. Total do pedido: R$67,90.',
+  status: 'A Enviar',
+  item: { title: 'Fruteira de Chão 4 Andares com Rodinhas' },
+});
+if (urgentSendIntent !== 'order_preference') {
+  failed += 1;
+  console.error(`FAIL urgent send request intent should be order_preference: ${urgentSendIntent}`);
+}
+const urgentSendPrompt = buildBatchPromptMessages({
+  scraped: urgentSendMessages,
+  product: {
+    img: '',
+    title: 'Fruteira de Chão 4 Andares com Rodinhas',
+    desc: '',
+  },
+  order: {
+    text: 'Status do pedido: A Enviar. Total do pedido: R$67,90.',
+    status: 'A Enviar',
+    item: { title: 'Fruteira de Chão 4 Andares com Rodinhas' },
+  },
+  intent: urgentSendIntent,
+  stances: getStancesForIntent(urgentSendIntent),
+  length: 'curto',
+  useEmojis: false,
+})
+  .map((m) => m.content)
+  .join('\n');
+for (const required of [
+  'order_preference',
+  'enviar mais rápido',
+  'urgente',
+  'priorizar/separar para o envio',
+  'não classifique como produto sem pergunta',
+]) {
+  if (!urgentSendPrompt.includes(required)) {
+    failed += 1;
+    console.error(`FAIL urgent send prompt missing operational guardrail: ${required}`);
+  }
+}
+for (const forbidden of [
+  'SITUAÇÃO: atraso, demora, rastreio',
+  'REGRA DE ATRASO',
+  'Ver detalhes/Rastrear entrega',
+  'Solicitar devolução',
+]) {
+  if (urgentSendPrompt.includes(forbidden)) {
+    failed += 1;
+    console.error(`FAIL urgent send prompt leaked logistics/return flow: ${forbidden}`);
   }
 }
 
