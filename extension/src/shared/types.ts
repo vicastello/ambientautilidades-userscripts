@@ -182,6 +182,13 @@ export interface SuggestionContextSnapshot {
     orderId?: string;
   };
   warnings?: string[];
+  quality?: {
+    status: 'ready' | 'waiting' | 'unsafe';
+    score: number;
+    blockers: string[];
+    warnings: string[];
+    summary: string;
+  };
 }
 
 export interface SuggestionAnalysisPlan {

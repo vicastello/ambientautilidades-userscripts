@@ -18,6 +18,7 @@ import { storage } from '@/shared/storage';
 import type { Length, Tone } from '@/shared/types';
 import { panelStore } from '../state/panelStore';
 import { generateSuggestions } from './suggestionsGen';
+import { suggestionKey } from './buildPrompt';
 
 const TONES: Array<{ value: Tone; label: string }> = [
   { value: 'amigavel', label: 'Amigável' },
@@ -44,14 +45,22 @@ export function Toolbar() {
 
   const credits = state.user?.credits ?? 0;
   const lowCredits = credits <= 5;
+  const activeSuggestionKey = suggestionKey(state.scraped, state.product, state.order);
+  const suggestionsAreCurrent =
+    state.suggestionsBuyerId === state.buyerId &&
+    state.suggestionsKey === activeSuggestionKey;
+  const currentSuggestions = suggestionsAreCurrent ? state.suggestions : [];
+  const currentSuggestionsLoading = suggestionsAreCurrent
+    ? state.suggestionsLoading
+    : false;
   const visibleError =
     state.errorCode === 'insufficient_credits' ||
-    state.suggestionsErrorCode === 'insufficient_credits'
+    (suggestionsAreCurrent && state.suggestionsErrorCode === 'insufficient_credits')
       ? null
-      : state.error || state.suggestionsError;
+      : state.error || (suggestionsAreCurrent ? state.suggestionsError : null);
 
   function regenerate() {
-    if (state.suggestionsLoading) return;
+    if (currentSuggestionsLoading) return;
     const trimmedHint = hint.trim();
     panelStore.set('customInstruction', trimmedHint);
     // Call the generator DIRECTLY with force:true. The previous version tried
@@ -148,21 +157,21 @@ export function Toolbar() {
           value={hint}
           onChange={(e) => setHint(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !state.suggestionsLoading) {
+            if (e.key === 'Enter' && !currentSuggestionsLoading) {
               e.preventDefault();
               regenerate();
             }
           }}
-          disabled={state.suggestionsLoading}
+          disabled={currentSuggestionsLoading}
         />
         <button
           type="button"
           className="vi-btn-primary"
-          disabled={state.suggestionsLoading || !state.buyerId}
+          disabled={currentSuggestionsLoading || !state.buyerId}
           onClick={regenerate}
           title={state.buyerId ? 'Gerar 3 sugestões' : 'Abra uma conversa antes'}
         >
-          {state.suggestionsLoading ? (
+          {currentSuggestionsLoading ? (
             <>
               <span className="vi-spinner" aria-hidden /> Gerando…
             </>
@@ -176,7 +185,7 @@ export function Toolbar() {
               />{' '}
               {hint.trim()
                 ? 'Aprimorar em 3 versões'
-                : state.suggestions.length > 0
+                : currentSuggestions.length > 0
                   ? 'Regenerar 3 sugestões'
                   : 'Gerar 3 sugestões'}
             </>

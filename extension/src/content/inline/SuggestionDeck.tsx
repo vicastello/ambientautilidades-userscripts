@@ -32,6 +32,7 @@ import {
 } from './buildPrompt';
 import { generateSuggestions } from './suggestionsGen';
 import { buildSuggestionTrainingContext } from './trainingContext';
+import { assessContextReadiness } from './contextReadiness';
 
 /**
  * Module-level dedup state (survives React remounts when Shopee re-renders).
@@ -399,6 +400,8 @@ export function SuggestionDeck() {
     if (state.scraped.length === 0) return;
     const replyTarget = latestBuyerTurnNeedingReply(state.scraped);
     if (!replyTarget) return;
+    const currentReadiness = assessContextReadiness(state, { allowSellerDraft: false });
+    if (!currentReadiness.ready) return;
 
     const targetAutoKey = getAutoTriggerKey(state);
     const hasCurrentSuggestions =
@@ -431,6 +434,8 @@ export function SuggestionDeck() {
       // Buyer changed during debounce → don't fire for stale buyer
       if (current.buyerId !== targetBuyerId) return;
       if (suggestionKey(current.scraped, current.product, current.order) !== targetSuggestionKey) return;
+      const readiness = assessContextReadiness(current, { allowSellerDraft: false });
+      if (!readiness.ready) return;
       const currentAutoKey = getAutoTriggerKey(current);
       if (hasFreshAutoTriggerKey(currentAutoKey)) {
         lastAutoAttemptBuyerId = current.buyerId;
@@ -509,13 +514,26 @@ export function SuggestionDeck() {
   if (!state.authChecked) return null;
   if (!state.user || !state.user.termsAcceptedAt) return null;
   if (!state.buyerId) return null;
+  const suggestionsAreCurrent =
+    state.suggestionsBuyerId === state.buyerId &&
+    state.suggestionsKey === activeSuggestionKey;
+  const currentSuggestions = suggestionsAreCurrent ? state.suggestions : [];
+  const currentSuggestionsLoading = suggestionsAreCurrent
+    ? state.suggestionsLoading
+    : false;
+  const currentSuggestionsError = suggestionsAreCurrent
+    ? state.suggestionsError
+    : null;
+  const currentSuggestionsErrorCode = suggestionsAreCurrent
+    ? state.suggestionsErrorCode
+    : null;
   const hasSuggestionError =
-    !!state.suggestionsError ||
-    state.suggestionsErrorCode === 'insufficient_credits';
+    !!currentSuggestionsError ||
+    currentSuggestionsErrorCode === 'insufficient_credits';
   if (
     state.scraped.length === 0 &&
-    state.suggestions.length === 0 &&
-    !state.suggestionsLoading &&
+    currentSuggestions.length === 0 &&
+    !currentSuggestionsLoading &&
     !hasSuggestionError
   ) {
     return null;
@@ -524,23 +542,23 @@ export function SuggestionDeck() {
   const hasBuyerTurnNeedingReply = Boolean(latestBuyerTurnNeedingReply(state.scraped));
   if (
     !hasBuyerTurnNeedingReply &&
-    state.suggestions.length === 0 &&
-    !state.suggestionsLoading &&
+    currentSuggestions.length === 0 &&
+    !currentSuggestionsLoading &&
     !hasSuggestionError
   ) {
     return null;
   }
 
-  const hasSuggestions = state.suggestions.length > 0;
-  const hasRealSuggestions = state.suggestions.some((sug) =>
+  const hasSuggestions = currentSuggestions.length > 0;
+  const hasRealSuggestions = currentSuggestions.some((sug) =>
     Boolean(sug.text.trim()),
   );
-  const visibleSuggestions = state.suggestions.filter(
+  const visibleSuggestions = currentSuggestions.filter(
     (sug) => sug.text.trim().length > 0,
   );
   const shouldRenderDeck =
     hasSuggestions ||
-    state.suggestionsLoading ||
+    currentSuggestionsLoading ||
     hasSuggestionError;
   const showAdminDebug = isVoltAdminEmail(state.user?.email);
 
@@ -551,8 +569,8 @@ export function SuggestionDeck() {
       {/* Floating control toolbar (top-right corner) — discreet, doesn't
           break the visual conversation flow. */}
       {(hasRealSuggestions ||
-        !!state.suggestionsError ||
-        state.suggestionsErrorCode === 'insufficient_credits') && (
+        !!currentSuggestionsError ||
+        currentSuggestionsErrorCode === 'insufficient_credits') && (
         <div
           className="vi-deck-floating-controls"
           aria-label="Volt — controles"
@@ -567,11 +585,11 @@ export function SuggestionDeck() {
                 }
                 void generateSuggestions({ force: true });
               }}
-              disabled={state.suggestionsLoading}
+              disabled={currentSuggestionsLoading}
               title="Regenerar sugestões"
               aria-label="Regenerar sugestões"
             >
-              {state.suggestionsLoading ? (
+              {currentSuggestionsLoading ? (
                 <span className="vi-spinner" />
               ) : (
                 <RefreshCw size={12} />
@@ -600,19 +618,19 @@ export function SuggestionDeck() {
         </div>
       )}
 
-      {!collapsed && state.suggestionsErrorCode === 'insufficient_credits' && (
+      {!collapsed && currentSuggestionsErrorCode === 'insufficient_credits' && (
         <NoCreditsCard />
       )}
 
       {!collapsed &&
-        state.suggestionsError &&
-        state.suggestionsErrorCode !== 'insufficient_credits' && (
-          <div className="vi-error">{state.suggestionsError}</div>
+        currentSuggestionsError &&
+        currentSuggestionsErrorCode !== 'insufficient_credits' && (
+          <div className="vi-error">{currentSuggestionsError}</div>
         )}
 
-      {!collapsed && state.suggestionsErrorCode !== 'insufficient_credits' && (
+      {!collapsed && currentSuggestionsErrorCode !== 'insufficient_credits' && (
         <div className="vi-deck-inline-bubbles">
-          {(state.suggestionsLoading
+          {(currentSuggestionsLoading
             ? getStancesForIntent(
                 classifyIntent(state.scraped, !!state.product, state.order),
               ).map((st): Suggestion => ({
@@ -626,7 +644,7 @@ export function SuggestionDeck() {
               }))
             : visibleSuggestions
           ).map((sug) => {
-            const isLoading = state.suggestionsLoading && !sug.text;
+            const isLoading = currentSuggestionsLoading && !sug.text;
             return (
               <div
                 key={sug.stance}

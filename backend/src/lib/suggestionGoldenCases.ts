@@ -112,6 +112,33 @@ export const suggestionGoldenCases: SuggestionGoldenCase[] = [
     forbiddenFallback: [/devolu|reembolso|estorno/i],
   },
   {
+    id: 'delivered-today-is-not-logistics-problem',
+    description: 'Buyer says the order was delivered today; close positively, do not send to tracking or Shopee support.',
+    expectedAction: 'delivered_positive_close',
+    expectedMemoryPolicy: 'block',
+    expectedSignals: ['delivered_positive'],
+    context: {
+      intent: 'fallback',
+      messages: [buyer('o meu pedido foi entregue hj')],
+      order: {
+        status: 'Concluido',
+        item: { title: 'Saboneteira Oval com Tampa', quantity: 2 },
+      },
+    },
+    requiredFallback: [/que bom|feliz|recebeu|chegou|deu tudo certo/i],
+    forbiddenFallback: [/rastre|transportadora|suporte da Shopee|devolu|reembolso|estorno/i],
+    badPayloads: [
+      {
+        texts: [
+          'A entrega fica com a transportadora da Shopee.',
+          'Acompanhe em Meus Pedidos > Rastrear entrega.',
+          'Vou enviar o botao do suporte da Shopee.',
+        ],
+        issueCodes: ['delivered_wrong_flow'],
+      },
+    ],
+  },
+  {
     id: 'thanks-close-does-not-reopen-context',
     description: 'Buyer only thanks after a solved flow; close without product/coupon/order context.',
     expectedAction: 'thanks_close',

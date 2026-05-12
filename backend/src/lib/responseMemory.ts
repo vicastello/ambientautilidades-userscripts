@@ -72,6 +72,13 @@ export interface SuggestionContextLike {
       orderId?: string;
     };
     warnings?: string[];
+    quality?: {
+      status?: string;
+      score?: number;
+      blockers?: string[];
+      warnings?: string[];
+      summary?: string;
+    };
   };
 }
 
@@ -275,8 +282,9 @@ function productKeysLookRelated(a: string | null | undefined, b: string | null |
 
 function contextProductTitle(context: SuggestionContextLike | null): string | null {
   return (
-    cleanText(context?.order?.item?.title, 240) ||
+    cleanText(context?.contextSnapshot?.subject?.title, 240) ||
     cleanText(context?.product?.title, 240) ||
+    cleanText(context?.order?.item?.title, 240) ||
     null
   );
 }
@@ -360,6 +368,7 @@ export function extractMemoryKeywords(
   const texts = [
     note,
     context?.intent ?? '',
+    context?.contextSnapshot?.subject?.title ?? '',
     context?.product?.title ?? '',
     context?.product?.desc ?? '',
     context?.order?.status ?? '',
@@ -440,8 +449,9 @@ export function buildMemoryCandidate(params: {
 
   const context = parseContext(params.context);
   const productTitle =
-    cleanText(context?.order?.item?.title, 240) ||
+    cleanText(context?.contextSnapshot?.subject?.title, 240) ||
     cleanText(context?.product?.title, 240) ||
+    cleanText(context?.order?.item?.title, 240) ||
     null;
   const productKey = productKeyFromTitle(productTitle);
   const intent = cleanText(context?.intent, 80) || null;

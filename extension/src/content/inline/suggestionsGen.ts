@@ -29,6 +29,7 @@ import {
   type KnownBuyerFacts,
 } from './buildPrompt';
 import { buildSuggestionTrainingContext } from './trainingContext';
+import { assessContextReadiness, type ContextReadiness } from './contextReadiness';
 import * as shopee from '../dom/shopee';
 import type { ChatSnapshot } from '../dom/shopee';
 
@@ -138,6 +139,13 @@ function logSuggest(event: string, details?: Record<string, unknown>): void {
   } catch {
     /* swallow */
   }
+}
+
+function contextNotReadyMessage(readiness: ContextReadiness): string {
+  if (readiness.blockers.includes('seller_already_replied')) {
+    return 'A Volt detectou que a loja já respondeu depois da última mensagem do cliente. Digite um rascunho no campo da Volt se quiser aprimorar uma nova resposta.';
+  }
+  return `${readiness.summary} Tente novamente em alguns segundos.`;
 }
 
 function cacheKey(
@@ -380,6 +388,29 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
   const targetFidelity = s.fidelity;
   const targetCustomInstruction = s.customInstruction;
   const hasCustomDraft = targetCustomInstruction.trim().length > 0;
+  const readiness = assessContextReadiness(s, {
+    allowSellerDraft: hasCustomDraft,
+  });
+  if (!readiness.ready) {
+    logSuggest('context_not_ready', {
+      status: readiness.status,
+      score: readiness.score,
+      blockers: readiness.blockers,
+      warnings: readiness.warnings,
+      cacheOnly: Boolean(opts.cacheOnly),
+    });
+    if (!opts.cacheOnly) {
+      panelStore.patch({
+        suggestions: [],
+        suggestionsLoading: false,
+        suggestionsError: contextNotReadyMessage(readiness),
+        suggestionsErrorCode: 'context_not_ready',
+        suggestionsBuyerId: targetBuyerId,
+        suggestionsKey: key,
+      });
+    }
+    return;
+  }
   const effectiveFidelity = hasCustomDraft
     ? SELLER_DRAFT_REWRITE_FIDELITY
     : Math.min(targetFidelity, 0.6);

@@ -99,6 +99,46 @@ assert.equal(
   0,
 );
 
+const subjectOverrideContext = {
+  version: 1 as const,
+  source: 'shopee_seller_extension',
+  intent: 'product_usage',
+  product: { title: 'Fruteira de Chao 4 Andares com Rodinhas' },
+  order: {
+    item: { title: 'Fruteira de Chao 4 Andares com Rodinhas' },
+  },
+  contextSnapshot: {
+    subject: {
+      source: 'recent_chat_product',
+      title: 'Rodinhas de Reposicao para Fruteira',
+      confidence: 0.92,
+    },
+  },
+  messages: [{ role: 'user', content: 'como faço pra resgatar?' }],
+};
+const subjectCandidate = buildMemoryCandidate({
+  userId: 'user-1',
+  source: 'accepted_edited_final',
+  note: 'É só abrir a mensagem do cupom e usar o código para resgatar as rodinhas.',
+  context: subjectOverrideContext,
+});
+assert.equal(
+  subjectCandidate?.productKey,
+  productKeyFromTitle('Rodinhas de Reposicao para Fruteira'),
+);
+assert.equal(
+  scoreMemoryForContext(
+    {
+      intent: 'product_usage',
+      productKey: productKeyFromTitle('Kit Vasos Cuia N28 4,4L Suspensos com Gancho'),
+      keywordsJson: ['vasos', 'cuia', 'gancho'],
+      weight: 3,
+    },
+    subjectOverrideContext,
+  ),
+  0,
+);
+
 const inferred = inferSuggestionContextFromMessages([
   {
     role: 'user',

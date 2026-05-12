@@ -56,6 +56,13 @@ export interface SuggestionQualityContext {
       messageCount?: number;
       lastIndex?: number;
     };
+    quality?: {
+      status?: string;
+      score?: number;
+      blockers?: string[];
+      warnings?: string[];
+      summary?: string;
+    };
   };
 }
 
@@ -417,8 +424,7 @@ function buyerKnownParts(context: SuggestionQualityContext | null | undefined): 
   return PART_TERMS.filter((part) => new RegExp(`\\b${part}\\b`).test(buyer));
 }
 
-function buyerPrimaryPart(context: SuggestionQualityContext | null | undefined): string | null {
-  const part = buyerKnownParts(context)[0] ?? null;
+function normalizePartTerm(part: string | null | undefined): string | null {
   if (!part) return null;
   if (part === 'ganchos') return 'gancho';
   if (part === 'hastes') return 'haste';
@@ -428,6 +434,20 @@ function buyerPrimaryPart(context: SuggestionQualityContext | null | undefined):
   if (part === 'tampas') return 'tampa';
   if (part === 'travas') return 'trava';
   return part;
+}
+
+function buyerPrimaryPart(context: SuggestionQualityContext | null | undefined): string | null {
+  return normalizePartTerm(buyerKnownParts(context)[0]);
+}
+
+function draftKnownParts(context: SuggestionQualityContext | null | undefined): string[] {
+  const draft = normalize(customInstructionText(context));
+  if (!draft) return [];
+  return PART_TERMS.filter((part) => new RegExp(`\\b${part}\\b`).test(draft));
+}
+
+function draftPrimaryPart(context: SuggestionQualityContext | null | undefined): string | null {
+  return normalizePartTerm(draftKnownParts(context)[0]);
 }
 
 function binaryFeatureSubject(context: SuggestionQualityContext | null | undefined): {
@@ -471,6 +491,25 @@ function draftKnownColors(context: SuggestionQualityContext | null | undefined):
   return COLOR_TERMS.filter((color) => new RegExp(`\\b${color}\\b`).test(draft));
 }
 
+function draftMentionsCoupon(context: SuggestionQualityContext | null | undefined): boolean {
+  return /\bcupom\b/.test(normalize(customInstructionText(context)));
+}
+
+function draftCouponCodes(context: SuggestionQualityContext | null | undefined): string[] {
+  const draft = customInstructionText(context);
+  if (!draft || !/\b(cupom|c[oó]digo)\b/i.test(draft)) return [];
+  const codes = new Set<string>();
+  for (const match of draft.toUpperCase().matchAll(/\b[A-Z0-9]{5,16}\b/g)) {
+    const code = match[0];
+    if (/[A-Z]/.test(code) && /\d/.test(code)) codes.add(code);
+  }
+  return [...codes].slice(0, 3);
+}
+
+function draftMentionsFreight(context: SuggestionQualityContext | null | undefined): boolean {
+  return /\bfrete\b/.test(normalize(customInstructionText(context)));
+}
+
 function draftConfirmsColorAvailability(
   context: SuggestionQualityContext | null | undefined,
 ): boolean {
@@ -486,14 +525,22 @@ function draftConfirmsColorAvailability(
   );
 }
 
-function buyerKnownQuantities(context: SuggestionQualityContext | null | undefined): string[] {
-  const buyer = normalize(currentBuyerTurnText(context) || lastBuyerText(context));
+function knownQuantitiesFromText(text: string): string[] {
+  const normalized = normalize(text);
   const quantities = new Set<string>();
-  for (const match of buyer.matchAll(/\b(\d{1,3})\s*(?:unidades?|unid\.?|un\b|pe[cç]as?|p[cç]s?)?\b/g)) {
+  for (const match of normalized.matchAll(/\b(\d{1,3})\s*(?:unidades?|unid\.?|un\b|pe[cç]as?|p[cç]s?)?\b/g)) {
     const value = match[1];
     if (value && Number(value) > 0) quantities.add(value);
   }
   return [...quantities].slice(0, 3);
+}
+
+function buyerKnownQuantities(context: SuggestionQualityContext | null | undefined): string[] {
+  return knownQuantitiesFromText(currentBuyerTurnText(context) || lastBuyerText(context));
+}
+
+function draftKnownQuantities(context: SuggestionQualityContext | null | undefined): string[] {
+  return knownQuantitiesFromText(customInstructionText(context));
 }
 
 function buyerAskedSendToday(context: SuggestionQualityContext | null | undefined): boolean {
@@ -617,6 +664,10 @@ function validateActionSpecificText(params: {
   const shipmentDraft = draftConfirmsShipment(context);
   const deniedBuyerColor = repeatedDeniedBuyerColor(context);
   const buyerPart = buyerPrimaryPart(context);
+  const draft = customInstructionText(context);
+  const draftCodes = draftCouponCodes(context);
+  const draftPart = draftPrimaryPart(context);
+  const draftQuantities = draftKnownQuantities(context);
 
   for (const forbidden of plan.forbidden_topics ?? []) {
     if (forbidden && normalize(forbidden) && normalized.includes(normalize(forbidden))) {
@@ -624,6 +675,60 @@ function validateActionSpecificText(params: {
         issues,
         'plan_forbidden_topic',
         `Resposta menciona assunto proibido pelo plano: ${forbidden}`,
+        'error',
+        stanceKey,
+      );
+    }
+  }
+
+  if (draft) {
+    if (draftMentionsCoupon(context) && !hasAny(text, /\bcupom\b/)) {
+      pushIssue(
+        issues,
+        'missing_draft_coupon',
+        'Rascunho menciona cupom; a resposta precisa preservar cupom em vez de trocar para outro caminho.',
+        'error',
+        stanceKey,
+      );
+    }
+    if (
+      draftCodes.length &&
+      !draftCodes.some((code) => normalized.includes(normalize(code)))
+    ) {
+      pushIssue(
+        issues,
+        'missing_draft_coupon_code',
+        `Rascunho trouxe codigo de cupom (${draftCodes.join(', ')}); a resposta precisa preservar o codigo.`,
+        'error',
+        stanceKey,
+      );
+    }
+    if (draftMentionsFreight(context) && !hasAny(text, /\bfrete\b/)) {
+      pushIssue(
+        issues,
+        'missing_draft_freight',
+        'Rascunho menciona frete; a resposta precisa preservar esse aviso.',
+        'error',
+        stanceKey,
+      );
+    }
+    if (draftPart && !normalized.includes(draftPart)) {
+      pushIssue(
+        issues,
+        'missing_draft_part',
+        `Rascunho menciona a peca "${draftPart}"; a resposta precisa preservar essa peca.`,
+        'error',
+        stanceKey,
+      );
+    }
+    if (
+      draftQuantities.length &&
+      !draftQuantities.some((quantity) => quantityMentionedInText(quantity, normalized))
+    ) {
+      pushIssue(
+        issues,
+        'missing_draft_quantity',
+        `Rascunho menciona quantidade (${draftQuantities.join(', ')}); a resposta precisa preservar essa quantidade.`,
         'error',
         stanceKey,
       );
@@ -832,7 +937,10 @@ function validateActionSpecificText(params: {
   switch (plan.action) {
     case 'thanks_close':
     case 'acknowledgement_close': {
-      if (hasAny(text, /\b(produto|fruteira|floreira|marmita|vaso|cupom|pedido|rastre|transportadora|shopee|devolucao|reembolso)\b/)) {
+      if (
+        !customInstructionText(context) &&
+        hasAny(text, /\b(produto|fruteira|floreira|marmita|vaso|cupom|pedido|rastre|transportadora|shopee|devolucao|reembolso)\b/)
+      ) {
         pushIssue(
           issues,
           'close_leaks_context',
@@ -1324,7 +1432,8 @@ export function buildDeterministicSuggestionPayload(params: {
   const buyerColors = buyerKnownColors(params.context);
   const colors = draftColors.length ? draftColors : buyerColors;
   const color = colors[0];
-  const quantities = buyerKnownQuantities(params.context);
+  const draftQuantities = draftKnownQuantities(params.context);
+  const quantities = draftQuantities.length ? draftQuantities : buyerKnownQuantities(params.context);
   const quantity = quantities[0];
   const askedSendToday = buyerAskedSendToday(params.context);
   const preferenceParts = [
@@ -1339,8 +1448,26 @@ export function buildDeterministicSuggestionPayload(params: {
   const colorAvailabilityDraft = draftConfirmsColorAvailability(params.context);
   const deniedBuyerColor = repeatedDeniedBuyerColor(params.context);
   const buyerPart = buyerPrimaryPart(params.context);
+  const draftPart = draftPrimaryPart(params.context);
+  const couponCodes = draftCouponCodes(params.context);
+  const couponCode = couponCodes[0];
+  const couponSubject = draftPart
+    ? `${quantity ? `${quantity} ` : ''}${draftPart}${quantity && Number(quantity) > 1 ? 's' : ''}`
+    : 'a peca';
   const positiveFeedback = isPositivePurchaseFeedbackContext(params.context);
   const binaryFeature = binaryFeatureSubject(params.context);
+
+  if (draftMentionsCoupon(params.context) || couponCode) {
+    const codeClause = couponCode ? ` O codigo e ${couponCode}.` : '';
+    const freightClause = draftMentionsFreight(params.context)
+      ? ' Pode haver frete cobrado pela Shopee no pedido.'
+      : '';
+    return payloadFromTexts(params.requestedStanceKeys, [
+      `Perfeito! O cupom para resgatar ${couponSubject} ja esta pronto.${codeClause}${freightClause} Se precisar de algo mais, estamos a disposicao.`,
+      `Deixei o cupom de ${couponSubject} pronto para voce usar.${codeClause}${freightClause} Qualquer duvida, pode chamar por aqui.`,
+      `Prontinho, o cupom para ${couponSubject} esta liberado.${codeClause}${freightClause} Se precisar de ajuda, estou por aqui.`,
+    ]);
+  }
 
   if (colorAvailabilityDraft && color) {
     const requestedColor = buyerColors.find((buyerColor) => buyerColor !== color);

@@ -527,6 +527,48 @@ if (/foto|video|vídeo|reembolso|estorno|vou\s+(?:ficar\s+)?acompanh|fico\s+aten
   throw new Error(`opened return fallback should not ask evidence, mention refund or promise active followup: ${fallback}`);
 }
 
+const couponDraftContext: SuggestionQualityContext = {
+  intent: 'gratitude',
+  customInstruction: 'Criamos o cupom para voce resgatar 2 rodinhas, o cupom e AMBIH6RAS',
+  product: { title: 'Fruteira de Chao 4 Andares com Rodinhas' },
+  messages: [{ role: 'user', content: 'Ola vou querer mesmo assim, obrigada' }],
+};
+result = validateSuggestionPayload({
+  raw: payload([
+    'Perfeito! A fruteira segue disponivel na loja. Se precisar de algo mais, estamos a disposicao.',
+    'De nada! Qualquer coisa pode chamar por aqui.',
+    'Fico feliz que deu certo com seu pedido.',
+  ]),
+  plan: basePlan('thanks_close'),
+  context: couponDraftContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('coupon draft should preserve coupon', result, 'missing_draft_coupon');
+assertIssue('coupon draft should preserve code', result, 'missing_draft_coupon_code');
+assertIssue('coupon draft should preserve part', result, 'missing_draft_part');
+assertIssue('coupon draft should preserve quantity', result, 'missing_draft_quantity');
+fallback = buildDeterministicSuggestionPayload({
+  plan: basePlan('thanks_close'),
+  context: couponDraftContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIncludes('coupon fallback mentions coupon', fallback, 'cupom');
+assertIncludes('coupon fallback keeps code', fallback, 'AMBIH6RAS');
+assertIncludes('coupon fallback keeps part', fallback, 'rodinhas');
+assertIncludes('coupon fallback keeps quantity', fallback, '2');
+if (/fruteira segue disponivel|qual peca|qual parte|devolu|reembolso/i.test(fallback)) {
+  throw new Error(`coupon fallback should preserve seller draft without reopening unrelated context: ${fallback}`);
+}
+result = validateSuggestionPayload({
+  raw: fallback,
+  plan: basePlan('thanks_close'),
+  context: couponDraftContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+if (!result.ok) {
+  throw new Error(`coupon fallback should pass validation: ${JSON.stringify(result.issues)}`);
+}
+
 const availabilityDraftContext: SuggestionQualityContext = {
   intent: 'product_inquiry',
   customInstruction: 'acabamos de incluir novas unidades',

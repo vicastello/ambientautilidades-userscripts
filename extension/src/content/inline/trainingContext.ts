@@ -7,6 +7,7 @@ import {
   currentBuyerTurnText,
   suggestionKey,
 } from './buildPrompt';
+import { assessContextReadiness } from './contextReadiness';
 
 function truncateText(value: string | undefined, max: number): string | undefined {
   const text = (value ?? '').replace(/\s+/g, ' ').trim();
@@ -69,6 +70,9 @@ export function buildSuggestionTrainingContext(
   selectedStance: string,
 ): SuggestionTrainingContext {
   const state = panelStore.getState();
+  const readiness = assessContextReadiness(state, {
+    allowSellerDraft: state.customInstruction.trim().length > 0,
+  });
   const visibleFacts = (state.order?.facts ?? []).filter(
     (fact) => !/^ID do pedido visível:/i.test(fact),
   );
@@ -180,6 +184,13 @@ export function buildSuggestionTrainingContext(
       ...(state.order?.orderId ? { orderId: truncateText(state.order.orderId, 80) } : {}),
     },
     ...(warnings.length ? { warnings } : {}),
+    quality: {
+      status: readiness.status,
+      score: readiness.score,
+      blockers: readiness.blockers,
+      warnings: readiness.warnings,
+      summary: readiness.summary,
+    },
   };
 
   return {

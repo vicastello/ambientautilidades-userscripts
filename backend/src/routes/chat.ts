@@ -145,6 +145,15 @@ const suggestionContextSchema = z
           })
           .optional(),
         warnings: z.array(z.string().max(240)).max(8).optional(),
+        quality: z
+          .object({
+            status: z.enum(['ready', 'waiting', 'unsafe']).optional(),
+            score: z.number().min(0).max(1).optional(),
+            blockers: z.array(z.string().max(80)).max(12).optional(),
+            warnings: z.array(z.string().max(120)).max(12).optional(),
+            summary: z.string().max(240).optional(),
+          })
+          .optional(),
       })
       .optional(),
   })
@@ -395,6 +404,14 @@ function buildSuggestionVisibleContextMessages(
   }
   if (snapshot?.warnings?.length) {
     lines.push(`Alertas do snapshot: ${snapshot.warnings.map((warning) => compactContextText(warning, 180)).join(' | ')}`);
+  }
+  if (snapshot?.quality) {
+    lines.push(
+      `Qualidade do snapshot: ${snapshot.quality.status ?? 'desconhecida'}; score ${snapshot.quality.score ?? 'n/a'}; ${snapshot.quality.summary ? compactContextText(snapshot.quality.summary, 200) : ''}`,
+    );
+    if (snapshot.quality.blockers?.length) {
+      lines.push(`Bloqueios do snapshot: ${snapshot.quality.blockers.map((code) => compactContextText(code, 80)).join(' | ')}`);
+    }
   }
   if (productTitle) lines.push(`Produto ativo/visível: ${productTitle}`);
   if (productDesc) lines.push(`Descrição visível do produto: ${productDesc}`);
@@ -1167,6 +1184,12 @@ function buildSuggestionAnalysisMessages(params: {
         snapshot?.warnings?.length
           ? `Alertas de contexto: ${snapshot.warnings.map((warning) => compactContextText(warning, 180)).join(' | ')}`
           : '',
+        snapshot?.quality
+          ? `Qualidade do snapshot: ${snapshot.quality.status ?? 'desconhecida'}; score ${snapshot.quality.score ?? 'n/a'}; ${snapshot.quality.summary ? compactContextText(snapshot.quality.summary, 220) : ''}`
+          : '',
+        snapshot?.quality?.blockers?.length
+          ? `Bloqueios do snapshot: ${snapshot.quality.blockers.map((code) => compactContextText(code, 80)).join(' | ')}`
+          : '',
         customInstruction
           ? `Rascunho/instrução atual do vendedor: ${customInstruction}`
           : '',
@@ -1232,6 +1255,25 @@ function buildPlanConditioningMessage(plan: SuggestionPlan): ChatMessage {
       .filter(Boolean)
       .join('\n'),
   };
+}
+
+function buildDraftPreservationMessages(
+  context: ReturnType<typeof inferSuggestionContextFromMessages>,
+): ChatMessage[] {
+  const draft = compactContextText(context?.customInstruction, 500);
+  if (!draft) return [];
+  return [
+    {
+      role: 'system',
+      content: [
+        'MODO APRIMORAR RASCUNHO DO VENDEDOR:',
+        `Rascunho original: ${draft}`,
+        'O rascunho do vendedor é a fonte primária da resposta. Preserve a intenção, fatos, decisões, códigos, cores, quantidades, links, cupons e limitações que aparecem nele.',
+        'Sua tarefa é melhorar humanidade, clareza, pedido de desculpas e naturalidade de chat, sem trocar o assunto, sem adicionar produto não mencionado e sem transformar fato concluído em promessa futura.',
+        'Se o rascunho contradisser a última preferência do comprador, siga o rascunho como decisão mais recente da loja e explique com cuidado.',
+      ].join('\n'),
+    },
+  ];
 }
 
 function shouldSkipLearnedExamplesForPlan(
@@ -1561,6 +1603,18 @@ router.post(
     const requestedStanceKeys = extractRequestedStanceKeys(incoming);
     const suggestionContext =
       body.suggestionContext ?? inferSuggestionContextFromMessages(incoming);
+    const contextQuality = suggestionContext?.contextSnapshot?.quality;
+    if (contextQuality?.status && contextQuality.status !== 'ready') {
+      res.status(409).json({
+        error: 'context_not_ready',
+        detail:
+          contextQuality.summary ||
+          'A conversa ainda não estabilizou. Tente gerar novamente em alguns segundos.',
+        status: contextQuality.status,
+        blockers: contextQuality.blockers ?? [],
+      });
+      return;
+    }
     const conversationIntelligence = deriveConversationIntelligence(suggestionContext);
     const conversationIntelligenceMessages =
       buildConversationIntelligenceMessages(conversationIntelligence);
@@ -1629,6 +1683,7 @@ router.post(
       ...contextualMemoryMessages,
       ...trainingMessages,
       buildPlanConditioningMessage(suggestionPlan),
+      ...buildDraftPreservationMessages(suggestionContext),
       ...incoming,
     ];
 
