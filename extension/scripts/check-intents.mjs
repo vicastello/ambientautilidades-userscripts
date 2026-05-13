@@ -19,6 +19,10 @@ const toolbarSource = readFileSync(
   path.resolve(__dirname, '../src/content/inline/Toolbar.tsx'),
   'utf8',
 );
+const shopeeDomSource = readFileSync(
+  path.resolve(__dirname, '../src/content/dom/shopee.ts'),
+  'utf8',
+);
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: {
     module: ts.ModuleKind.CommonJS,
@@ -484,6 +488,9 @@ for (const required of [
   'force: opts.force',
   'SUGGEST_CACHE_SCHEMA',
   'cachedSuggestionsMatchStances',
+  'buildSuggestClientRequestId',
+  'clientRequestId',
+  'idempotentReplay',
   'facts.colors.length',
   'não vamos mandar aleatória',
 ]) {
@@ -1850,6 +1857,8 @@ for (const required of [
   'buyerChangedSinceLastAttempt',
   'canAutoGenerateFromScrollState',
   'isConversationNearBottom() || buyerChangedSinceLastAttempt',
+  'hasUsableSuggestions',
+  'rememberAutoTriggerKey(currentAutoKey)',
 ]) {
   if (!suggestionDeckSource.includes(required)) {
     failed += 1;
@@ -1859,6 +1868,20 @@ for (const required of [
 if (/const\s+last\s*=\s*state\.scraped\[state\.scraped\.length - 1\][\s\S]{0,160}last\.role !== 'buyer'/.test(suggestionDeckSource)) {
   failed += 1;
   console.error('FAIL SuggestionDeck should not require the final rendered message to be buyer');
+}
+
+for (const required of [
+  'Fruteira',
+  'Marmita',
+  'Escorredor',
+  'Saboneteira',
+  'Tênis',
+  'Tábua',
+]) {
+  if (!shopeeDomSource.includes(required)) {
+    failed += 1;
+    console.error(`FAIL Shopee order parser should recognize product title category: ${required}`);
+  }
 }
 
 if (failed > 0) {

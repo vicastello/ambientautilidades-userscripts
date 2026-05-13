@@ -162,6 +162,18 @@ const suggestionContextSchema = z
 
 const chatSchema = z.object({
   buyerId: z.string().min(1, 'buyerId é obrigatório.').max(160),
+  clientRequestId: z
+    .string()
+    .min(8)
+    .max(240)
+    .regex(/^[a-zA-Z0-9_.:-]+$/)
+    .optional(),
+  idempotencyKey: z
+    .string()
+    .min(8)
+    .max(240)
+    .regex(/^[a-zA-Z0-9_.:-]+$/)
+    .optional(),
   messages: z
     .array(
       z.object({
@@ -240,7 +252,13 @@ async function loadHistory(userId: string, buyerId: string): Promise<Message[]> 
   const rows = await db
     .select()
     .from(messages)
-    .where(and(eq(messages.userId, userId), eq(messages.buyerId, buyerId)))
+    .where(
+      and(
+        eq(messages.userId, userId),
+        eq(messages.buyerId, buyerId),
+        sql`coalesce(${messages.model}, '') <> ${SUGGESTION_CACHE_MODEL}`,
+      ),
+    )
     .orderBy(desc(messages.createdAt))
     .limit(20);
   return rows.reverse();
@@ -497,6 +515,162 @@ const suggestionPlanSchema = z.object({
 });
 
 type SuggestionPlan = z.infer<typeof suggestionPlanSchema>;
+
+type SuggestionResponseQuality = {
+  ok: boolean;
+  issues: SuggestionValidationResult['issues'];
+  repaired: boolean;
+  deterministicFallback: boolean;
+};
+
+type SuggestionGenerationMetadata = {
+  kind: 'suggestion_generation';
+  idempotencyKey: string;
+  providerModel?: string;
+  usedByok?: boolean;
+  creditsUsed?: number;
+  latencyMs?: number;
+  createdAt?: string;
+  analysisPlan?: SuggestionPlan;
+  conversationIntelligence?: ConversationIntelligenceState;
+  quality?: SuggestionResponseQuality;
+};
+
+const SUGGESTION_IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
+const SUGGESTION_CACHE_MODEL = 'volt-suggest-cache';
+
+function normalizeSuggestionIdempotencyKey(value: string | null | undefined): string | null {
+  const text = (value ?? '').trim();
+  if (!text || text.length < 8) return null;
+  if (!/^[a-zA-Z0-9_.:-]+$/.test(text)) return null;
+  return text.slice(0, 240);
+}
+
+function metadataRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+function readSuggestionGenerationMetadata(
+  value: unknown,
+): SuggestionGenerationMetadata | null {
+  const record = metadataRecord(value);
+  if (!record || record.kind !== 'suggestion_generation') return null;
+  const idempotencyKey = normalizeSuggestionIdempotencyKey(
+    typeof record.idempotencyKey === 'string' ? record.idempotencyKey : null,
+  );
+  if (!idempotencyKey) return null;
+  return {
+    kind: 'suggestion_generation',
+    idempotencyKey,
+    providerModel:
+      typeof record.providerModel === 'string' ? record.providerModel : undefined,
+    usedByok: typeof record.usedByok === 'boolean' ? record.usedByok : undefined,
+    creditsUsed: typeof record.creditsUsed === 'number' ? record.creditsUsed : undefined,
+    latencyMs: typeof record.latencyMs === 'number' ? record.latencyMs : undefined,
+    createdAt: typeof record.createdAt === 'string' ? record.createdAt : undefined,
+    analysisPlan: metadataRecord(record.analysisPlan) as SuggestionPlan | undefined,
+    conversationIntelligence: metadataRecord(
+      record.conversationIntelligence,
+    ) as unknown as ConversationIntelligenceState | undefined,
+    quality: metadataRecord(record.quality) as SuggestionResponseQuality | undefined,
+  };
+}
+
+async function loadRecentSuggestionReplay(params: {
+  userId: string;
+  buyerId: string;
+  idempotencyKey: string;
+}): Promise<{
+  id: string;
+  content: string;
+  model: string;
+  usedByok: boolean;
+  metadata: SuggestionGenerationMetadata;
+} | null> {
+  const cutoff = new Date(Date.now() - SUGGESTION_IDEMPOTENCY_TTL_MS);
+  const [row] = await db
+    .select()
+    .from(messages)
+    .where(
+      and(
+        eq(messages.userId, params.userId),
+        eq(messages.buyerId, params.buyerId),
+        eq(messages.role, 'assistant'),
+        eq(messages.model, SUGGESTION_CACHE_MODEL),
+        sql`${messages.createdAt} >= ${cutoff}`,
+        sql`${messages.metadataJson}->>'kind' = 'suggestion_generation'`,
+        sql`${messages.metadataJson}->>'idempotencyKey' = ${params.idempotencyKey}`,
+      ),
+    )
+    .orderBy(desc(messages.createdAt))
+    .limit(1);
+
+  if (!row) return null;
+  const metadata = readSuggestionGenerationMetadata(row.metadataJson);
+  if (!metadata) return null;
+  return {
+    id: row.id,
+    content: row.content,
+    model: metadata.providerModel ?? row.model ?? SUGGESTION_CACHE_MODEL,
+    usedByok: metadata.usedByok ?? false,
+    metadata,
+  };
+}
+
+async function persistSuggestionGeneration(params: {
+  userId: string;
+  buyerId: string;
+  idempotencyKey: string | null;
+  content: string;
+  providerModel: string;
+  usedByok: boolean;
+  creditsUsed: number;
+  latencyMs: number;
+  analysisPlan?: SuggestionPlan;
+  conversationIntelligence?: ConversationIntelligenceState;
+  quality?: SuggestionResponseQuality;
+}): Promise<string | null> {
+  if (!params.idempotencyKey) return null;
+  try {
+    const metadata: SuggestionGenerationMetadata = {
+      kind: 'suggestion_generation',
+      idempotencyKey: params.idempotencyKey,
+      providerModel: params.providerModel,
+      usedByok: params.usedByok,
+      creditsUsed: params.creditsUsed,
+      latencyMs: params.latencyMs,
+      createdAt: new Date().toISOString(),
+      ...(params.analysisPlan ? { analysisPlan: params.analysisPlan } : {}),
+      ...(params.conversationIntelligence
+        ? { conversationIntelligence: params.conversationIntelligence }
+        : {}),
+      ...(params.quality ? { quality: params.quality } : {}),
+    };
+    const [inserted] = await db
+      .insert(messages)
+      .values({
+        userId: params.userId,
+        buyerId: params.buyerId,
+        role: 'assistant',
+        content: params.content,
+        model: SUGGESTION_CACHE_MODEL,
+        metadataJson: metadata,
+      })
+      .returning({ id: messages.id });
+    return inserted?.id ?? null;
+  } catch (err) {
+    logger.warn(
+      {
+        err,
+        userId: params.userId,
+        buyerId: params.buyerId,
+      },
+      'suggest: idempotency cache insert failed',
+    );
+    return null;
+  }
+}
 
 function defaultModelForProvider(providerId: ProviderId): string {
   if (providerId === 'anthropic') return ANTHROPIC_DEFAULT_MODEL;
@@ -1411,7 +1585,6 @@ router.post(
     const tone = body.tone ?? prefs.defaultTone;
     const length = body.length ?? prefs.defaultLength;
     const fidelity = body.fidelity ?? prefs.fidelityLevel;
-
     let providerId: ProviderId;
     let apiKey: string | null = null;
     let usedByok = false;
@@ -1639,6 +1812,56 @@ router.post(
     const tone = body.tone ?? prefs.defaultTone;
     const length = body.length ?? prefs.defaultLength;
     const fidelity = body.fidelity ?? prefs.fidelityLevel;
+    const idempotencyKey = normalizeSuggestionIdempotencyKey(
+      body.clientRequestId ?? body.idempotencyKey,
+    );
+
+    if (idempotencyKey) {
+      const replay = await loadRecentSuggestionReplay({
+        userId: user.id,
+        buyerId: body.buyerId,
+        idempotencyKey,
+      });
+      if (replay) {
+        const replayPayload: {
+          id: string;
+          content: string;
+          model: string;
+          creditsUsed: number;
+          creditsRemaining: number;
+          usedByok: boolean;
+          latencyMs: number;
+          idempotentReplay: boolean;
+          analysisPlan?: SuggestionPlan;
+          conversationIntelligence?: ConversationIntelligenceState;
+          quality?: SuggestionResponseQuality;
+        } = {
+          id: replay.id,
+          content: replay.content,
+          model: replay.model,
+          creditsUsed: 0,
+          creditsRemaining: user.credits,
+          usedByok: replay.usedByok,
+          latencyMs: Date.now() - startedAt,
+          idempotentReplay: true,
+        };
+        if (shouldExposeSuggestionDebug(user)) {
+          replayPayload.analysisPlan = replay.metadata.analysisPlan;
+          replayPayload.conversationIntelligence = replay.metadata.conversationIntelligence;
+          replayPayload.quality = replay.metadata.quality;
+        }
+        logger.info(
+          {
+            buyerId: body.buyerId,
+            idempotencyKey,
+            replayId: replay.id,
+          },
+          'suggest: idempotent replay',
+        );
+        res.json(replayPayload);
+        return;
+      }
+    }
 
     let providerId: ProviderId;
     let apiKey: string | null = null;
@@ -2037,12 +2260,7 @@ router.post(
       latencyMs: number;
       analysisPlan?: SuggestionPlan;
       conversationIntelligence?: ConversationIntelligenceState;
-      quality?: {
-        ok: boolean;
-        issues: SuggestionValidationResult['issues'];
-        repaired: boolean;
-        deterministicFallback: boolean;
-      };
+      quality?: SuggestionResponseQuality;
     } = {
       id: transientId,
       content: providerRes.content,
@@ -2062,6 +2280,28 @@ router.post(
         repaired: !!repairRes,
         deterministicFallback: usedDeterministicFallback,
       };
+    }
+
+    const persistedReplayId = await persistSuggestionGeneration({
+      userId: user.id,
+      buyerId: body.buyerId,
+      idempotencyKey,
+      content: responsePayload.content,
+      providerModel: responsePayload.model,
+      usedByok: responsePayload.usedByok,
+      creditsUsed: responsePayload.creditsUsed,
+      latencyMs: responsePayload.latencyMs,
+      ...(suggestionPlan ? { analysisPlan: suggestionPlan } : {}),
+      conversationIntelligence,
+      quality: {
+        ok: suggestionValidation.ok,
+        issues: suggestionValidation.issues,
+        repaired: !!repairRes,
+        deterministicFallback: usedDeterministicFallback,
+      },
+    });
+    if (persistedReplayId) {
+      responsePayload.id = persistedReplayId;
     }
 
     res.json(responsePayload);

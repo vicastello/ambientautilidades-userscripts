@@ -460,9 +460,19 @@ export function SuggestionDeck() {
         void generateSuggestions({ cacheOnly: true });
         return;
       }
-      rememberAutoTriggerKey(currentAutoKey);
       lastAutoAttemptBuyerId = current.buyerId;
-      void generateSuggestions();
+      void generateSuggestions().finally(() => {
+        const latest = panelStore.getState();
+        if (!latest.buyerId || getAutoTriggerKey(latest) !== currentAutoKey) return;
+        const latestSuggestionKey = suggestionKey(latest.scraped, latest.product, latest.order);
+        const hasUsableSuggestions =
+          latest.suggestionsBuyerId === latest.buyerId &&
+          latest.suggestionsKey === latestSuggestionKey &&
+          latest.suggestions.some((suggestion) => suggestion.text.trim().length > 0);
+        if (hasUsableSuggestions) {
+          rememberAutoTriggerKey(currentAutoKey);
+        }
+      });
     }, AUTO_TRIGGER_DEBOUNCE_MS);
 
     return () => {

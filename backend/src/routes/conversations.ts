@@ -1,6 +1,6 @@
 import { Router, type Response } from 'express';
 import { z } from 'zod';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { messages } from '../db/schema.js';
 import { requireAuth, type AuthedRequest } from '../middleware/auth.js';
@@ -10,6 +10,7 @@ import { createResponseMemory } from '../lib/responseMemory.js';
 import { logger } from '../lib/logger.js';
 
 const router = Router();
+const SUGGESTION_CACHE_MODEL = 'volt-suggest-cache';
 
 function normalizeFeedbackComparison(value: string | null | undefined): string {
   return (value ?? '')
@@ -29,7 +30,13 @@ router.get('/:buyerId', requireAuth, async (req: AuthedRequest, res: Response) =
   const rows = await db
     .select()
     .from(messages)
-    .where(and(eq(messages.userId, req.user!.id), eq(messages.buyerId, buyerId)))
+    .where(
+      and(
+        eq(messages.userId, req.user!.id),
+        eq(messages.buyerId, buyerId),
+        sql`coalesce(${messages.model}, '') <> ${SUGGESTION_CACHE_MODEL}`,
+      ),
+    )
     .orderBy(desc(messages.createdAt))
     .limit(limit);
 

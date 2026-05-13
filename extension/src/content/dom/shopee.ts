@@ -311,7 +311,9 @@ function extractOrderFacts(text: string): Omit<ScrapedOrder, 'text'> {
   }
 
   let title: string | undefined;
-  const titleMatch = compact.match(/(?:Visualizar Detalhes\s*)?(Kit|Vaso|Floreira|Produto)[^$]{8,160}?(?=R\$\s*[\d.,]+)/i);
+  const titleMatch = compact.match(
+    /(?:Visualizar Detalhes\s*)?(Kit|Vaso|Vasos|Floreira|Floreiras|Fruteira|Fruteiras|Marmita|Marmitas|Escorredor|Porta|Peças?|Pecas?|Tênis|Tenis|Saboneteira|Saboneteiras|Tábua|Tabua|Produto)[^$]{8,180}?(?=R\$\s*[\d.,]+)/i,
+  );
   if (titleMatch) {
     title = normalizeWhitespace(titleMatch[0])
       .replace(/^Visualizar Detalhes\s*/i, '')

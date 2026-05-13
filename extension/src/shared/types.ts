@@ -72,6 +72,13 @@ export interface Message {
 
 export interface ChatRequest {
   buyerId: string;
+  /**
+   * Stable client-side id for a single suggestion generation context.
+   * Used by /chat/suggest to avoid charging twice when Shopee remounts the chat
+   * or the service worker retries the same request.
+   */
+  clientRequestId?: string;
+  idempotencyKey?: string;
   messages: Array<{ role: MessageRole; content: string }>;
   tone?: Tone;
   length?: Length;
@@ -87,6 +94,7 @@ export interface ChatResponse {
   creditsUsed: number;
   creditsRemaining: number;
   usedByok: boolean;
+  idempotentReplay?: boolean;
   latencyMs?: number;
   analysisPlan?: SuggestionAnalysisPlan;
   quality?: SuggestionQualityDebug;

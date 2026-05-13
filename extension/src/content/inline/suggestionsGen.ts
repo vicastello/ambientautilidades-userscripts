@@ -172,6 +172,50 @@ function cacheKey(
   ].join('|');
 }
 
+function buildSuggestClientRequestId(params: {
+  buyerId: string;
+  convKey: string;
+  tone: string;
+  length: string;
+  fidelity: number;
+  useEmojis: boolean;
+  gender: string;
+  customInstruction?: string;
+  stances: readonly { value: string }[];
+  contextSnapshotId?: string;
+  force?: boolean;
+  requestId: number;
+}): string {
+  const seed = [
+    SUGGEST_CACHE_SCHEMA,
+    params.buyerId,
+    params.convKey,
+    params.tone,
+    params.length,
+    params.fidelity.toFixed(2),
+    params.useEmojis ? 'e1' : 'e0',
+    params.gender,
+    params.customInstruction ?? '',
+    params.stances.map((stance) => stance.value).join(','),
+    params.contextSnapshotId ?? '',
+  ].join('\u001f');
+  const buyerHash = hashString(params.buyerId).toString(36);
+  const seedHash = [
+    hashString(seed).toString(36),
+    hashString([...seed].reverse().join('')).toString(36),
+  ].join('');
+  const mode = params.force ? `manual-${params.requestId}` : 'auto';
+  return [
+    'volt-suggest',
+    mode,
+    buyerHash,
+    params.contextSnapshotId ?? 'noctx',
+    seedHash,
+  ]
+    .join(':')
+    .slice(0, 180);
+}
+
 function readCache(key: string): Suggestion[] | null {
   const hit = suggestCache.get(key);
   if (!hit) return null;
@@ -616,12 +660,27 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
   //   - forces OpenAI into JSON mode + capped output tokens
   // Falls back to /chat/completions automatically on older backend deploys.
   const suggestionContext = buildSuggestionTrainingContext('batch');
+  const clientRequestId = buildSuggestClientRequestId({
+    buyerId: targetBuyerId,
+    convKey: key,
+    tone: targetTone,
+    length: targetLength,
+    fidelity: effectiveFidelity,
+    useEmojis,
+    gender,
+    customInstruction: targetCustomInstruction,
+    stances,
+    contextSnapshotId: suggestionContext.contextSnapshot?.id,
+    force: opts.force,
+    requestId,
+  });
   const messages = buildBatchPromptMessages({ ...baseArgs, stances });
   try {
     const res = (await sendMessage({
       type: 'chat:suggest',
       payload: {
         buyerId: targetBuyerId,
+        clientRequestId,
         messages,
         tone: targetTone,
         length: targetLength,
@@ -727,6 +786,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
       count: final.length,
       latencyMs: Date.now() - startedAt,
       backendLatencyMs: (res as ChatResponse & { latencyMs?: number }).latencyMs,
+      idempotentReplay: res.idempotentReplay,
       action: res.analysisPlan?.action,
       qualityOk: res.quality?.ok,
       repaired: res.quality?.repaired,

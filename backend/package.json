@@ -17,6 +17,7 @@
     "check:conversation-intelligence": "tsx src/scripts/checkConversationIntelligence.ts",
     "check:response-memory": "tsx src/scripts/checkResponseMemory.ts",
     "check:suggestion-planner": "tsx src/scripts/checkSuggestionPlanner.ts",
+    "check:suggestion-idempotency": "tsx src/scripts/checkSuggestionIdempotency.ts",
     "check:suggestion-golden": "tsx src/scripts/checkSuggestionGoldenCases.ts",
     "check:suggestion-quality": "tsx src/scripts/checkSuggestionQuality.ts",
     "fine-tune:export": "tsx src/scripts/exportFineTuneDataset.ts",
