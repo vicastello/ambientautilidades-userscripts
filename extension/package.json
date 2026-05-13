@@ -1,7 +1,7 @@
 {
   "name": "volt-extension",
   "private": true,
-  "version": "0.1.125",
+  "version": "0.1.126",
   "type": "module",
   "description": "Volt — Assistente Shopee (Chrome MV3 extension)",
   "scripts": {
@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "check:intents": "node scripts/check-intents.mjs",
     "check:context": "node scripts/check-context-readiness.mjs",
+    "check:navigation": "node scripts/check-navigation-readiness.mjs",
     "check:scroll": "node scripts/check-scroll-placement.mjs",
     "check:prod-readiness": "node scripts/check-production-readiness.mjs",
     "gen:icons": "node scripts/gen-icons.mjs"

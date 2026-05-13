@@ -8,6 +8,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Logo } from '@/popup/components/Logo';
 import { Button } from '@/popup/components/Button';
 
+const SHOPEE_CHAT_URL = 'https://seller.shopee.com.br/new-webchat/conversations';
+
 export interface ShellNavItem {
   id: string;
   label: string;
@@ -52,6 +54,10 @@ export function Shell({
     }
   }
 
+  function openShopeeChat() {
+    window.open(SHOPEE_CHAT_URL, '_blank', 'noopener,noreferrer');
+  }
+
   return (
     <div className="min-h-screen bg-volt-bg text-volt-text">
       {/* Top bar */}
@@ -74,6 +80,13 @@ export function Shell({
             >
               {userEmail}
             </span>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={openShopeeChat}
+            >
+              Abrir Shopee
+            </Button>
             <Button
               variant="ghost"
               size="sm"

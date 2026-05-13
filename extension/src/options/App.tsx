@@ -34,13 +34,50 @@ type SectionId =
   | 'legal'
   | 'advanced';
 
-const NAV: ShellNavItem[] = [
+const BASE_NAV: ShellNavItem[] = [
   { id: 'account', label: 'Conta' },
   { id: 'store', label: 'Loja' },
   { id: 'preferences', label: 'Preferências' },
   { id: 'provider', label: 'Provedor de IA' },
   { id: 'byok', label: 'Chave própria (BYOK)' },
   { id: 'legal', label: 'Privacidade (LGPD)' },
+];
+
+const ADVANCED_NAV_ITEM: ShellNavItem = {
+  id: 'advanced',
+  label: 'Avançado',
+};
+
+const INTERNAL_ADMIN_EMAILS = new Set([
+  'vihcastello@gmail.com',
+  'vitorcastello@gmail.com',
+]);
+
+const BUILD_ENV =
+  (import.meta.env.VITE_VOLT_ENV as string | undefined) ?? 'development';
+
+function isInternalAdmin(email: string | undefined): boolean {
+  return INTERNAL_ADMIN_EMAILS.has((email ?? '').trim().toLowerCase());
+}
+
+function shouldShowAdvanced(user: User | null): boolean {
+  if (BUILD_ENV !== 'production') return true;
+  if (isInternalAdmin(user?.email)) return true;
+  try {
+    return localStorage.getItem('volt:show-advanced') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function navFor(user: User | null): ShellNavItem[] {
+  return shouldShowAdvanced(user)
+    ? [...BASE_NAV, ADVANCED_NAV_ITEM]
+    : BASE_NAV;
+}
+
+const ALL_NAV: ShellNavItem[] = [
+  ...BASE_NAV,
   { id: 'advanced', label: 'Avançado' },
 ];
 
@@ -62,12 +99,13 @@ function Inner() {
   const [status, setStatus] = useState<BootStatus>('loading');
   const [user, setUser] = useState<User | null>(null);
   const [activeId, setActiveId] = useState<SectionId>('account');
+  const nav = useMemo(() => navFor(user), [user]);
 
   // Hash routing: #store, #preferences, etc. for deep links and history.
   useEffect(() => {
     function applyHash() {
       const raw = window.location.hash.replace(/^#/, '') as SectionId;
-      if (NAV.some((n) => n.id === raw)) {
+      if (ALL_NAV.some((n) => n.id === raw)) {
         setActiveId(raw);
       }
     }
@@ -77,6 +115,7 @@ function Inner() {
   }, []);
 
   function navigate(id: string) {
+    if (!nav.some((item) => item.id === id)) return;
     setActiveId(id as SectionId);
     if (window.location.hash !== `#${id}`) {
       window.history.replaceState(null, '', `#${id}`);
@@ -136,6 +175,12 @@ function Inner() {
     void setCachedUser(next);
   }
 
+  useEffect(() => {
+    if (!nav.some((item) => item.id === activeId)) {
+      navigate('account');
+    }
+  }, [activeId, nav]);
+
   const sectionContent = useMemo<ReactNode>(() => {
     if (!user) return null;
     switch (activeId) {
@@ -158,7 +203,7 @@ function Inner() {
       case 'legal':
         return <LegalSection user={user} onUserUpdated={onUserUpdated} />;
       case 'advanced':
-        return <AdvancedSection />;
+        return shouldShowAdvanced(user) ? <AdvancedSection /> : null;
       default:
         return null;
     }
@@ -197,7 +242,7 @@ function Inner() {
 
   return (
     <Shell
-      nav={NAV}
+      nav={nav}
       activeId={activeId}
       onSelect={navigate}
       userEmail={user.email}
