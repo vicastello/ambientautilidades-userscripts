@@ -336,6 +336,19 @@ function draftConfirmsShipment(
   );
 }
 
+function draftShipmentMentionsToday(
+  context: SuggestionQualityContext | null | undefined,
+): boolean {
+  const draft = normalize(customInstructionText(context));
+  if (!draft) return false;
+  return (
+    /\b(?:hoje|hj)\b/.test(draft) &&
+    /\b(?:enviad[oa]|envio|enviamos|enviei|despachad[oa]|despacho|despachamos|postad[oa]|postagem|postamos|fizemos)\b/.test(
+      draft,
+    )
+  );
+}
+
 function contextMentionsFormalReturn(
   context: SuggestionQualityContext | null | undefined,
 ): boolean {
@@ -1564,6 +1577,7 @@ export function buildDeterministicSuggestionPayload(params: {
     : 'do jeito que voce pediu';
   const openedReturn = draftMentionsOpenedReturn(params.context);
   const shipmentDraft = draftConfirmsShipment(params.context);
+  const shipmentDraftToday = draftShipmentMentionsToday(params.context);
   const colorAvailabilityDraft = draftConfirmsColorAvailability(params.context);
   const deniedBuyerColor = repeatedDeniedBuyerColor(params.context);
   const buyerPart = buyerPrimaryPart(params.context);
@@ -1615,10 +1629,13 @@ export function buildDeterministicSuggestionPayload(params: {
   }
 
   if (shipmentDraft) {
+    const sentOpening = shipmentDraftToday
+      ? 'Ja foi enviado hoje'
+      : 'O pedido ja foi enviado';
     return payloadFromTexts(params.requestedStanceKeys, [
-      'Oi! O pedido ja foi enviado. Agora e so acompanhar a entrega pelo app da Shopee. Se precisar de algo mais, pode me chamar.',
-      'Passando para confirmar: seu pedido ja saiu para envio. Qualquer coisa, sigo a disposicao por aqui.',
-      'Seu pedido ja foi enviado, ta? Agora ele segue o fluxo de entrega pela Shopee.',
+      `Oi! ${sentOpening}. Agora ele segue pelo fluxo de entrega da Shopee. Se precisar de algo mais, pode me chamar.`,
+      `${sentOpening}, tá? A partir daqui, é só acompanhar a entrega pelo app da Shopee.`,
+      `Confirmando por aqui: ${sentOpening.toLowerCase()}. Qualquer coisa, sigo à disposição.`,
     ]);
   }
 
@@ -1658,14 +1675,14 @@ export function buildDeterministicSuggestionPayload(params: {
     case 'order_preference':
       return payloadFromTexts(params.requestedStanceKeys, [
         askedSendToday
-          ? `Pode deixar! Vamos separar ${preference} e priorizar o envio hoje. Se houver qualquer impedimento antes do envio, te aviso por aqui.`
-          : `Pode deixar! Vamos separar ${preference} para o seu pedido. Se houver qualquer impedimento antes do envio, te aviso por aqui.`,
+          ? `Combinado, vamos separar ${preference} e priorizar o envio hoje. Se houver qualquer impedimento antes do envio, te aviso por aqui.`
+          : `Combinado, vamos separar ${preference} para o seu pedido. Se houver qualquer impedimento antes do envio, te aviso por aqui.`,
         askedSendToday
-          ? `Entendi direitinho: ${preference}. Vou deixar preparado para tentar seguir com o envio hoje e aviso antes se tiver qualquer problema.`
-          : `Entendi direitinho: ${preference}. Vamos seguir essa preferencia no envio e avisamos antes se algo impedir.`,
+          ? `Vou deixar ${preference} preparado para seguir com o envio hoje. Se não der para separar assim, eu aviso antes.`
+          : `Vou seguir com ${preference} no pedido. Se não for possível separar assim, eu aviso antes.`,
         askedSendToday
-          ? `Certo, vamos priorizar ${preference} no envio de hoje. Caso nao seja possivel separar assim, avisamos antes.`
-          : `Certo, vamos preparar ${preference}. Caso nao seja possivel separar assim, avisamos antes.`,
+          ? `Pode deixar, vamos priorizar ${preference} no envio de hoje. Se tiver qualquer problema com essa opção, te aviso.`
+          : `Pode deixar, vamos preparar ${preference}. Se tiver qualquer problema com essa opção, te aviso.`,
       ]);
     case 'binary_product_feature_question':
       return payloadFromTexts(params.requestedStanceKeys, [
@@ -1708,9 +1725,9 @@ export function buildDeterministicSuggestionPayload(params: {
       ]);
     case 'product_card_only':
       return payloadFromTexts(params.requestedStanceKeys, [
-        `Oi! Me fala qual duvida voce tem sobre ${product} que eu te ajudo.`,
-        `Quer confirmar medida, material ou algum detalhe de ${product}? Me fala que eu vejo certinho pra voce.`,
-        `Pode me mandar sua duvida sobre ${product}. Eu te ajudo a escolher certinho.`,
+        `Oi! Vi que você abriu ${product}. Me fala sua dúvida que eu te ajudo.`,
+        `Sobre ${product}, você quer confirmar medida, material ou algum detalhe? Me fala que eu vejo certinho pra você.`,
+        `Pode mandar sua dúvida sobre ${product}. Eu te ajudo por aqui.`,
       ]);
     case 'payment_followup':
       return payloadFromTexts(params.requestedStanceKeys, [
@@ -1727,9 +1744,9 @@ export function buildDeterministicSuggestionPayload(params: {
     case 'product_usage':
       if (buyerPart) {
         return payloadFromTexts(params.requestedStanceKeys, [
-          `Oi! Entendi, e sobre ${buyerPart} desse produto. Vou verificar o link certinho da peca e te envio por aqui.`,
-          `Temos que conferir ${buyerPart} compativel com esse produto. Vou separar o link correto para nao te mandar a peca errada.`,
-          `Certo, vou verificar ${buyerPart} desse modelo e te mando a opcao correta por aqui.`,
+          `Oi! Entendi, você quer ${buyerPart} desse modelo. Vou verificar o link certinho da peça e te envio por aqui.`,
+          `Vou conferir a opção correta de ${buyerPart} compatível com esse produto para não te mandar a peça errada.`,
+          `Certo, vou verificar ${buyerPart} desse modelo e te mando a opção certa por aqui.`,
         ]);
       }
       return payloadFromTexts(params.requestedStanceKeys, [

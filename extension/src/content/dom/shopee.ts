@@ -86,6 +86,10 @@ const CHAT_WATCH_SELECTOR = [
 const BRAZIL_STATE_PATTERN =
   /\b(?:Acre|Alagoas|Amap[aá]|Amazonas|Bahia|Cear[aá]|Distrito Federal|Esp[ií]rito Santo|Goi[aá]s|Maranh[aã]o|Mato Grosso(?: do Sul)?|Minas Gerais|Par[aá]|Para[ií]ba|Paran[aá]|Pernambuco|Piau[ií]|Rio de Janeiro|Rio Grande do Norte|Rio Grande do Sul|Rond[oô]nia|Roraima|Santa Catarina|S[aã]o Paulo|Sergipe|Tocantins)\b/i;
 
+const ID_HINT_ATTRIBUTE_PATTERN =
+  /(?:^|[-_:])(conversation|conversationid|conversation-id|cid|chat|chatid|chat-id|buyer|buyerid|buyer-id|userid|user-id|peer|peerid|peer-id|room|roomid|session|sessionid)(?:$|[-_:])/i;
+const ID_HINT_VALUE_PATTERN = /^[a-z0-9][a-z0-9_.:-]{3,140}$/i;
+
 let lastStableBuyerName = '';
 
 // -- Query helpers ---------------------------------------------------------
@@ -154,17 +158,15 @@ function getDetailBuyerName(): string {
 }
 
 /**
- * Build a stable-ish buyer id for the backend.
+ * Build the most stable buyer/conversation id visible to the content script.
  *
  * Strategy:
- *  1. If the URL carries a numeric or alphanumeric id (common Shopee patterns
- *     include `?userId=`, `?cid=`, `?conversationId=` or a trailing path
- *     segment), prefix the buyer name with it.
- *  2. Otherwise fall back to `name:<slug>`. Not globally unique across sellers
- *     but scoped to the logged-in seller (backend keys by `user_id+buyer_id`).
+ *  1. Prefer ids in the URL when Shopee exposes them.
+ *  2. Probe the active conversation row/detail DOM for id-like attributes.
+ *  3. Fall back to the buyer-name slug only when no stable hint is visible.
  *
- * TODO(prod): replace with a Shopee-provided stable id once we intercept
- * the XHR responses for the conversation list.
+ * The fallback is intentionally last because suggestion cache, feedback and
+ * in-flight response guards all depend on this id not crossing conversations.
  */
 export function getBuyerId(): string {
   const name = getBuyerName();
@@ -192,7 +194,100 @@ export function getBuyerId(): string {
     /* URL parse failed; fall through */
   }
 
+  const domHint = getDomConversationHint();
+  if (domHint) return `dom:${domHint}:${slug}`;
+
   return `name:${slug}`;
+}
+
+function normalizeIdHint(value: string | null | undefined): string {
+  const cleaned = normalizeWhitespace(value ?? '').replace(/^#/, '').trim();
+  if (!cleaned || cleaned.length < 4 || cleaned.length > 140) return '';
+  if (/^(true|false|null|undefined|current|active|selected)$/i.test(cleaned)) return '';
+  if (/^(webchat|shopee|chat|conversation|root|current)$/i.test(cleaned)) return '';
+  if (!/[0-9]/.test(cleaned) && cleaned.length < 8) return '';
+  if (!ID_HINT_VALUE_PATTERN.test(cleaned)) return '';
+  return cleaned.slice(0, 120);
+}
+
+function idHintFromUrlishValue(value: string | null | undefined): string {
+  const raw = value ?? '';
+  if (!raw) return '';
+  try {
+    const url = new URL(raw, window.location.origin);
+    const hintKeys = [
+      'userId',
+      'user_id',
+      'cid',
+      'conversationId',
+      'conversation_id',
+      'chat',
+      'chatId',
+      'convId',
+      'peerId',
+      'buyerId',
+    ];
+    for (const key of hintKeys) {
+      const normalized = normalizeIdHint(url.searchParams.get(key));
+      if (normalized) return normalized;
+    }
+    const pathMatch = url.pathname.match(/\/([0-9a-z][0-9a-z_.:-]{5,})(?:\/)?$/i);
+    if (pathMatch) return normalizeIdHint(pathMatch[1]);
+  } catch {
+    /* not a URL; fall through */
+  }
+  return '';
+}
+
+function idHintFromElement(el: Element | null): string {
+  if (!el) return '';
+  for (const attr of Array.from(el.attributes)) {
+    const name = attr.name;
+    const value = attr.value;
+    if (ID_HINT_ATTRIBUTE_PATTERN.test(name)) {
+      const normalized = normalizeIdHint(value);
+      if (normalized) return normalized;
+    }
+    if (/^(href|to|aria-controls|aria-owns|id)$/i.test(name)) {
+      const urlish = idHintFromUrlishValue(value);
+      if (urlish) return urlish;
+      const normalized = normalizeIdHint(value);
+      if (normalized && /[0-9]/.test(normalized)) return normalized;
+    }
+  }
+  return '';
+}
+
+function getActiveConversationElement(): Element | null {
+  const activeRoot = $<Element>('[data-cy="webchat-conversation-cell-root-current"]');
+  if (activeRoot) return activeRoot;
+  const activeName = $<Element>(SEL.activeBuyerName);
+  return (
+    activeName?.closest('[data-cy*="webchat-conversation"]') ??
+    $<Element>('[aria-selected="true"]')?.closest('[data-cy*="conversation"]') ??
+    $<Element>('[data-selected="true"]')?.closest('[data-cy*="conversation"]') ??
+    null
+  );
+}
+
+function getDomConversationHint(): string {
+  const candidates: Element[] = [];
+  const active = getActiveConversationElement();
+  const buyerBar = getBuyerInfoBar();
+  const chat = getChatContainer();
+  if (active) candidates.push(active);
+  if (buyerBar) candidates.push(buyerBar);
+  if (chat) candidates.push(chat);
+
+  for (const candidate of candidates) {
+    let node: Element | null = candidate;
+    for (let depth = 0; node && node !== document.body && depth < 5; depth += 1) {
+      const hint = idHintFromElement(node);
+      if (hint) return hint;
+      node = node.parentElement;
+    }
+  }
+  return '';
 }
 
 function slugify(s: string): string {
@@ -539,11 +634,15 @@ export function getProductContext(): ScrapedProduct | null {
 export function getInputWrap(): HTMLElement | null {
   const ta = getTextarea();
   if (!ta) return null;
+
+  const explicitWrap = ta.closest<HTMLElement>('[data-cy="webchat-conversation-detail-input"]');
+  if (explicitWrap) return explicitWrap;
+
   let n: HTMLElement | null = ta.parentElement;
   let best: HTMLElement | null = null;
   for (let i = 0; n && n !== document.body && i < 10; i++, n = n.parentElement) {
     const r = n.getBoundingClientRect();
-    if (r.height >= 100 && r.height < 320 && r.width > 500) {
+    if (r.height >= 64 && r.height < 420 && r.width > 320) {
       best = n;
     }
   }

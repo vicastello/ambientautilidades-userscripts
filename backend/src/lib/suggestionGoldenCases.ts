@@ -293,6 +293,42 @@ export const suggestionGoldenCases: SuggestionGoldenCase[] = [
     ],
   },
   {
+    id: 'seller-draft-sent-today-overrides-late-preference',
+    description:
+      'Seller draft says the order was sent today; late color/quantity preference must become a sent-order confirmation, not an edit promise.',
+    expectedAction: 'order_preference',
+    expectedMemoryPolicy: 'block',
+    expectedSignals: ['seller_draft_says_already_sent'],
+    context: {
+      intent: 'order_preference',
+      customInstruction: 'fizemos o envio hoje',
+      messages: [buyer('Oi'), buyer('Pode enviar hj, por favor?'), buyer('2 pretas')],
+      order: {
+        status: 'A Enviar',
+        item: { title: 'Kit 2 Saboneteiras Ovais', variant: 'Preta', quantity: 2 },
+      },
+      contextSnapshot: {
+        currentBuyerTurn: {
+          text: 'Oi Pode enviar hj, por favor? 2 pretas',
+          messageCount: 3,
+          lastIndex: 2,
+        },
+      },
+    },
+    requiredFallback: [/envio.*foi feito hoje|foi feito hoje.*envio|enviado.*hoje/i],
+    forbiddenFallback: [/2 unidades|2 pretas|vamos separar|priorizar|tentar enviar|alterar|preferencia.*registr/i],
+    badPayloads: [
+      {
+        texts: [
+          'Pode deixar! Vamos separar 2 unidades pretas e priorizar o envio hoje.',
+          'Vou tentar enviar hoje na cor preta.',
+          'A preferencia por 2 pretas fica registrada.',
+        ],
+        issueCodes: ['sent_draft_changed_to_future', 'sent_draft_kept_late_preference'],
+      },
+    ],
+  },
+  {
     id: 'seller-draft-color-alternative',
     description: 'Seller draft says beige exists; buyer asked white. Preserve draft fact and do not promise white.',
     expectedAction: 'order_preference',
@@ -306,6 +342,38 @@ export const suggestionGoldenCases: SuggestionGoldenCase[] = [
     },
     requiredFallback: [/bege/i, /branco/i],
     forbiddenFallback: [/vamos separar.*branco|enviar branco|preparar.*branco/i],
+  },
+  {
+    id: 'white-availability-without-visible-stock-verifies',
+    description:
+      'Buyer asks if a color is available and the store has not confirmed it; answer should verify, not invent stock.',
+    expectedAction: 'product_question',
+    expectedMemoryPolicy: 'strict_product_match',
+    expectedSignals: ['availability_question'],
+    context: {
+      intent: 'product_inquiry',
+      messages: [buyer('Tem branco?')],
+      product: { title: 'Kit 6 Vasos de Parede Plastico Resistente Diversas Cores' },
+      contextSnapshot: {
+        currentBuyerTurn: {
+          text: 'Tem branco?',
+          messageCount: 1,
+          lastIndex: 0,
+        },
+      },
+    },
+    requiredFallback: [/branco/i, /verificar|conferir|checar/i],
+    forbiddenFallback: [/temos branco sim|branco.*disponivel|disponivel.*branco/i],
+    badPayloads: [
+      {
+        texts: [
+          'Temos branco sim, posso separar para voce.',
+          'A cor branco esta disponivel.',
+          'Pode deixar, vamos mandar branco.',
+        ],
+        issueCodes: ['availability_asserts_unverified_stock'],
+      },
+    ],
   },
   {
     id: 'named-part-haste-do-not-confirm-again',

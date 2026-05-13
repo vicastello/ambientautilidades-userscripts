@@ -1674,6 +1674,18 @@ async function refreshAuth(): Promise<void> {
   }
 }
 
+function handleStorageAuthChange(
+  changes: Record<string, chrome.storage.StorageChange>,
+  areaName: string,
+): void {
+  if (areaName !== 'local') return;
+  if (!changes.voltAuthToken && !changes.voltUser) return;
+
+  void refreshAuth().finally(() => {
+    queueMicrotask(scheduleEnsure);
+  });
+}
+
 let chatUnsub: (() => void) | null = null;
 function startChatWatcher(): void {
   if (chatUnsub) return;
@@ -1727,6 +1739,11 @@ function boot(): void {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') void refreshAuth();
   });
+  try {
+    chrome.storage.onChanged.addListener(handleStorageAuthChange);
+  } catch {
+    /* storage listener is best-effort in constrained extension contexts */
+  }
 
   startChatWatcher();
   ensureMounts();

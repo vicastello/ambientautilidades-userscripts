@@ -12,7 +12,7 @@
 
 import { sendMessage } from '@/shared/messages';
 import { storage } from '@/shared/storage';
-import type { ChatResponse } from '@/shared/types';
+import type { ChatResponse, SuggestionTrainingContext } from '@/shared/types';
 import { panelStore, type PanelState, type Suggestion } from '../state/panelStore';
 import {
   buildBatchPromptMessages,
@@ -62,6 +62,19 @@ interface CachedSuggestions {
 const suggestCache = new Map<string, CachedSuggestions>();
 let suggestionRequestSeq = 0;
 const activeRequestBySignature = new Map<string, number>();
+
+interface SuggestionDiagnosticEntry {
+  version: 1;
+  event: string;
+  at: string;
+  details: Record<string, unknown>;
+}
+
+type VoltDiagnosticsWindow = Window &
+  typeof globalThis & {
+    __VOLT_LAST_SUGGESTION_DEBUG?: SuggestionDiagnosticEntry;
+    __VOLT_SUGGESTION_DEBUG_HISTORY?: SuggestionDiagnosticEntry[];
+  };
 
 function stateKey(state: PanelState): string {
   return suggestionKey(state.scraped, state.product, state.order);
@@ -119,6 +132,131 @@ function hashString(value: string): number {
   return hash;
 }
 
+function hashDiagnosticValue(value: string | null | undefined): string | null {
+  const normalized = (value ?? '').replace(/\s+/g, ' ').trim();
+  if (!normalized) return null;
+  return `h_${hashString(normalized).toString(36)}`;
+}
+
+function summarizeSuggestionContextForDiagnostics(
+  context: SuggestionTrainingContext | null | undefined,
+): Record<string, unknown> {
+  const snapshot = context?.contextSnapshot;
+  const quality = snapshot?.quality;
+  return {
+    contextSnapshotId: snapshot?.id ?? null,
+    conversationKeyHash: hashDiagnosticValue(context?.conversationKey),
+    intent: context?.intent ?? null,
+    selectedStance: context?.selectedStance ?? null,
+    subjectSource: snapshot?.subject?.source ?? null,
+    subjectHash: hashDiagnosticValue(snapshot?.subject?.title),
+    subjectConfidence: snapshot?.subject?.confidence ?? null,
+    lastBuyerKind: snapshot?.lastBuyerMessage?.kind ?? null,
+    lastBuyerHash: hashDiagnosticValue(snapshot?.lastBuyerMessage?.text),
+    currentBuyerTurnHash: hashDiagnosticValue(snapshot?.currentBuyerTurn?.text),
+    messageCount: snapshot?.messageCount ?? 0,
+    buyerMessageCount: snapshot?.buyerMessageCount ?? 0,
+    sellerMessageCount: snapshot?.sellerMessageCount ?? 0,
+    qualityStatus: quality?.status ?? null,
+    qualityScore: quality?.score ?? null,
+    blockers: quality?.blockers ?? [],
+    warnings: [...(quality?.warnings ?? []), ...(snapshot?.warnings ?? [])],
+    activeProductHash: hashDiagnosticValue(snapshot?.sources?.activeProductTitle),
+    recentSubjectHash: hashDiagnosticValue(snapshot?.sources?.recentSubjectTitle),
+    orderItemHash: hashDiagnosticValue(snapshot?.sources?.orderItemTitle),
+    orderStatus: snapshot?.sources?.orderStatus ?? null,
+    orderIdHash: hashDiagnosticValue(snapshot?.sources?.orderId),
+  };
+}
+
+function shouldHashDiagnosticKey(key: string): boolean {
+  const normalized = key.toLowerCase();
+  return (
+    normalized.includes('message') ||
+    normalized.includes('messages') ||
+    normalized.includes('text') ||
+    normalized.includes('content') ||
+    normalized.includes('email') ||
+    normalized.includes('token') ||
+    normalized.includes('payload') ||
+    normalized.includes('raw') ||
+    normalized.includes('draft') ||
+    normalized.includes('instruction') ||
+    normalized === 'buyerid' ||
+    normalized === 'buyername' ||
+    normalized === 'clientrequestid'
+  );
+}
+
+function sanitizeDiagnosticValue(key: string, value: unknown, depth = 0): unknown {
+  if (
+    value === null ||
+    value === undefined ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
+  ) {
+    return value ?? null;
+  }
+  if (typeof value === 'string') {
+    if (shouldHashDiagnosticKey(key)) return hashDiagnosticValue(value);
+    return value.length > 160 ? `${value.slice(0, 157)}...` : value;
+  }
+  if (Array.isArray(value)) {
+    return value
+      .slice(0, 20)
+      .map((item, index) => sanitizeDiagnosticValue(`${key}.${index}`, item, depth + 1));
+  }
+  if (typeof value === 'object') {
+    if (depth > 4) return '[object]';
+    const sanitized: Record<string, unknown> = {};
+    for (const [childKey, childValue] of Object.entries(value as Record<string, unknown>)) {
+      const safeKey =
+        typeof childValue === 'string' && shouldHashDiagnosticKey(childKey)
+          ? `${childKey}Hash`
+          : childKey;
+      sanitized[safeKey] = sanitizeDiagnosticValue(childKey, childValue, depth + 1);
+    }
+    return sanitized;
+  }
+  return String(value);
+}
+
+function sanitizeDiagnosticDetails(
+  details: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  if (!details) return {};
+  const sanitized: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(details)) {
+    const safeKey =
+      typeof value === 'string' && shouldHashDiagnosticKey(key) ? `${key}Hash` : key;
+    sanitized[safeKey] = sanitizeDiagnosticValue(key, value);
+  }
+  return sanitized;
+}
+
+function publishSuggestionDiagnostics(
+  event: string,
+  details: Record<string, unknown> = {},
+): void {
+  try {
+    const w = window as VoltDiagnosticsWindow;
+    const entry: SuggestionDiagnosticEntry = {
+      version: 1,
+      event,
+      at: new Date().toISOString(),
+      details,
+    };
+    const history = Array.isArray(w.__VOLT_SUGGESTION_DEBUG_HISTORY)
+      ? w.__VOLT_SUGGESTION_DEBUG_HISTORY
+      : [];
+    history.push(entry);
+    w.__VOLT_SUGGESTION_DEBUG_HISTORY = history.slice(-20);
+    w.__VOLT_LAST_SUGGESTION_DEBUG = entry;
+  } catch {
+    /* diagnostics are best-effort */
+  }
+}
+
 function pickVariationProfile(params: {
   key: string;
   intent: Intent;
@@ -135,9 +273,11 @@ function pickVariationProfile(params: {
 }
 
 function logSuggest(event: string, details?: Record<string, unknown>): void {
+  const safeDetails = sanitizeDiagnosticDetails(details);
+  publishSuggestionDiagnostics(event, safeDetails);
   try {
     // Avoid logging buyer ids or message text; timing/status is enough for diagnostics.
-    console.info('[Volt] suggest', event, details ?? {});
+    console.info('[Volt] suggest', event, safeDetails);
   } catch {
     /* swallow */
   }
@@ -631,6 +771,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
       reason: local.reason,
       count: final.length,
       force: Boolean(opts.force),
+      context: summarizeSuggestionContextForDiagnostics(localContext),
     });
     if (!isCurrentConversation()) return;
     writeCache(ck, final);
@@ -722,6 +863,15 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
     force: opts.force,
     requestId,
   });
+  logSuggest('request_context', {
+    requestId,
+    force: Boolean(opts.force),
+    intent,
+    variationProfile,
+    clientRequestId,
+    stances: stances.map((stance) => stance.value),
+    context: summarizeSuggestionContextForDiagnostics(suggestionContext),
+  });
   const messages = buildBatchPromptMessages({ ...baseArgs, stances });
   try {
     const res = (await sendMessage({
@@ -741,6 +891,10 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
       logSuggest('live_context_changed_after_response', {
         requestId,
         latencyMs: Date.now() - startedAt,
+        expectedContext: summarizeSuggestionContextForDiagnostics(suggestionContext),
+        currentContext: summarizeSuggestionContextForDiagnostics(
+          buildSuggestionTrainingContext('batch'),
+        ),
       });
       return;
     }
@@ -753,6 +907,8 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
       logSuggest('snapshot_changed_after_response', {
         requestId,
         latencyMs: Date.now() - startedAt,
+        expectedContext: summarizeSuggestionContextForDiagnostics(suggestionContext),
+        currentContext: summarizeSuggestionContextForDiagnostics(currentContext),
       });
       if (isCurrentConversation(requestId)) {
         panelStore.patch({
@@ -816,6 +972,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
           requestId,
           intent,
           latencyMs: Date.now() - startedAt,
+          context: summarizeSuggestionContextForDiagnostics(suggestionContext),
         });
         writeCache(ck, fallback);
         const u = panelStore.getState().user;
@@ -840,6 +997,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
       repaired: res.quality?.repaired,
       deterministicFallback: res.quality?.deterministicFallback,
       qualityIssues: res.quality?.issues?.map((issue) => issue.code),
+      context: summarizeSuggestionContextForDiagnostics(suggestionContext),
     });
 
     // Cache the final triplet so re-opens / tab switches render instantly
