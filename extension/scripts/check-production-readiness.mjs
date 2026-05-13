@@ -85,6 +85,16 @@ assert.ok(
 );
 
 assert.ok(
+  /function buildSupportDebugPayload/.test(suggestionDeck) &&
+    /textHash/.test(suggestionDeck) &&
+    /lastBuyerHash/.test(suggestionDeck) &&
+    /subjectHash/.test(suggestionDeck) &&
+    /Copiar diagnóstico/.test(suggestionDeck) &&
+    /navigator\.clipboard\?\.writeText/.test(suggestionDeck),
+  'admin debug must expose a copyable sanitized diagnostic payload without raw buyer text',
+);
+
+assert.ok(
   /handleStorageAuthChange/.test(contentIndex) &&
     /chrome\.storage\.onChanged\.addListener\(handleStorageAuthChange\)/.test(
       contentIndex,

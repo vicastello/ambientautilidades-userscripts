@@ -324,6 +324,122 @@ function isAdminDebugEnabled(email: string | undefined): boolean {
   }
 }
 
+function getVoltRuntimeVersion(): string | null {
+  try {
+    return (
+      window as typeof window & {
+        __VOLT_VERSION?: string;
+      }
+    ).__VOLT_VERSION ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function hashDebugValue(value: string | undefined | null): string | null {
+  if (!value) return null;
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+function buildSupportDebugPayload(params: {
+  suggestion: Suggestion;
+  index: number;
+  buyerId: string | null;
+  activeSuggestionKey: string;
+}): Record<string, unknown> {
+  const { suggestion, index, buyerId, activeSuggestionKey } = params;
+  const snapshot =
+    suggestion.debug?.contextSnapshot ?? suggestion.context?.contextSnapshot;
+  const quality = suggestion.debug?.quality;
+  return {
+    schemaVersion: 1,
+    source: 'volt_shopee_extension_admin_debug',
+    createdAt: new Date().toISOString(),
+    extensionVersion: getVoltRuntimeVersion(),
+    buyerHash: hashDebugValue(buyerId),
+    suggestionKeyHash: hashDebugValue(activeSuggestionKey),
+    suggestion: {
+      index,
+      stance: suggestion.stance,
+      label: suggestion.label,
+      textHash: hashDebugValue(suggestion.text),
+      textLength: suggestion.text.length,
+      triggerShopeeContact: Boolean(suggestion.triggerShopeeContact),
+    },
+    analysis: {
+      action: suggestion.debug?.analysisPlan?.action ?? null,
+      lastBuyerMeaning: suggestion.debug?.analysisPlan?.last_buyer_meaning ?? null,
+      safeNextStep: suggestion.debug?.analysisPlan?.safe_next_step ?? null,
+      confidence: suggestion.debug?.analysisPlan?.confidence ?? null,
+      factsCount: suggestion.debug?.analysisPlan?.facts_to_use?.length ?? 0,
+      forbiddenTopicsCount:
+        suggestion.debug?.analysisPlan?.forbidden_topics?.length ?? 0,
+    },
+    quality: {
+      ok: quality?.ok ?? null,
+      repaired: quality?.repaired ?? null,
+      deterministicFallback: quality?.deterministicFallback ?? null,
+      issues: quality?.issues?.map((issue) => ({
+        code: issue.code,
+        severity: issue.severity,
+        stanceKey: issue.stanceKey ?? null,
+      })) ?? [],
+      backendLatencyMs: suggestion.debug?.backendLatencyMs ?? null,
+    },
+    context: {
+      id: snapshot?.id ?? null,
+      createdAt: snapshot?.createdAt ?? null,
+      messageCount: snapshot?.messageCount ?? null,
+      buyerMessageCount: snapshot?.buyerMessageCount ?? null,
+      sellerMessageCount: snapshot?.sellerMessageCount ?? null,
+      lastMessageRole: snapshot?.lastMessageRole ?? null,
+      lastBuyerKind: snapshot?.lastBuyerMessage?.kind ?? null,
+      lastBuyerHash: hashDebugValue(snapshot?.lastBuyerMessage?.text),
+      currentBuyerTurnHash: hashDebugValue(snapshot?.currentBuyerTurn?.text),
+      currentBuyerTurnMessageCount:
+        snapshot?.currentBuyerTurn?.messageCount ?? null,
+      subjectSource: snapshot?.subject?.source ?? null,
+      subjectHash: hashDebugValue(snapshot?.subject?.title),
+      subjectConfidence: snapshot?.subject?.confidence ?? null,
+      orderStatus: snapshot?.sources?.orderStatus ?? null,
+      orderIdHash: hashDebugValue(snapshot?.sources?.orderId),
+      readinessStatus: snapshot?.quality?.status ?? null,
+      readinessScore: snapshot?.quality?.score ?? null,
+      blockers: snapshot?.quality?.blockers ?? [],
+      warnings: [
+        ...(snapshot?.quality?.warnings ?? []),
+        ...(snapshot?.warnings ?? []),
+      ],
+    },
+  };
+}
+
+async function copyTextToClipboard(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', 'true');
+  textarea.style.position = 'fixed';
+  textarea.style.left = '-9999px';
+  textarea.style.top = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  try {
+    const copied = document.execCommand('copy');
+    if (!copied) throw new Error('copy_failed');
+  } finally {
+    textarea.remove();
+  }
+}
+
 function debugIssueSummary(sug: Suggestion): string {
   const issues = sug.debug?.quality?.issues ?? [];
   if (!issues.length) return 'sem issues';
@@ -344,9 +460,13 @@ export function SuggestionDeck() {
   const [feedbackByStance, setFeedbackByStance] = useState<Record<string, string>>({});
   const [improvementOpen, setImprovementOpen] = useState<Record<string, boolean>>({});
   const [improvementText, setImprovementText] = useState<Record<string, string>>({});
+  const [debugCopyStatus, setDebugCopyStatus] = useState<
+    Record<string, 'copied' | 'error'>
+  >({});
 
   useEffect(() => {
     setFeedbackByStance({});
+    setDebugCopyStatus({});
     setImprovementOpen(() => {
       const next: Record<string, boolean> = {};
       for (const [key, open] of persistentImprovementOpen) {
@@ -364,6 +484,37 @@ export function SuggestionDeck() {
       return next;
     });
   }, [state.buyerId, state.suggestionsKey]);
+
+  async function copySupportDebug(
+    suggestion: Suggestion,
+    index: number,
+  ): Promise<void> {
+    const payload = buildSupportDebugPayload({
+      suggestion,
+      index,
+      buyerId: state.buyerId,
+      activeSuggestionKey,
+    });
+    try {
+      await copyTextToClipboard(JSON.stringify(payload, null, 2));
+      setDebugCopyStatus((prev) => ({
+        ...prev,
+        [suggestion.stance]: 'copied',
+      }));
+      window.setTimeout(() => {
+        setDebugCopyStatus((prev) => {
+          const next = { ...prev };
+          delete next[suggestion.stance];
+          return next;
+        });
+      }, 1800);
+    } catch {
+      setDebugCopyStatus((prev) => ({
+        ...prev,
+        [suggestion.stance]: 'error',
+      }));
+    }
+  }
 
   function markFeedback(
     stance: string,
@@ -671,7 +822,7 @@ export function SuggestionDeck() {
                 triggerShopeeContact: false,
               }))
             : visibleSuggestions
-          ).map((sug) => {
+          ).map((sug, index) => {
             const isLoading = currentSuggestionsLoading && !sug.text;
             return (
               <div
@@ -833,12 +984,8 @@ export function SuggestionDeck() {
                             <strong>{sug.debug.contextSnapshot?.id ?? 'n/a'}</strong>
                             <span>última</span>
                             <strong>{sug.debug.analysisPlan?.last_buyer_meaning ?? 'n/a'}</strong>
-                            <span>assunto</span>
-                            <strong>
-                              {sug.debug.contextSnapshot?.subject?.title ??
-                                sug.context?.product?.title ??
-                                'n/a'}
-                            </strong>
+                            <span>assunto hash</span>
+                            <strong>{hashDebugValue(sug.debug.contextSnapshot?.subject?.title) ?? 'n/a'}</strong>
                             <span>fonte</span>
                             <strong>{sug.debug.contextSnapshot?.subject?.source ?? 'n/a'}</strong>
                             <span>latência</span>
@@ -852,6 +999,25 @@ export function SuggestionDeck() {
                                   {sug.debug.contextSnapshot?.warnings?.join(' | ')}
                                 </strong>
                               </>
+                            )}
+                          </div>
+                          <div className="vi-admin-debug-actions">
+                            <button
+                              type="button"
+                              className="vi-admin-debug-copy"
+                              onClick={(event) => {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                void copySupportDebug(sug, index);
+                              }}
+                            >
+                              Copiar diagnóstico
+                            </button>
+                            {debugCopyStatus[sug.stance] === 'copied' && (
+                              <span>copiado sem texto bruto</span>
+                            )}
+                            {debugCopyStatus[sug.stance] === 'error' && (
+                              <span>não foi possível copiar</span>
                             )}
                           </div>
                         </details>

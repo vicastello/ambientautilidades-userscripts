@@ -568,6 +568,36 @@
   word-break: break-word;
 }
 
+.vi-admin-debug-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.vi-admin-debug-actions span {
+  color: var(--vi-seller-bubble-muted);
+  font-weight: 600;
+}
+
+.vi-admin-debug-copy {
+  appearance: none;
+  border: 1px solid rgba(33, 33, 33, 0.18);
+  background: rgba(255, 255, 255, 0.46);
+  color: var(--vi-seller-bubble-fg);
+  border-radius: var(--vi-radius-pill);
+  padding: 3px 8px;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.vi-admin-debug-copy:hover {
+  border-color: var(--vi-orange);
+  color: var(--vi-orange);
+}
+
 .vi-iconbtn {
   display: inline-flex;
   align-items: center;
@@ -585,7 +615,8 @@
 
 .vi-iconbtn:focus-visible,
 .vi-feedback-btn:focus-visible,
-.vi-deck-iconbtn:focus-visible {
+.vi-deck-iconbtn:focus-visible,
+.vi-admin-debug-copy:focus-visible {
   outline: 2px solid var(--vi-orange);
   outline-offset: 2px;
 }
