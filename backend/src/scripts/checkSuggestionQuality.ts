@@ -333,6 +333,47 @@ if (/vamos separar|enviar branco|mandar branco|preparar.*branco|temos branco/i.t
   throw new Error(`denied white fallback should not promise unavailable color: ${fallback}`);
 }
 
+const availabilityQuestionContext: SuggestionQualityContext = {
+  intent: 'yes_no_question',
+  messages: [{ role: 'user', content: 'Tem branco' }],
+  product: { title: 'Kit 6 Vasos de Parede 3,4L Plástico Resistente' },
+};
+result = validateSuggestionPayload({
+  raw: payload([
+    'Me fala qual duvida voce tem sobre esse produto.',
+    'Temos branco em estoque.',
+    'Qual ponto voce quer confirmar?',
+  ]),
+  plan: basePlan('product_question'),
+  context: availabilityQuestionContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue(
+  'availability question must mention requested color',
+  result,
+  'availability_missing_requested_subject',
+);
+assertIssue(
+  'availability question should not ask generic product question',
+  result,
+  'availability_asked_generic_question',
+);
+assertIssue(
+  'availability question should not assert unverified stock',
+  result,
+  'availability_asserts_unverified_stock',
+);
+fallback = buildDeterministicSuggestionPayload({
+  plan: basePlan('product_question'),
+  context: availabilityQuestionContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIncludes('availability fallback keeps requested color', fallback, 'branco');
+assertIncludes('availability fallback verifies before asserting', fallback, 'verificar');
+if (/me fala qual|qual duvida|qual ponto|temos branco em estoque/i.test(fallback)) {
+  throw new Error(`availability fallback should not be generic or assert stock: ${fallback}`);
+}
+
 const namedPartContext: SuggestionQualityContext = {
   intent: 'product_usage',
   messages: [{ role: 'user', content: 'Ola, voce vende essa haste igual desse vaso?' }],

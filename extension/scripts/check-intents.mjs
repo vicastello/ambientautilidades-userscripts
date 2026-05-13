@@ -357,6 +357,21 @@ const cases = [
     intent: 'yes_no_question',
   },
   {
+    name: 'short color availability question is yes-no, not order preference',
+    messages: [buyer('Tem branco')],
+    hasProduct: true,
+    intent: 'yes_no_question',
+  },
+  {
+    name: 'denied color follow-up is not order preference',
+    messages: [
+      seller('No branco, no momento não temos, mas temos na cor bege.'),
+      buyer('Estava querendo branco'),
+    ],
+    hasProduct: true,
+    intent: 'fallback',
+  },
+  {
     name: 'binary product feature question is yes-no',
     messages: [buyer('Os pratos são grudados no vaso?')],
     hasProduct: true,

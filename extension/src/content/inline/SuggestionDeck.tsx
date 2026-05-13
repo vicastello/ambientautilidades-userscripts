@@ -313,6 +313,17 @@ function isVoltAdminEmail(email: string | undefined): boolean {
   );
 }
 
+function isAdminDebugEnabled(email: string | undefined): boolean {
+  if (!isVoltAdminEmail(email)) return false;
+  try {
+    if (localStorage.getItem('volt:debug-ia') === '1') return true;
+    if (new URLSearchParams(window.location.search).get('voltDebug') === '1') return true;
+    return Boolean((window as typeof window & { __VOLT_DEBUG?: boolean }).__VOLT_DEBUG);
+  } catch {
+    return false;
+  }
+}
+
 function debugIssueSummary(sug: Suggestion): string {
   const issues = sug.debug?.quality?.issues ?? [];
   if (!issues.length) return 'sem issues';
@@ -567,7 +578,7 @@ export function SuggestionDeck() {
     hasSuggestions ||
     currentSuggestionsLoading ||
     hasSuggestionError;
-  const showAdminDebug = isVoltAdminEmail(state.user?.email);
+  const showAdminDebug = isAdminDebugEnabled(state.user?.email);
 
   if (!shouldRenderDeck) return null;
 

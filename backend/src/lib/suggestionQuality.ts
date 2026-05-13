@@ -592,6 +592,18 @@ function buyerAskedPreShipmentSend(context: SuggestionQualityContext | null | un
   );
 }
 
+function buyerAskedAvailability(context: SuggestionQualityContext | null | undefined): boolean {
+  const buyer = normalize(currentBuyerTurnText(context) || lastBuyerText(context));
+  if (!buyer || buyer.length > 180 || buyerAskedPreShipmentSend(context)) return false;
+  const asksAvailability =
+    /\b(?:tem|t[eê]m|possui|possuem|vende|vendem|trabalha|trabalham|disponivel|disponiveis|estoque)\b/.test(
+      buyer,
+    );
+  const asksSpecificColor = buyerKnownColors(context).length > 0;
+  const asksSpecificPart = buyerPrimaryPart(context) !== null;
+  return asksAvailability && (asksSpecificColor || asksSpecificPart);
+}
+
 function quantityMentionedInText(quantity: string, normalizedText: string): boolean {
   if (new RegExp(`\\b${quantity}\\b`).test(normalizedText)) return true;
   const words: Record<string, string[]> = {
@@ -1128,6 +1140,51 @@ function validateActionSpecificText(params: {
       }
       break;
     }
+    case 'product_question': {
+      if (buyerAskedAvailability(context)) {
+        const colors = buyerKnownColors(context);
+        const part = buyerPrimaryPart(context);
+        const hasSpecificReference =
+          colors.some((color) => normalized.includes(color)) ||
+          Boolean(part && normalized.includes(part));
+        if (!hasSpecificReference) {
+          pushIssue(
+            issues,
+            'availability_missing_requested_subject',
+            'Pergunta de disponibilidade precisa mencionar a cor ou peca que o comprador perguntou.',
+            'error',
+            stanceKey,
+          );
+        }
+        if (hasAny(text, /\b(qual duvida|qual ponto|me fala mais|me conta melhor|sobre esse produto)\b/)) {
+          pushIssue(
+            issues,
+            'availability_asked_generic_question',
+            'Comprador ja perguntou disponibilidade de cor/peca; nao responda com pergunta generica.',
+            'error',
+            stanceKey,
+          );
+        }
+        const hasVisibleAvailability =
+          draftConfirmsColorAvailability(context) ||
+          draftConfirmsAvailability(context) ||
+          colors.some((color) => normalize(context?.order?.item?.variant).includes(color));
+        if (
+          !hasVisibleAvailability &&
+          hasAny(text, /\b(?:temos|tem|disponivel|disponiveis|em estoque)\b/) &&
+          !hasAny(text, /\b(?:vou verificar|vou conferir|preciso verificar|confirmar certinho|ver certinho|checar)\b/)
+        ) {
+          pushIssue(
+            issues,
+            'availability_asserts_unverified_stock',
+            'Sem estoque/variante visivel, a resposta deve verificar disponibilidade em vez de afirmar que tem.',
+            'error',
+            stanceKey,
+          );
+        }
+      }
+      break;
+    }
     case 'binary_product_feature_question': {
       const kind = binaryStanceKind(stanceKey);
       if (
@@ -1615,6 +1672,20 @@ export function buildDeterministicSuggestionPayload(params: {
         `Sim, ${binaryFeature.confirm}. Se quiser, te ajudo com mais algum detalhe desse modelo.`,
         `Não, ${binaryFeature.deny}. Assim você já consegue escolher com mais segurança.`,
         `Para te passar com certeza, vou verificar com a equipe se ${binaryFeature.verify} e te confirmo certinho.`,
+      ]);
+    case 'product_question':
+      if (buyerAskedAvailability(params.context)) {
+        const subject = color || buyerPart || product;
+        return payloadFromTexts(params.requestedStanceKeys, [
+          `Oi! Vou verificar se temos ${subject} para te passar certinho.`,
+          `Vou conferir a disponibilidade de ${subject} e te confirmo por aqui.`,
+          `Deixa eu checar ${subject} antes de te afirmar, pra não te passar informação errada.`,
+        ]);
+      }
+      return payloadFromTexts(params.requestedStanceKeys, [
+        `Oi! Vou verificar ${product} para te orientar certinho.`,
+        `Certo, vou conferir essa informação de ${product} antes de te passar.`,
+        `Me deixa checar esse detalhe de ${product} para responder com segurança.`,
       ]);
     case 'logistics_support':
       return payloadFromTexts(params.requestedStanceKeys, [

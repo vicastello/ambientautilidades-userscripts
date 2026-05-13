@@ -306,6 +306,20 @@ function isBinaryProductFeatureQuestion(text: string): boolean {
   return hasSubject && hasFeatureRelation && !isAvailabilityOrSale;
 }
 
+function isAvailabilityQuestion(text: string): boolean {
+  const value = normalize(text);
+  if (!value || value.length > 180 || isPreShipmentSendRequest(value)) return false;
+  const asksAvailability =
+    /\b(?:tem|t[eê]m|possui|possuem|vende|vendem|trabalha|trabalham|disponivel|disponiveis|estoque)\b/.test(
+      value,
+    );
+  const hasSpecificSubject =
+    new RegExp(`\\b(?:${COLOR_PATTERN}|haste|hastes|gancho|ganchos|pezinho|pezinhos|rodinha|rodinhas|pratinho|pratinhos|tampa|tampas|pe[cç]a|pecas|reposição|reposicao|avulsa|avulso)\\b`).test(
+      value,
+    );
+  return asksAvailability && hasSpecificSubject;
+}
+
 function subjectTitle(context: SuggestionContextLike | null): string | null {
   return (
     compact(context?.contextSnapshot?.subject?.title, 240) ||
@@ -427,6 +441,7 @@ export function deriveConversationIntelligence(
       lower,
     );
   const binaryProductFeatureQuestion = isBinaryProductFeatureQuestion(lastBuyer);
+  const availabilityQuestion = isAvailabilityQuestion(lastBuyer) && !partQuestion;
   const productCardOnly = isProductCardOnly(context, currentTurn);
 
   let action: SuggestionPlanAction = 'needs_clarification';
@@ -503,6 +518,13 @@ export function deriveConversationIntelligence(
       ? 'agradecer o elogio e fechar com disponibilidade curta, sem citar produto especifico'
       : 'dizer que bom que chegou, agradecer o aviso e fechar com disponibilidade curta';
     forbiddenTopics = ['produto especifico', 'rastreio', 'transportadora', 'suporte da Shopee', 'devolucao'];
+  } else if (availabilityQuestion) {
+    signals.push('availability_question');
+    action = 'product_question';
+    confidence = 0.9;
+    safeNextStep =
+      'responder diretamente sobre a cor/peca perguntada; se a disponibilidade nao estiver visivel, dizer que vai verificar antes de confirmar';
+    forbiddenTopics = ['perguntar qual duvida', 'ignorar a cor/peca perguntada', 'afirmar estoque sem dado visivel'];
   } else if (orderPreference) {
     signals.push('order_preference');
     action = 'order_preference';

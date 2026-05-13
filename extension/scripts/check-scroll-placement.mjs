@@ -37,6 +37,7 @@ const expectations = [
       /bindConversationWheelForwarding/.test(source) &&
       /bindDocumentWheelForwarding/.test(source) &&
       /pointInsideElement/.test(source) &&
+      /pointInsideConversationScrollLane/.test(source) &&
       /document\.addEventListener\(\s*['"]wheel['"]/.test(source) &&
       /scrollVirtualListByWheel/.test(source) &&
       /addEventListener\(\s*['"]wheel['"]/.test(source) &&

@@ -61,6 +61,17 @@ assert.ok(state.signals.includes('denied_color_repeat'));
 assert.ok(state.forbiddenTopics.some((topic) => topic.includes('branco')));
 
 context = {
+  intent: 'yes_no_question',
+  messages: [buyer('Tem branco')],
+  product: { title: 'Kit 6 Vasos de Parede 3,4L Plástico Resistente' },
+};
+state = deriveConversationIntelligence(context);
+assert.equal(state.action, 'product_question');
+assert.ok(state.signals.includes('availability_question'));
+assert.match(state.safeNextStep, /verificar/);
+assert.ok(state.forbiddenTopics.includes('perguntar qual duvida'));
+
+context = {
   intent: 'order_preference',
   customInstruction: 'ja foi enviado',
   messages: [buyer('Pode enviar hj, por favor? 2 pretas')],

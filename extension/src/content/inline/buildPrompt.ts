@@ -612,6 +612,22 @@ export function classifyIntent(
       /\b(?:confirmar|confirma|mandar|enviar|envio|separar|seguir|preferencia|preferência|nao mandar aleatoria|não mandar aleatória)\b/i.test(
         lower,
       ));
+  const partAvailabilityRequestSignal =
+    /\b(?:haste|hastes|gancho|ganchos|pezinho|pezinhos|rodinha|rodinhas|pratinho|pratinhos|tampa|tampas|pe[cç]a|peca|reposi[cç][aã]o|avuls[ao])\b/i.test(
+      lower,
+    ) &&
+    /\b(?:vende|vendem|vender|igual|separado|avuls[ao]|reposi[cç][aã]o|repor|tem)\b/i.test(
+      lower,
+    );
+  const availabilityQuestionSignal =
+    /\b(?:tem|t[eê]m|possui|possuem|vende|vendem|trabalha|trabalham|dispon[ií]vel|disponiveis|estoque)\b/i.test(
+      lower,
+    ) &&
+    !partAvailabilityRequestSignal &&
+    (colorOrVariantSignal.test(lower) ||
+      /\b(?:haste|hastes|gancho|ganchos|pezinho|pezinhos|rodinha|rodinhas|pratinho|pratinhos|tampa|tampas|pe[cç]a|peca|reposi[cç][aã]o|avuls[ao])\b/i.test(
+        lower,
+      ));
 
   // Image-only marker we inject ourselves
   if (/^\[\d* ?imagens? enviadas?\]$/i.test(text)) return 'image_only';
@@ -680,6 +696,7 @@ export function classifyIntent(
   }
 
   if (orderPreferenceSignal) return 'order_preference';
+  if (availabilityQuestionSignal) return 'yes_no_question';
 
   if (
     deliveredConfirmationSignal.test(lower) &&

@@ -1229,6 +1229,31 @@ function pointInsideElement(event: WheelEvent, el: HTMLElement): boolean {
   );
 }
 
+function pointInsideConversationScrollLane(
+  event: WheelEvent,
+  msgsContainer: HTMLElement,
+  virtualList: HTMLElement,
+): boolean {
+  try {
+    const inputWrap = shopee.getInputWrap();
+    const msgRect = msgsContainer.getBoundingClientRect();
+    const listRect = virtualList.getBoundingClientRect();
+    const inputRect = inputWrap?.getBoundingClientRect();
+    const left = Math.min(msgRect.left, listRect.left);
+    const right = Math.max(msgRect.right, listRect.right);
+    const top = Math.min(msgRect.top, listRect.top);
+    const bottom = inputRect ? inputRect.top : Math.max(msgRect.bottom, listRect.bottom);
+    return (
+      event.clientX >= left &&
+      event.clientX <= right &&
+      event.clientY >= top &&
+      event.clientY <= bottom
+    );
+  } catch {
+    return false;
+  }
+}
+
 function bindDocumentWheelForwarding(): void {
   if (document.documentElement.dataset.voltDocumentWheelForwarding === '1') return;
   document.documentElement.dataset.voltDocumentWheelForwarding = '1';
@@ -1240,7 +1265,11 @@ function bindDocumentWheelForwarding(): void {
       );
       const virtual = msgsContainer ? getMessageVirtualList(msgsContainer) : null;
       if (!msgsContainer || !virtual) return;
-      if (!pointInsideElement(event, msgsContainer) && !pointInsideElement(event, virtual.list)) {
+      if (
+        !pointInsideElement(event, msgsContainer) &&
+        !pointInsideElement(event, virtual.list) &&
+        !pointInsideConversationScrollLane(event, msgsContainer, virtual.list)
+      ) {
         return;
       }
       scrollVirtualListByWheel(event, virtual.list);
