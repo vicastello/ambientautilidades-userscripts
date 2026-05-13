@@ -88,6 +88,25 @@ function rotate<T>(items: readonly T[], seed = 0): T[] {
   return [...items.slice(offset), ...items.slice(0, offset)];
 }
 
+function chooseThree<T>(items: readonly T[], seed = 0): T[] {
+  return rotate(items, seed).slice(0, 3);
+}
+
+function deMention(mention: string): string {
+  if (mention.startsWith('os ')) return `dos ${mention.slice(3)}`;
+  if (mention.startsWith('as ')) return `das ${mention.slice(3)}`;
+  if (mention.startsWith('o ')) return `do ${mention.slice(2)}`;
+  if (mention.startsWith('a ')) return `da ${mention.slice(2)}`;
+  return `de ${mention}`;
+}
+
+function partArticle(part: string): { withArticle: string; deArticle: string } {
+  if (part === 'haste' || part === 'rodinha' || part === 'tampa' || part === 'trava') {
+    return { withArticle: `a ${part}`, deArticle: `da ${part}` };
+  }
+  return { withArticle: `o ${part}`, deArticle: `do ${part}` };
+}
+
 function toDrafts(
   stances: readonly StanceMeta[],
   texts: readonly string[],
@@ -205,6 +224,17 @@ function buyerMentionedPart(text: string): string | null {
   if (part === 'tampas') return 'tampa';
   if (part === 'travas') return 'trava';
   return part;
+}
+
+function isPartAvailabilityRequest(text: string): boolean {
+  const value = normalize(text);
+  return (
+    !!buyerMentionedPart(text) &&
+    (
+      /\b(?:vende|vendem|vender|tem|temos|t[eê]m|possui|comprar|manda|mandar|enviar|envia|link)\b.{0,80}\b(?:haste|hastes|gancho|ganchos|pezinho|pezinhos|rodinha|rodinhas|pratinho|pratinhos|tampa|tampas|trava|travas)\b/.test(value) ||
+      /\b(?:haste|hastes|gancho|ganchos|pezinho|pezinhos|rodinha|rodinhas|pratinho|pratinhos|tampa|tampas|trava|travas)\b.{0,80}\b(?:vende|vendem|vender|tem|temos|t[eê]m|possui|comprar|separad[ao]|avuls[ao]|reposi[cç][aã]o|igual|link)\b/.test(value)
+    )
+  );
 }
 
 export function buildHighConfidenceLocalSuggestions(
@@ -346,15 +376,21 @@ export function buildHighConfidenceLocalSuggestions(
   }
 
   if (intent === 'product_card_only') {
+    const itemDe = deMention(item);
     return {
       reason: 'product_card_only',
       suggestions: toDrafts(
         stances,
-        rotate(
+        chooseThree(
           [
-            `${greeting}Vi que você abriu ${item}. Me fala o que quer confirmar que eu vejo certinho para você.`,
-            `${greeting}Quer saber medida, material, uso ou algum detalhe de ${item}? Pode me mandar sua dúvida.`,
-            `${greeting}Pode me falar sua dúvida sobre ${item}. Eu te ajudo a escolher com calma.`,
+            `${greeting}Me fala qual dúvida você tem sobre ${item} que eu vejo certinho para você.`,
+            `${greeting}Quer confirmar medida, material ou algum detalhe ${itemDe}? Pode me mandar sua dúvida.`,
+            `${greeting}Pode me mandar sua dúvida sobre ${item}. Eu te ajudo a escolher certinho.`,
+            `${greeting}Vi ${item} aqui. O que você queria confirmar sobre esse produto?`,
+            `Se quiser, eu te ajudo com medidas, uso ou detalhes ${itemDe}. Me fala o que você quer saber.`,
+            `Pode perguntar sobre ${item}. Eu vejo com calma e te respondo certinho por aqui.`,
+            `${greeting}Sobre ${item}, o que você precisa confirmar antes de seguir?`,
+            `Estou por aqui para ajudar com ${item}. Pode me mandar sua dúvida.`,
           ],
           forceSeed,
         ),
@@ -376,6 +412,29 @@ export function buildHighConfidenceLocalSuggestions(
         ],
       ),
     };
+  }
+
+  if (intent === 'product_usage' && isPartAvailabilityRequest(buyerText)) {
+    const part = buyerMentionedPart(buyerText);
+    if (part) {
+      const article = partArticle(part);
+      return {
+        reason: 'part_availability_request',
+        suggestions: toDrafts(
+          stances,
+          chooseThree(
+            [
+              `${greeting}Vendemos sim a peça avulsa (${article.withArticle}) para ${item}. Vou te enviar o link certinho por aqui.`,
+              `${greeting}Temos essa peça separada para ${item}. Já te mando o link correto ${article.deArticle}.`,
+              `${greeting}Pode deixar, vou te enviar o link da opção ${article.deArticle} compatível com ${item}.`,
+              `${greeting}Sim, temos a peça avulsa. Vou separar o link ${article.deArticle} certo para você.`,
+              `${greeting}Consigo te mandar o link ${article.deArticle} para esse modelo. Já envio aqui na conversa.`,
+            ],
+            forceSeed,
+          ),
+        ),
+      };
+    }
   }
 
   if (intent === 'delivery_issue') {

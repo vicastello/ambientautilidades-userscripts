@@ -2011,6 +2011,61 @@ for (const suggestion of localProductOnly?.suggestions ?? []) {
     console.error(`FAIL local product-card suggestion asserted availability/sales fact: ${suggestion.text}`);
   }
 }
+const localProductOnlyForced = buildHighConfidenceLocalSuggestions({
+  scraped: [buyer('[produto enviado sem mensagem]')],
+  product: {
+    img: '',
+    title: 'Kit Vasos Cuia N28 4,4L Suspensos com Gancho para Pendurar Plantas Pendente Teto Varanda Samambaia',
+    desc: '',
+  },
+  order: null,
+  intent: 'product_card_only',
+  stances: getStancesForIntent('product_card_only'),
+  customInstruction: '',
+  knownBuyerFacts: extractKnownBuyerFacts([buyer('[produto enviado sem mensagem]')]),
+  useEmojis: false,
+  now: new Date('2026-05-13T20:00:00-03:00'),
+  forceSeed: 5,
+});
+const productOnlyTexts = localProductOnlyForced?.suggestions?.map((suggestion) => suggestion.text) ?? [];
+if (new Set(productOnlyTexts).size !== 3) {
+  failed += 1;
+  console.error(`FAIL local product-card forced suggestions should be distinct: ${productOnlyTexts.join(' | ')}`);
+}
+if (productOnlyTexts.every((text) => /que eu te ajudo|te ajudo/i.test(text))) {
+  failed += 1;
+  console.error(`FAIL local product-card forced suggestions still end with the same help pattern: ${productOnlyTexts.join(' | ')}`);
+}
+
+const localPartAvailability = buildHighConfidenceLocalSuggestions({
+  scraped: [buyer('Ola, você vende essa haste igual desse vaso?')],
+  product: {
+    img: '',
+    title: 'Kit Vasos Cuia N28 4,4L Suspensos com Gancho para Pendurar Plantas Pendente Teto Varanda Samambaia',
+    desc: '',
+  },
+  order: null,
+  intent: classifyIntent([buyer('Ola, você vende essa haste igual desse vaso?')], true),
+  stances: getStancesForIntent('product_usage'),
+  customInstruction: '',
+  knownBuyerFacts: extractKnownBuyerFacts([buyer('Ola, você vende essa haste igual desse vaso?')]),
+  useEmojis: false,
+  now: new Date('2026-05-13T09:00:00-03:00'),
+});
+if (localPartAvailability?.reason !== 'part_availability_request') {
+  failed += 1;
+  console.error(`FAIL local part availability guard did not trigger: ${localPartAvailability?.reason}`);
+}
+for (const suggestion of localPartAvailability?.suggestions ?? []) {
+  if (!/\bhaste\b/i.test(suggestion.text) || !/\blink\b/i.test(suggestion.text)) {
+    failed += 1;
+    console.error(`FAIL local part availability should mention haste/link: ${suggestion.text}`);
+  }
+  if (/\b(confirma|confirmar|qual pe[cç]a|qual parte|foto|modelo)\b/i.test(suggestion.text)) {
+    failed += 1;
+    console.error(`FAIL local part availability asked for already-known info: ${suggestion.text}`);
+  }
+}
 
 const localDelivery = buildHighConfidenceLocalSuggestions({
   scraped: [buyer('Eu n recebi meu pedido'), buyer('O entregador deu baixa sem me entregar o produto')],
