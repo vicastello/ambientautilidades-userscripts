@@ -11,6 +11,11 @@ const suggestionsGenSource = readFileSync(
   path.resolve(__dirname, '../src/content/inline/suggestionsGen.ts'),
   'utf8',
 );
+const localSuggestionsPath = path.resolve(
+  __dirname,
+  '../src/content/inline/localSuggestions.ts',
+);
+const localSuggestionsSource = readFileSync(localSuggestionsPath, 'utf8');
 const suggestionDeckSource = readFileSync(
   path.resolve(__dirname, '../src/content/inline/SuggestionDeck.tsx'),
   'utf8',
@@ -41,6 +46,27 @@ const context = {
 };
 vm.runInNewContext(outputText, context, { filename: 'buildPrompt.cjs' });
 
+const localSuggestionsModule = { exports: {} };
+const localSuggestionsContext = {
+  module: localSuggestionsModule,
+  exports: localSuggestionsModule.exports,
+  require(id) {
+    if (id === './buildPrompt') return module.exports;
+    throw new Error(`Unexpected runtime import in local suggestion check: ${id}`);
+  },
+};
+vm.runInNewContext(
+  ts.transpileModule(localSuggestionsSource, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2020,
+    },
+    fileName: localSuggestionsPath,
+  }).outputText,
+  localSuggestionsContext,
+  { filename: 'localSuggestions.cjs' },
+);
+
 const {
   buildBatchPromptMessages,
   classifyIntent,
@@ -54,6 +80,7 @@ const {
   SELLER_DRAFT_REWRITE_FIDELITY,
   visibleContextKey,
 } = module.exports;
+const { buildHighConfidenceLocalSuggestions } = localSuggestionsModule.exports;
 if (typeof classifyIntent !== 'function') {
   throw new Error('classifyIntent was not exported');
 }
@@ -70,6 +97,9 @@ if (
   typeof visibleContextKey !== 'function'
 ) {
   throw new Error('Prompt helpers were not exported');
+}
+if (typeof buildHighConfidenceLocalSuggestions !== 'function') {
+  throw new Error('Local suggestion helper was not exported');
 }
 
 const buyer = (text) => ({ role: 'buyer', text });
@@ -1848,6 +1878,195 @@ if (!waitingReturnPrompt.includes('CONTEXTO DE RETORNO')) {
 if (!waitingReturnPrompt.includes('NÃO invente peça, defeito, trinca')) {
   failed += 1;
   console.error('FAIL waiting-return prompt should prevent invented pending issue');
+}
+
+const localSentDraft = buildHighConfidenceLocalSuggestions({
+  scraped: splitPreferenceMessages,
+  product: {
+    img: '',
+    title: 'Kit 2 Saboneteiras Ovais com Tampa Plásticas Pretas',
+    desc: '',
+  },
+  order: {
+    text: 'Pedido A Enviar. 2 unidades.',
+    status: 'A Enviar',
+    item: { title: 'Kit 2 Saboneteiras Ovais', variant: 'Preta', quantity: 2 },
+  },
+  intent: 'order_preference',
+  stances: draftStances,
+  customInstruction: 'fizemos o envio hoje',
+  knownBuyerFacts: extractKnownBuyerFacts(splitPreferenceMessages),
+  useEmojis: false,
+  now: new Date('2026-05-13T20:00:00-03:00'),
+});
+if (localSentDraft?.reason !== 'seller_draft_confirms_shipment') {
+  failed += 1;
+  console.error(`FAIL local sent-draft guard did not trigger: ${localSentDraft?.reason}`);
+}
+for (const suggestion of localSentDraft?.suggestions ?? []) {
+  if (!/\b(envio.*feito|foi enviado|já foi enviado|ja foi enviado|saiu para envio)\b/i.test(suggestion.text)) {
+    failed += 1;
+    console.error(`FAIL local sent-draft suggestion missed completed shipment: ${suggestion.text}`);
+  }
+  if (/\b(vamos separar|priorizar|tentar enviar|alterar|mudar|registrad[ao]|prefer[eê]ncia por 2 pretas)\b/i.test(suggestion.text)) {
+    failed += 1;
+    console.error(`FAIL local sent-draft suggestion kept future/preference wording: ${suggestion.text}`);
+  }
+}
+
+const localDeniedColor = buildHighConfidenceLocalSuggestions({
+  scraped: [
+    seller('No branco, no momento não temos, mas temos na cor bege.'),
+    buyer('Estava querendo branco'),
+  ],
+  product: {
+    img: '',
+    title: 'Kit 6 Vasos de Parede 3,4L Plástico Resistente',
+    desc: '',
+  },
+  order: null,
+  intent: 'fallback',
+  stances: getStancesForIntent('fallback'),
+  customInstruction: '',
+  knownBuyerFacts: extractKnownBuyerFacts([
+    seller('No branco, no momento não temos, mas temos na cor bege.'),
+    buyer('Estava querendo branco'),
+  ]),
+  useEmojis: false,
+  now: new Date('2026-05-13T22:00:00-03:00'),
+});
+if (localDeniedColor?.reason !== 'denied_color_followup') {
+  failed += 1;
+  console.error(`FAIL local denied-color guard did not trigger: ${localDeniedColor?.reason}`);
+}
+for (const suggestion of localDeniedColor?.suggestions ?? []) {
+  if (!/\bbranco\b/i.test(suggestion.text) || !/\b(n[aã]o temos|não temos|indisponível|nao temos)\b/i.test(suggestion.text)) {
+    failed += 1;
+    console.error(`FAIL local denied-color suggestion did not acknowledge unavailable color: ${suggestion.text}`);
+  }
+  if (/\b(vamos separar|vou separar|enviar na cor branco|cor branco para o seu pedido)\b/i.test(suggestion.text)) {
+    failed += 1;
+    console.error(`FAIL local denied-color suggestion promised denied color: ${suggestion.text}`);
+  }
+}
+
+const localAvailableColorDraft = buildHighConfidenceLocalSuggestions({
+  scraped: [buyer('Tem branco')],
+  product: {
+    img: '',
+    title: 'Kit 6 Vasos de Parede 3,4L Plástico Resistente',
+    desc: '',
+  },
+  order: null,
+  intent: 'order_preference',
+  stances: draftStances,
+  customInstruction: 'temos a cor bege',
+  knownBuyerFacts: extractKnownBuyerFacts([buyer('Tem branco')]),
+  useEmojis: false,
+  now: new Date('2026-05-13T20:00:00-03:00'),
+});
+if (localAvailableColorDraft?.reason !== 'seller_draft_available_color') {
+  failed += 1;
+  console.error(
+    `FAIL local available-color draft guard did not trigger: ${localAvailableColorDraft?.reason}`,
+  );
+}
+for (const suggestion of localAvailableColorDraft?.suggestions ?? []) {
+  if (!/\bbege\b/i.test(suggestion.text) || !/\bbranc[ao]\b/i.test(suggestion.text)) {
+    failed += 1;
+    console.error(`FAIL available-color draft should mention requested and available colors: ${suggestion.text}`);
+  }
+  if (/\b(vamos separar|vou separar|enviar na cor branco|cor branco para o seu pedido)\b/i.test(suggestion.text)) {
+    failed += 1;
+    console.error(`FAIL available-color draft promised unavailable white color: ${suggestion.text}`);
+  }
+}
+
+const localProductOnly = buildHighConfidenceLocalSuggestions({
+  scraped: [buyer('[produto enviado sem mensagem]')],
+  product: {
+    img: '',
+    title: 'Kit Vasos Cuia N28 4,4L Suspensos com Gancho para Pendurar Plantas Pendente Teto Varanda Samambaia',
+    desc: '',
+  },
+  order: null,
+  intent: 'product_card_only',
+  stances: getStancesForIntent('product_card_only'),
+  customInstruction: '',
+  knownBuyerFacts: extractKnownBuyerFacts([buyer('[produto enviado sem mensagem]')]),
+  useEmojis: false,
+  now: new Date('2026-05-13T20:00:00-03:00'),
+});
+if (localProductOnly?.reason !== 'product_card_only') {
+  failed += 1;
+  console.error(`FAIL local product-card guard did not trigger: ${localProductOnly?.reason}`);
+}
+for (const suggestion of localProductOnly?.suggestions ?? []) {
+  if (!/vasos cuia/i.test(suggestion.text)) {
+    failed += 1;
+    console.error(`FAIL local product-card suggestion missed product mention: ${suggestion.text}`);
+  }
+  if (/\b(dispon[ií]vel|estoque|boa sa[ií]da|cat[aá]logo|varia[cç][aã]o)\b/i.test(suggestion.text)) {
+    failed += 1;
+    console.error(`FAIL local product-card suggestion asserted availability/sales fact: ${suggestion.text}`);
+  }
+}
+
+const localDelivery = buildHighConfidenceLocalSuggestions({
+  scraped: [buyer('Eu n recebi meu pedido'), buyer('O entregador deu baixa sem me entregar o produto')],
+  product: null,
+  order: null,
+  intent: 'delivery_issue',
+  stances: getStancesForIntent('delivery_issue'),
+  customInstruction: '',
+  knownBuyerFacts: extractKnownBuyerFacts([
+    buyer('Eu n recebi meu pedido'),
+    buyer('O entregador deu baixa sem me entregar o produto'),
+  ]),
+  useEmojis: true,
+  now: new Date('2026-05-13T14:00:00-03:00'),
+});
+if (localDelivery?.reason !== 'delivery_issue_safe') {
+  failed += 1;
+  console.error(`FAIL local delivery guard did not trigger: ${localDelivery?.reason}`);
+}
+for (const suggestion of localDelivery?.suggestions ?? []) {
+  if (!/transportadora/i.test(suggestion.text) || !/suporte da Shopee/i.test(suggestion.text)) {
+    failed += 1;
+    console.error(`FAIL local delivery suggestion missing support/transportadora: ${suggestion.text}`);
+  }
+  if (/Solicitar devolu[cç][aã]o|reembolso|estorno/i.test(suggestion.text)) {
+    failed += 1;
+    console.error(`FAIL local delivery suggestion leaked return/refund: ${suggestion.text}`);
+  }
+}
+
+const localBinary = buildHighConfidenceLocalSuggestions({
+  scraped: [buyer('Os pratos são grudados no vaso?')],
+  product: activeVaseProduct,
+  order: null,
+  intent: 'yes_no_question',
+  stances: getStancesForIntent('yes_no_question'),
+  customInstruction: '',
+  knownBuyerFacts: extractKnownBuyerFacts([buyer('Os pratos são grudados no vaso?')]),
+  useEmojis: false,
+  now: new Date('2026-05-13T17:00:00-03:00'),
+});
+if (localBinary?.reason !== 'binary_physical_question') {
+  failed += 1;
+  console.error(`FAIL local binary guard did not trigger: ${localBinary?.reason}`);
+}
+if (!/^Oi, boa tarde! Sim\b/i.test(localBinary?.suggestions?.[0]?.text ?? '')) {
+  failed += 1;
+  console.error(`FAIL binary first suggestion should confirm: ${localBinary?.suggestions?.[0]?.text}`);
+}
+if (!/^Oi, boa tarde! Não\b/i.test(localBinary?.suggestions?.[1]?.text ?? '')) {
+  failed += 1;
+  console.error(`FAIL binary second suggestion should deny: ${localBinary?.suggestions?.[1]?.text}`);
+}
+if (!/confirmar com a equipe|vou confirmar/i.test(localBinary?.suggestions?.[2]?.text ?? '')) {
+  failed += 1;
+  console.error(`FAIL binary third suggestion should be neutral verify: ${localBinary?.suggestions?.[2]?.text}`);
 }
 
 for (const required of [

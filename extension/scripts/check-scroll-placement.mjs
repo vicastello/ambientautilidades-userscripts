@@ -56,9 +56,14 @@ const expectations = [
       !/scrollIntoView/.test(syncPlacementSource),
   },
   {
-    name: 'transparent deck host does not block Shopee scrollbar hit-testing',
+    name: 'deck host captures wheel while deck chrome stays click-transparent',
     test:
-      /host\.style\.pointerEvents\s*=\s*['"]none['"]/.test(source) &&
+      /host\.style\.pointerEvents\s*=\s*['"]auto['"]/.test(source) &&
+      /host\.style\.touchAction\s*=\s*['"]pan-y['"]/.test(source) &&
+      /bindDeckWheelForwarding\(host\)/.test(source) &&
+      /function bindDeckWheelForwarding[\s\S]*?addEventListener\(\s*['"]wheel['"][\s\S]*?\{\s*capture:\s*true,\s*passive:\s*false\s*\}/.test(
+        source,
+      ) &&
       /\.vi-deck-inline\s*\{[\s\S]*?pointer-events:\s*none;/.test(css) &&
       /\.vi-bubble,[\s\S]*?\{[\s\S]*?pointer-events:\s*auto;/.test(css),
   },

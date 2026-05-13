@@ -1306,7 +1306,7 @@ function bindDeckWheelForwarding(host: HTMLElement): void {
       if (!virtual || host.parentElement !== virtual.inner) return;
       scrollVirtualListByWheel(event, virtual.list);
     },
-    { passive: false },
+    { capture: true, passive: false },
   );
 }
 
@@ -1400,7 +1400,12 @@ function syncVirtualDeckPlacement(
     host.style.width = '100%';
     host.style.boxSizing = 'border-box';
     host.style.zIndex = '1';
-    host.style.pointerEvents = 'none';
+    // The host must receive wheel events across the whole deck footprint.
+    // Interactive children inside the shadow root still handle clicks; wheel
+    // events are forwarded to Shopee's virtual list so the page never feels
+    // stuck unless the cursor is exactly over a bubble/button.
+    host.style.pointerEvents = 'auto';
+    host.style.touchAction = 'pan-y';
     bindDeckWheelForwarding(host);
 
     const hostHeight = Math.ceil(

@@ -32,6 +32,7 @@ import { buildSuggestionTrainingContext } from './trainingContext';
 import { assessContextReadiness, type ContextReadiness } from './contextReadiness';
 import * as shopee from '../dom/shopee';
 import type { ChatSnapshot } from '../dom/shopee';
+import { buildHighConfidenceLocalSuggestions } from './localSuggestions';
 
 interface GenerateOptions {
   force?: boolean;
@@ -53,7 +54,7 @@ interface GenerateOptions {
  */
 const SUGGEST_CACHE_TTL_MS = 5 * 60 * 1000;
 const SUGGEST_CACHE_MAX = 30;
-const SUGGEST_CACHE_SCHEMA = 'intent-pre-shipment-v2';
+const SUGGEST_CACHE_SCHEMA = 'local-guardrails-v1';
 interface CachedSuggestions {
   at: number;
   data: Suggestion[];
@@ -596,6 +597,53 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
     }
   }
   if (opts.cacheOnly) return;
+
+  const local = buildHighConfidenceLocalSuggestions({
+    scraped: s.scraped,
+    product: s.product,
+    order: s.order,
+    intent,
+    stances,
+    customInstruction: targetCustomInstruction,
+    knownBuyerFacts,
+    useEmojis,
+    forceSeed: opts.force ? Date.now() + suggestionRequestSeq : hashString(key),
+  });
+  if (local) {
+    const localContext = buildSuggestionTrainingContext('batch');
+    const final: Suggestion[] = local.suggestions.map((suggestion) => ({
+      ...suggestion,
+      creditsRemaining: panelStore.getState().user?.credits ?? 0,
+      context: { ...localContext, selectedStance: suggestion.stance },
+      debug: {
+        analysisPlan: {
+          action: 'needs_clarification' as const,
+          last_buyer_meaning: `Atalho local de alta confiança: ${local.reason}`,
+          facts_to_use: [],
+          forbidden_topics: [],
+          safe_next_step: 'Responder com template local validado antes de chamar a IA.',
+          confidence: 1,
+        },
+        contextSnapshot: localContext.contextSnapshot,
+      },
+    }));
+    logSuggest('local_guardrail', {
+      reason: local.reason,
+      count: final.length,
+      force: Boolean(opts.force),
+    });
+    if (!isCurrentConversation()) return;
+    writeCache(ck, final);
+    panelStore.patch({
+      suggestions: final,
+      suggestionsLoading: false,
+      suggestionsError: null,
+      suggestionsErrorCode: null,
+      suggestionsBuyerId: targetBuyerId,
+      suggestionsKey: key,
+    });
+    return;
+  }
 
   const requestId = ++suggestionRequestSeq;
   activeRequestBySignature.set(targetSignature, requestId);
