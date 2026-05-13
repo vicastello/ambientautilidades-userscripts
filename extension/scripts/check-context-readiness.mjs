@@ -210,6 +210,18 @@ assert.ok(
   'SuggestionDeck must hide stale suggestions whose key no longer matches the active conversation',
 );
 assert.ok(
+  /snapshot_changed_after_response/.test(suggestionsGenSource) &&
+    /currentContext\.contextSnapshot\?\.id/.test(suggestionsGenSource) &&
+    /suggestionContext\.contextSnapshot\?\.id/.test(suggestionsGenSource),
+  'manual generation must discard backend responses when the semantic snapshot changed during the request',
+);
+assert.ok(
+  /function isSuggestionSnapshotFresh/.test(suggestionDeckSource) &&
+    /stale_context/.test(suggestionDeckSource) &&
+    /A conversa mudou depois que esta sugestão foi gerada/.test(suggestionDeckSource),
+  'insert/send actions must refuse stale suggestions generated for a previous semantic snapshot',
+);
+assert.ok(
   /import \{ suggestionKey \} from '\.\/buildPrompt';/.test(toolbarSource) &&
     /currentSuggestionsLoading/.test(toolbarSource) &&
     /suggestionsAreCurrent/.test(toolbarSource),

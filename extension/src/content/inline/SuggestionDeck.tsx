@@ -319,6 +319,13 @@ function debugIssueSummary(sug: Suggestion): string {
   return issues.map((issue) => issue.code).slice(0, 3).join(', ');
 }
 
+function isSuggestionSnapshotFresh(suggestion: Suggestion): boolean {
+  const expected = suggestion.context?.contextSnapshot?.id;
+  if (!expected) return true;
+  const current = buildSuggestionTrainingContext(suggestion.stance).contextSnapshot?.id;
+  return current === expected;
+}
+
 export function SuggestionDeck() {
   const state = useSyncExternalStore(panelStore.subscribe, panelStore.getState);
   const activeSuggestionKey = suggestionKey(state.scraped, state.product, state.order);
@@ -672,6 +679,14 @@ export function SuggestionDeck() {
                           type="button"
                           className="vi-iconbtn vi-iconbtn-secondary"
                           onClick={() => {
+                            if (!isSuggestionSnapshotFresh(sug)) {
+                              panelStore.patch({
+                                suggestionsError:
+                                  'A conversa mudou depois que esta sugestão foi gerada. Gere novamente antes de inserir.',
+                                suggestionsErrorCode: 'stale_context',
+                              });
+                              return;
+                            }
                             if (insertIntoTextarea(sug.text)) {
                               rememberInsertedSuggestion({
                                 buyerId: state.buyerId,
@@ -689,6 +704,14 @@ export function SuggestionDeck() {
                           type="button"
                           className="vi-iconbtn vi-iconbtn-primary"
                           onClick={() => {
+                            if (!isSuggestionSnapshotFresh(sug)) {
+                              panelStore.patch({
+                                suggestionsError:
+                                  'A conversa mudou depois que esta sugestão foi gerada. Gere novamente antes de enviar.',
+                                suggestionsErrorCode: 'stale_context',
+                              });
+                              return;
+                            }
                             if (sendNow(sug.text, sug.triggerShopeeContact)) {
                               markFeedback(sug.stance, sug.text, 'accepted', 'accepted', null, sug.context);
                               setCollapsed(true);

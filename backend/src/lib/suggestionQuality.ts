@@ -412,10 +412,31 @@ function assistantDeniedColors(context: SuggestionQualityContext | null | undefi
   return [...denied];
 }
 
+function deniedColorsInText(text: string | null | undefined): string[] {
+  const denied = new Set<string>();
+  const normalized = normalize(text);
+  if (!normalized) return [];
+  for (const color of COLOR_TERMS) {
+    const colorPattern = color.replace(/\s+/g, '\\s+');
+    const beforeDenial = new RegExp(
+      `\\b(?:no|na|em|cor|na cor)?\\s*${colorPattern}\\b.{0,90}\\b(?:nao temos|nao tem|nao trabalhamos|sem estoque|indisponivel|nao esta disponivel|nao disponivel)\\b`,
+    );
+    const denialBefore = new RegExp(
+      `\\b(?:nao temos|nao tem|nao trabalhamos|sem estoque|indisponivel|nao esta disponivel|nao disponivel)\\b.{0,90}\\b${colorPattern}\\b`,
+    );
+    if (beforeDenial.test(normalized) || denialBefore.test(normalized)) denied.add(color);
+  }
+  return [...denied];
+}
+
+function draftDeniedColors(context: SuggestionQualityContext | null | undefined): string[] {
+  return deniedColorsInText(customInstructionText(context));
+}
+
 function repeatedDeniedBuyerColor(context: SuggestionQualityContext | null | undefined): string | null {
   const buyerColors = buyerKnownColors(context);
   if (!buyerColors.length) return null;
-  const deniedColors = assistantDeniedColors(context);
+  const deniedColors = [...new Set([...assistantDeniedColors(context), ...draftDeniedColors(context)])];
   return deniedColors.find((color) => buyerColors.includes(color)) ?? null;
 }
 
@@ -515,6 +536,7 @@ function draftConfirmsColorAvailability(
 ): boolean {
   const draft = normalize(customInstructionText(context));
   if (!draft || !draftKnownColors(context).length) return false;
+  if (draftDeniedColors(context).length) return false;
   return (
     /\b(?:temos|tem|disponivel|disponiveis|tenho|trabalhamos)\b.{0,80}\b(?:cor|cores|bege|branco|branca|cinza|preto|preta|marrom|azul|verde|vermelho|vermelha|rosa|amarelo|amarela|grafite|transparente)\b/.test(
       draft,
@@ -1496,6 +1518,12 @@ export function buildDeterministicSuggestionPayload(params: {
     : 'a peca';
   const positiveFeedback = isPositivePurchaseFeedbackContext(params.context);
   const binaryFeature = binaryFeatureSubject(params.context);
+  const affectedItem = product === 'esse produto' ? 'o produto' : product;
+  const affectedIssue = buyerPart
+    ? `com ${buyerPart}`
+    : affectedItem === 'o produto'
+      ? 'com o produto'
+      : `com ${affectedItem}`;
 
   if (draftMentionsCoupon(params.context) || couponCode) {
     const codeClause = couponCode ? ` O codigo e ${couponCode}.` : '';
@@ -1597,9 +1625,9 @@ export function buildDeterministicSuggestionPayload(params: {
     case 'return_or_broken_transport':
       if (openedReturn) {
         return payloadFromTexts(params.requestedStanceKeys, [
-          'Poxa, sinto muito pelo ocorrido com a fruteira. Vi que voce ja abriu a solicitacao de devolucao pelo app da Shopee; agora e importante acompanhar por la. Tambem vou enviar abaixo o botao do suporte da Shopee para facilitar.',
+          `Poxa, sinto muito pelo ocorrido ${affectedIssue}. Vi que voce ja abriu a solicitacao de devolucao pelo app da Shopee; agora e importante acompanhar por la. Tambem vou enviar abaixo o botao do suporte da Shopee para facilitar.`,
           'Sinto muito mesmo pelo transtorno. Como a solicitacao de devolucao ja foi aberta pelo app da Shopee, o acompanhamento fica por esse fluxo. Se precisar falar direto com o suporte, vou deixar o botao abaixo.',
-          'Entendi, sinto muito pela peca faltando e pelo pe quebrado. Vi que voce ja abriu o pedido de devolucao pelo app da Shopee; acompanhe por la e use o botao do suporte da Shopee abaixo se precisar.',
+          `Entendi, sinto muito pelo problema ${affectedIssue}. Vi que voce ja abriu o pedido de devolucao pelo app da Shopee; acompanhe por la e use o botao do suporte da Shopee abaixo se precisar.`,
         ]);
       }
       return payloadFromTexts(params.requestedStanceKeys, [

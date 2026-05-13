@@ -1219,7 +1219,38 @@ function scrollVirtualListByWheel(
   return true;
 }
 
+function pointInsideElement(event: WheelEvent, el: HTMLElement): boolean {
+  const rect = el.getBoundingClientRect();
+  return (
+    event.clientX >= rect.left &&
+    event.clientX <= rect.right &&
+    event.clientY >= rect.top &&
+    event.clientY <= rect.bottom
+  );
+}
+
+function bindDocumentWheelForwarding(): void {
+  if (document.documentElement.dataset.voltDocumentWheelForwarding === '1') return;
+  document.documentElement.dataset.voltDocumentWheelForwarding = '1';
+  document.addEventListener(
+    'wheel',
+    (event) => {
+      const msgsContainer = document.querySelector<HTMLElement>(
+        '[data-cy="webchat-conversation-detail-message-container"]',
+      );
+      const virtual = msgsContainer ? getMessageVirtualList(msgsContainer) : null;
+      if (!msgsContainer || !virtual) return;
+      if (!pointInsideElement(event, msgsContainer) && !pointInsideElement(event, virtual.list)) {
+        return;
+      }
+      scrollVirtualListByWheel(event, virtual.list);
+    },
+    { capture: true, passive: false },
+  );
+}
+
 function bindConversationWheelForwarding(msgsContainer: HTMLElement): void {
+  bindDocumentWheelForwarding();
   if (msgsContainer.dataset.voltWheelForwarding === '1') return;
   msgsContainer.dataset.voltWheelForwarding = '1';
   msgsContainer.addEventListener(

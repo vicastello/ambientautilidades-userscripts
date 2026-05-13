@@ -612,8 +612,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
   // Uses the dedicated /chat/suggest endpoint which:
   //   - skips the backend's history/few-shot DB SELECTs (we already
   //     ship the full convo here, in `messages`)
-  //   - defers credits debit to fire-and-forget (response returns
-  //     immediately after OpenAI finishes)
+  //   - debits credits before responding so the UI count stays consistent
   //   - forces OpenAI into JSON mode + capped output tokens
   // Falls back to /chat/completions automatically on older backend deploys.
   const suggestionContext = buildSuggestionTrainingContext('batch');
@@ -636,6 +635,29 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
         requestId,
         latencyMs: Date.now() - startedAt,
       });
+      return;
+    }
+    const currentContext = buildSuggestionTrainingContext('batch');
+    if (
+      currentContext.contextSnapshot?.id &&
+      suggestionContext.contextSnapshot?.id &&
+      currentContext.contextSnapshot.id !== suggestionContext.contextSnapshot.id
+    ) {
+      logSuggest('snapshot_changed_after_response', {
+        requestId,
+        latencyMs: Date.now() - startedAt,
+      });
+      if (isCurrentConversation(requestId)) {
+        panelStore.patch({
+          suggestions: [],
+          suggestionsLoading: false,
+          suggestionsError:
+            'A conversa mudou enquanto a IA respondia. Gere novamente para usar o contexto atual.',
+          suggestionsErrorCode: 'stale_context',
+          suggestionsBuyerId: targetBuyerId,
+          suggestionsKey: key,
+        });
+      }
       return;
     }
     if (!isCurrentConversation(requestId)) return;

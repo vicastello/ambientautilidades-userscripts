@@ -130,6 +130,29 @@ function assistantDeniedColors(context: SuggestionContextLike | null): string[] 
   return [...denied];
 }
 
+function deniedColorsInText(text: string): string[] {
+  const denied = new Set<string>();
+  const normalized = normalize(text);
+  if (!normalized) return [];
+  for (const color of COLOR_TERMS) {
+    const colorPattern = color.replace(/\s+/g, '\\s+');
+    const colorBeforeDenial = new RegExp(
+      `\\b(?:no|na|em|cor|na cor)?\\s*${colorPattern}\\b.{0,90}\\b(?:nao temos|nao tem|nao trabalhamos|sem estoque|indisponivel|nao esta disponivel|nao disponivel)\\b`,
+    );
+    const denialBeforeColor = new RegExp(
+      `\\b(?:nao temos|nao tem|nao trabalhamos|sem estoque|indisponivel|nao esta disponivel|nao disponivel)\\b.{0,90}\\b${colorPattern}\\b`,
+    );
+    if (colorBeforeDenial.test(normalized) || denialBeforeColor.test(normalized)) {
+      denied.add(color);
+    }
+  }
+  return [...denied];
+}
+
+function draftDeniedColors(context: SuggestionContextLike | null): string[] {
+  return deniedColorsInText(customInstructionText(context));
+}
+
 function buyerPartFrom(context: SuggestionContextLike | null): string | null {
   const buyer = normalize(focusBuyerText(context));
   const match = buyer.match(
@@ -170,6 +193,7 @@ function draftConfirmsShipment(context: SuggestionContextLike | null): boolean {
 function draftConfirmsColorAvailability(context: SuggestionContextLike | null): boolean {
   const draft = normalize(customInstructionText(context));
   if (!draft) return false;
+  if (draftDeniedColors(context).length) return false;
   return (
     new RegExp(
       `\\b(?:temos|tem|tenho|trabalhamos|disponivel|disponiveis)\\b.{0,80}\\b(?:cor|cores|${COLOR_PATTERN})\\b`,
@@ -333,7 +357,7 @@ export function deriveConversationIntelligence(
   const draft = normalize(customInstructionText(context));
   const subject = subjectTitle(context);
   const buyerColors = buyerColorsFrom(context);
-  const deniedColors = assistantDeniedColors(context);
+  const deniedColors = [...new Set([...assistantDeniedColors(context), ...draftDeniedColors(context)])];
   const deniedBuyerColor = deniedColors.find((color) => buyerColors.includes(color)) ?? null;
   const buyerPart = buyerPartFrom(context);
   const signals: string[] = [];
@@ -411,7 +435,7 @@ export function deriveConversationIntelligence(
   let forbiddenTopics = ['inventar dados nao visiveis'];
 
   if (deniedBuyerColor) {
-    signals.push('denied_color_repeat');
+    signals.push(draftDeniedColors(context).includes(deniedBuyerColor) ? 'seller_draft_denies_color' : 'denied_color_repeat');
     action = 'product_question';
     confidence = 0.97;
     safeNextStep = `reconhecer que ${deniedBuyerColor} infelizmente nao temos mesmo, nao prometer separar/enviar essa cor e fechar oferecendo ajuda com outra opcao`;

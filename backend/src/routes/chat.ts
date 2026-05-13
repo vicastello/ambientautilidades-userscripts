@@ -197,8 +197,8 @@ const chatSchema = z.object({
  *   - history/few-shot DB SELECTs (client already sends the convo turns)
  *   - synchronous DB writes for user messages (they're scraped from Shopee,
  *     not the seller's input — persisting them is wasteful + duplicates rows)
- *   - synchronous credit deduction (deferred to fire-and-forget)
- * That trims ~150-400ms of serial DB latency from the critical path.
+ * Credit deduction is intentionally synchronous in this route now: response
+ * latency increases slightly, but billing stays consistent with the UI.
  */
 const suggestSchema = chatSchema;
 
@@ -660,6 +660,7 @@ function draftConfirmsColorAvailability(
 ): boolean {
   const draft = normalizeSupportText(contextCustomInstruction(context));
   if (!draft) return false;
+  if (draftDeniedColors(context).length) return false;
   return (
     new RegExp(`\\b(?:temos|tem|tenho|trabalhamos|disponivel|disponiveis)\\b.{0,80}\\b(?:cor|cores|${SUPPORT_COLOR_PATTERN})\\b`).test(
       draft,
@@ -699,12 +700,35 @@ function assistantDeniedColors(
   return [...denied];
 }
 
+function deniedColorsInSupportText(text: string | null | undefined): string[] {
+  const denied = new Set<string>();
+  const normalized = normalizeSupportText(text);
+  if (!normalized) return [];
+  for (const color of SUPPORT_COLOR_TERMS) {
+    const colorPattern = color.replace(/\s+/g, '\\s+');
+    const beforeDenial = new RegExp(
+      `\\b(?:no|na|em|cor|na cor)?\\s*${colorPattern}\\b.{0,90}\\b(?:nao temos|nao tem|nao trabalhamos|sem estoque|indisponivel|nao esta disponivel|nao disponivel)\\b`,
+    );
+    const denialBefore = new RegExp(
+      `\\b(?:nao temos|nao tem|nao trabalhamos|sem estoque|indisponivel|nao esta disponivel|nao disponivel)\\b.{0,90}\\b${colorPattern}\\b`,
+    );
+    if (beforeDenial.test(normalized) || denialBefore.test(normalized)) denied.add(color);
+  }
+  return [...denied];
+}
+
+function draftDeniedColors(
+  context: ReturnType<typeof inferSuggestionContextFromMessages>,
+): string[] {
+  return deniedColorsInSupportText(contextCustomInstruction(context));
+}
+
 function repeatedDeniedBuyerColor(
   context: ReturnType<typeof inferSuggestionContextFromMessages>,
 ): string | null {
   const buyerColors = buyerKnownColors(context);
   if (!buyerColors.length) return null;
-  const deniedColors = assistantDeniedColors(context);
+  const deniedColors = [...new Set([...assistantDeniedColors(context), ...draftDeniedColors(context)])];
   return deniedColors.find((color) => buyerColors.includes(color)) ?? null;
 }
 
@@ -1233,6 +1257,9 @@ function buildSuggestionAnalysisMessages(params: {
         customInstruction && draftConfirmsColorAvailability(context)
           ? 'Se o rascunho diz que temos uma cor/variação específica, preserve essa cor como verdade da loja. Se o comprador pediu outra cor, apresente a alternativa do rascunho e não prometa a cor pedida pelo comprador.'
           : '',
+        customInstruction && draftDeniedColors(context).length
+          ? `Se o rascunho informa que NÃO temos ${draftDeniedColors(context).join(', ')}, preserve essa negativa. Não prometa separar, enviar ou preparar essa cor.`
+          : '',
         customInstruction && draftConfirmsShipment(context)
           ? 'Se o rascunho diz que já foi enviado, enviamos hoje, fizemos o envio hoje, postamos ou despachamos, preserve isso como fato concluído. Não transforme em "vamos separar", "priorizar envio", "tentar enviar hoje" ou qualquer ação futura. Se o comprador pediu cor/quantidade depois disso, NÃO diga que a preferência ficou registrada e NÃO fale em alterar/mudar pedido; apenas confirme que já foi enviado e feche com disponibilidade.'
           : '',
@@ -1318,6 +1345,52 @@ function shouldSkipLearnedExamplesForPlan(
     plan.action === 'acknowledgement_close' ||
     plan.action === 'delivered_positive_close'
   );
+}
+
+function shouldUseDeterministicGuardrailFirst(params: {
+  plan: SuggestionPlan;
+  intelligence: ConversationIntelligenceState;
+  hasSellerDraft: boolean;
+}): boolean {
+  const { plan, intelligence, hasSellerDraft } = params;
+  const criticalSignals = [
+    'denied_color_repeat',
+    'seller_draft_denies_color',
+    'seller_draft_says_already_sent',
+    'seller_draft_confirms_available_color',
+    'seller_draft_confirms_availability',
+    'seller_draft_opened_return',
+    'pure_thanks_or_closure',
+    'pure_acknowledgement',
+    'positive_purchase_feedback',
+    'delivered_positive',
+    'non_receipt_or_false_delivery',
+    'delivery_delay',
+    'binary_product_feature_question',
+    'product_card_only',
+    'order_preference',
+  ];
+  const draftCriticalSignals = criticalSignals.filter(
+    (signal) => signal !== 'order_preference' && signal !== 'product_card_only',
+  );
+  if (hasSellerDraft) {
+    return intelligence.signals.some((signal) => draftCriticalSignals.includes(signal));
+  }
+  if (
+    intelligence.signals.some((signal) => criticalSignals.includes(signal))
+  ) {
+    return true;
+  }
+  if (intelligence.confidence < 0.94) return false;
+  return [
+    'thanks_close',
+    'acknowledgement_close',
+    'delivered_positive_close',
+    'order_preference',
+    'product_card_only',
+    'binary_product_feature_question',
+    'logistics_support',
+  ].includes(plan.action);
 }
 
 router.post(
@@ -1525,9 +1598,8 @@ router.post(
 //      Shopee — they get persisted only when the seller ACCEPTS a suggestion
 //      via the existing conversations/feedback flow). Skipping the
 //      transaction here removes 100-300ms of post-OpenAI latency.
-//   4. Credits debit + assistant-row insert run AFTER the response is
-//      flushed (fire-and-forget). Client sees a response as soon as OpenAI
-//      finishes generating; bookkeeping happens in the next tick.
+//   4. Credit cost is computed after model calls and debited synchronously
+//      before returning, so the UI credit count cannot drift from Postgres.
 //   5. Suggestions now run as planner + writer: first a small JSON analysis
 //      decides the correct support action from the last buyer message and
 //      visible order/product facts, then the final JSON response is conditioned
@@ -1720,53 +1792,87 @@ router.post(
     ];
 
     let providerRes: ProviderResponse;
+    let writerRes: ProviderResponse | null = null;
     let repairRes: ProviderResponse | null = null;
-    try {
-      // Fast-path provider call: cap output tokens, force JSON mode for OpenAI
-      // (the buildBatchPromptMessages prompt already asks for JSON anyway).
-      if (providerId === 'openai') {
-        providerRes = await callOpenAI({
-          apiKey,
-          model,
-          messages: assembled,
-          maxOutputTokens: SUGGEST_MAX_OUTPUT_TOKENS,
-          jsonMode: true,
-          reasoningEffort: 'low',
-          signal: providerTimeoutSignal(),
-        });
-        if (!providerRes.content.trim()) {
-          logger.warn(
-            {
-              model: providerRes.model,
-              finishReason: providerRes.finishReason,
-              usage: providerRes.usage,
-            },
-            'suggest: OpenAI returned empty content; retrying with larger output budget',
-          );
+    let usedDeterministicFallback = false;
+    const useDeterministicGuardrailFirst = shouldUseDeterministicGuardrailFirst({
+      plan: suggestionPlan,
+      intelligence: conversationIntelligence,
+      hasSellerDraft,
+    });
+
+    if (useDeterministicGuardrailFirst) {
+      providerRes = {
+        content: buildDeterministicSuggestionPayload({
+          plan: suggestionPlan,
+          context: suggestionContext,
+          requestedStanceKeys,
+        }),
+        model,
+        usage: {
+          prompt_tokens: 0,
+          completion_tokens: 0,
+          total_tokens: 0,
+          completion_tokens_details: { reasoning_tokens: 0 },
+        },
+        finishReason: 'deterministic_guardrail',
+      };
+      usedDeterministicFallback = true;
+      logger.info(
+        {
+          buyerId: body.buyerId,
+          action: suggestionPlan.action,
+          signals: conversationIntelligence.signals,
+        },
+        'suggest: using deterministic guardrail before writer call',
+      );
+    } else {
+      try {
+        // Fast-path provider call: cap output tokens, force JSON mode for OpenAI
+        // (the buildBatchPromptMessages prompt already asks for JSON anyway).
+        if (providerId === 'openai') {
           providerRes = await callOpenAI({
             apiKey,
             model,
             messages: assembled,
-            maxOutputTokens: SUGGEST_RETRY_MAX_OUTPUT_TOKENS,
+            maxOutputTokens: SUGGEST_MAX_OUTPUT_TOKENS,
             jsonMode: true,
             reasoningEffort: 'low',
             signal: providerTimeoutSignal(),
           });
+          if (!providerRes.content.trim()) {
+            logger.warn(
+              {
+                model: providerRes.model,
+                finishReason: providerRes.finishReason,
+                usage: providerRes.usage,
+              },
+              'suggest: OpenAI returned empty content; retrying with larger output budget',
+            );
+            providerRes = await callOpenAI({
+              apiKey,
+              model,
+              messages: assembled,
+              maxOutputTokens: SUGGEST_RETRY_MAX_OUTPUT_TOKENS,
+              jsonMode: true,
+              reasoningEffort: 'low',
+              signal: providerTimeoutSignal(),
+            });
+          }
+        } else {
+          providerRes = await callAnthropic({ apiKey, model, messages: assembled });
         }
-      } else {
-        providerRes = await callAnthropic({ apiKey, model, messages: assembled });
+        writerRes = providerRes;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'erro no provedor';
+        const status = (err as { status?: number }).status;
+        res.status(status && status >= 400 && status < 600 ? status : 400).json({
+          error: 'provider_error',
+          detail: message,
+        });
+        return;
       }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'erro no provedor';
-      const status = (err as { status?: number }).status;
-      res.status(status && status >= 400 && status < 600 ? status : 400).json({
-        error: 'provider_error',
-        detail: message,
-      });
-      return;
     }
-
-    const writerRes = providerRes;
 
     if (!providerRes.content.trim()) {
       logger.error(
@@ -1784,7 +1890,6 @@ router.post(
       return;
     }
 
-    let usedDeterministicFallback = false;
     let suggestionValidation: SuggestionValidationResult = validateSuggestionPayload({
       raw: providerRes.content,
       plan: suggestionPlan,
@@ -1887,14 +1992,33 @@ router.post(
       }
     }
 
-    // Compute credits NOW (cheap, in-memory) so the client gets the right
-    // number, but don't await the DB write below.
+    // Compute and persist credits before returning the payload. Earlier this
+    // route used a fire-and-forget debit for latency, but that made billing
+    // depend on the serverless runtime staying alive after `res.json()`.
+    // One synchronous UPDATE is cheaper than a support ticket about lost or
+    // inconsistent credits, and keeps the UI count honest.
     let creditsUsed = 0;
     let creditsRemaining = user.credits;
     if (!usedByok) {
       const totalUsage = combineProviderUsage(analysisRes, writerRes, repairRes);
       creditsUsed = calculateCreditCost(providerId, totalUsage, providerRes.model);
-      creditsRemaining = Math.max(0, user.credits - creditsUsed);
+      if (creditsUsed > 0) {
+        try {
+          const [updatedUser] = await db
+            .update(users)
+            .set({ credits: decrementCreditsSql(creditsUsed), updatedAt: new Date() })
+            .where(eq(users.id, user.id))
+            .returning({ credits: users.credits });
+          creditsRemaining = updatedUser?.credits ?? Math.max(0, user.credits - creditsUsed);
+        } catch (err) {
+          logger.error({ err, userId: user.id, creditsUsed }, 'suggest: credit debit failed');
+          res.status(503).json({
+            error: 'credit_debit_failed',
+            detail: 'Não foi possível atualizar seus créditos. Tente gerar novamente.',
+          });
+          return;
+        }
+      }
     }
 
     // We mint a synthetic id for the assistant batch — the suggestion isn't
@@ -1942,17 +2066,8 @@ router.post(
 
     res.json(responsePayload);
 
-    // ------ POST-RESPONSE bookkeeping (fire-and-forget) -------------------
-    // Vercel keeps the function alive briefly after res.end() — long enough
-    // for a single UPDATE. If it doesn't, we lose at most one debit, which
-    // is acceptable for the 3-5s -> ~1s latency win.
+    // ------ POST-RESPONSE notifications (fire-and-forget) -----------------
     if (!usedByok && creditsUsed > 0) {
-      void db
-        .update(users)
-        .set({ credits: decrementCreditsSql(creditsUsed), updatedAt: new Date() })
-        .where(eq(users.id, user.id))
-        .catch((err) => logger.warn({ err }, 'suggest: deferred credit debit failed'));
-
       const monthly = creditsForPlan(user.plan as PlanId);
       if (monthly > 0 && creditsRemaining > 0 && creditsRemaining / monthly < LOW_CREDITS_RATIO) {
         void sendEmail({

@@ -191,6 +191,73 @@ export const suggestionGoldenCases: SuggestionGoldenCase[] = [
     ],
   },
   {
+    id: 'seller-draft-denies-color-without-history',
+    description: 'Seller draft denies the requested color; preserve the denial even without prior assistant message.',
+    expectedAction: 'product_question',
+    expectedMemoryPolicy: 'block',
+    expectedSignals: ['seller_draft_denies_color'],
+    context: {
+      intent: 'order_preference',
+      customInstruction: 'infelizmente nao temos branco mesmo',
+      messages: [buyer('Estava querendo branco')],
+      product: { title: 'Kit 6 Vasos de Parede Plastico Resistente' },
+    },
+    requiredFallback: [/branco/i, /nao temos|infelizmente/i],
+    forbiddenFallback: [/vamos separar|enviar branco|mandar branco|preparar.*branco|temos branco/i],
+    badPayloads: [
+      {
+        texts: [
+          'Pode deixar, vamos separar branco.',
+          'Vou preparar na cor branco.',
+          'Temos branco sim.',
+        ],
+        issueCodes: ['missing_denied_color_ack', 'denied_color_promised'],
+      },
+    ],
+  },
+  {
+    id: 'buyer-confirms-gray-order-preference',
+    description: 'Buyer asks to confirm gray color after purchase; commit to requested color, do not hedge unnecessarily.',
+    expectedAction: 'order_preference',
+    expectedMemoryPolicy: 'strict_product_match',
+    expectedSignals: ['order_preference'],
+    context: {
+      intent: 'order_preference',
+      messages: [
+        buyer(
+          'Boa noite, efetuei a compra e so pra confirmar a cor e cinza, na falta por favor me avisa pra estar vendo outra, nao mandar aleatoria.',
+        ),
+      ],
+      order: {
+        status: 'A Enviar',
+        item: {
+          title: 'Marmita 900ml com Porta Talheres',
+          variant: 'Cinza',
+          quantity: 1,
+        },
+      },
+      contextSnapshot: {
+        currentBuyerTurn: {
+          text: 'Boa noite, efetuei a compra e so pra confirmar a cor e cinza, na falta por favor me avisa pra estar vendo outra, nao mandar aleatoria.',
+          messageCount: 1,
+          lastIndex: 0,
+        },
+      },
+    },
+    requiredFallback: [/cinza/i, /separar|preparar|seguir/i],
+    forbiddenFallback: [/aleatoria|aleatorio|vou verificar|te retorno|qual cor/i],
+    badPayloads: [
+      {
+        texts: [
+          'Vou verificar isso no pedido e te retorno.',
+          'Qual cor voce quer confirmar?',
+          'Se nao tiver, podemos mandar aleatoria.',
+        ],
+        issueCodes: ['missing_known_preference', 'asks_known_color', 'random_variant_mentioned'],
+      },
+    ],
+  },
+  {
     id: 'seller-draft-already-sent-overrides-late-preference',
     description: 'Seller draft says the order was sent; buyer late color/quantity preference must not become future action.',
     expectedAction: 'order_preference',
@@ -379,6 +446,32 @@ export const suggestionGoldenCases: SuggestionGoldenCase[] = [
           'Me manda um video do pe quebrado.',
         ],
         issueCodes: ['missing_open_return_reference', 'opened_return_asks_evidence'],
+      },
+    ],
+  },
+  {
+    id: 'opened-return-generic-product-no-stale-part-leak',
+    description:
+      'Seller says return request is already open for a non-fruit-stand product; fallback must not leak stale fruteira/pezinho/rodinha context.',
+    expectedAction: 'return_or_broken_transport',
+    expectedMemoryPolicy: 'block',
+    expectedSignals: ['seller_draft_opened_return'],
+    context: {
+      intent: 'complaint',
+      customInstruction: 'Sentimos muito, vimos que ja abriu um pedido de devolucao',
+      product: { title: 'Marmita 900ml com Divisorias Plastico Resistente' },
+      messages: [buyer('A marmita veio quebrada e ja abri devolucao pelo app')],
+    },
+    requiredFallback: [/ja abriu|solicitacao de devolucao|pedido de devolucao/i, /app da Shopee|suporte da Shopee/i],
+    forbiddenFallback: [/fruteira|pezinho|rodinha|pratinho|peca faltando|pe quebrado/i],
+    badPayloads: [
+      {
+        texts: [
+          'Sinto muito pelo ocorrido com a fruteira.',
+          'Vi que a peca faltando e o pe quebrado ja estao em devolucao.',
+          'A rodinha fica embaixo do vaso.',
+        ],
+        issueCodes: ['stale_product_or_topic'],
       },
     ],
   },

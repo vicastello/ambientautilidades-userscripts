@@ -35,6 +35,9 @@ const expectations = [
     name: 'wheel events over the conversation surface are forwarded to Shopee scroll',
     test:
       /bindConversationWheelForwarding/.test(source) &&
+      /bindDocumentWheelForwarding/.test(source) &&
+      /pointInsideElement/.test(source) &&
+      /document\.addEventListener\(\s*['"]wheel['"]/.test(source) &&
       /scrollVirtualListByWheel/.test(source) &&
       /addEventListener\(\s*['"]wheel['"]/.test(source) &&
       /capture:\s*true/.test(source) &&
