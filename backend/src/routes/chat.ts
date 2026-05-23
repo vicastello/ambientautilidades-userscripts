@@ -1743,6 +1743,9 @@ function shouldUseDeterministicGuardrailFirst(params: {
   const draftCriticalSignals = criticalSignals.filter(
     (signal) => signal !== 'order_preference' && signal !== 'product_card_only',
   );
+  if (plan.action === 'missing_item_refund_followup') {
+    return true;
+  }
   if (hasSellerDraft) {
     return intelligence.signals.some((signal) => draftCriticalSignals.includes(signal));
   }

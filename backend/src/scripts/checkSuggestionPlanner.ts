@@ -16,6 +16,7 @@ const requiredSnippets = [
   'shouldSkipLearnedExamplesForPlan',
   'skipLearnedExamples',
   'shouldSkipLearnedExamplesForPlan(suggestionPlan, conversationIntelligence)',
+  "plan.action === 'missing_item_refund_followup'",
   'PLANO DE ATENDIMENTO VALIDADO PELO BACKEND',
   'analysisRes = await callOpenAI',
   'parseSuggestionPlan(analysisRes.content)',
