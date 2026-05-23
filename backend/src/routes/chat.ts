@@ -20,6 +20,7 @@ import {
   OPENAI_DEFAULT_MODEL,
   callOpenAI,
   type ChatMessage,
+  type OpenAIImageInput,
   type ProviderResponse,
 } from '../lib/providers/openai.js';
 import { sendEmail } from '../lib/email/resend.js';
@@ -56,6 +57,26 @@ const CHAT_MAX_MESSAGES = 50;
 const CHAT_MAX_MESSAGE_CHARS = 12_000;
 const CHAT_MAX_TOTAL_CHARS = 80_000;
 const SUGGESTION_CONTEXT_MAX_MESSAGE_CHARS = 2_000;
+const CHAT_MAX_MEDIA_ATTACHMENTS = 2;
+const CHAT_MAX_MEDIA_DATA_URL_BYTES = 950_000;
+
+const chatMediaAttachmentSchema = z.object({
+  id: z.string().min(1).max(120),
+  kind: z.enum(['image', 'video_thumbnail']),
+  source: z.literal('shopee_chat'),
+  url: z.string().url().max(4_000).optional(),
+  dataUrl: z
+    .string()
+    .regex(/^data:image\/(?:jpeg|jpg|png|webp);base64,[a-z0-9+/=]+$/i)
+    .max(1_350_000)
+    .optional(),
+  mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']).optional(),
+  width: z.number().int().nonnegative().max(4096).optional(),
+  height: z.number().int().nonnegative().max(4096).optional(),
+  byteLength: z.number().int().nonnegative().max(CHAT_MAX_MEDIA_DATA_URL_BYTES).optional(),
+  note: z.string().max(240).optional(),
+  capturedAt: z.string().max(80),
+});
 
 const suggestionContextSchema = z
   .object({
@@ -187,6 +208,7 @@ const chatSchema = z.object({
   length: z.string().min(1).max(40).optional(),
   fidelity: z.number().min(0).max(1).optional(),
   model: z.string().max(160).optional(),
+  mediaAttachments: z.array(chatMediaAttachmentSchema).max(CHAT_MAX_MEDIA_ATTACHMENTS).optional(),
   suggestionContext: suggestionContextSchema,
 }).superRefine((value, ctx) => {
   const totalChars = value.messages.reduce(
@@ -199,6 +221,22 @@ const chatSchema = z.object({
       path: ['messages'],
       message: `O contexto enviado excede ${CHAT_MAX_TOTAL_CHARS} caracteres.`,
     });
+  }
+  for (const [index, media] of (value.mediaAttachments ?? []).entries()) {
+    if (!media.url && !media.dataUrl) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['mediaAttachments', index],
+        message: 'Anexo de mídia precisa ter url ou dataUrl.',
+      });
+    }
+    if (media.dataUrl && (media.byteLength ?? 0) > CHAT_MAX_MEDIA_DATA_URL_BYTES) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['mediaAttachments', index, 'dataUrl'],
+        message: 'Anexo de mídia excede o limite permitido.',
+      });
+    }
   }
 });
 
@@ -242,6 +280,7 @@ function buildSystemPrompt(opts: {
     'Responda em português do Brasil, com naturalidade de chat. Seja claro e objetivo, mas nunca seco ou robótico.',
     'Toda resposta boa deve ter escuta ativa, contexto específico e próximo passo claro. Evite responder só com uma pergunta isolada.',
     'Em reclamações, reconheça o problema específico, peça desculpas quando couber e mostre cuidado antes do caminho de solução. Nunca use "agradecemos seu feedback" para cliente frustrado.',
+    'Quando o problema for erro da loja ou do pedido preparado pela loja (item faltante, peça errada, quantidade incompleta, cor enviada/confirmada errada), peça desculpas de forma humana antes de apresentar a solução.',
     'Se houver rascunho do vendedor, use como base factual e aprimore de verdade: reescreva com mais empatia, clareza e proximidade; não copie a estrutura se ela estiver dura ou robótica.',
     'Quando houver produto, pedido ou dúvida visível, personalize a resposta citando esse contexto em linguagem curta e natural.',
     'Se faltar informação operacional, diga que vai verificar ou peça apenas o dado realmente ausente.',
@@ -369,6 +408,54 @@ function compactContextText(value: string | null | undefined, max = 240): string
   return (value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
+type ChatMediaAttachment = z.infer<typeof chatMediaAttachmentSchema>;
+
+function normalizeMediaAttachmentsForOpenAI(
+  attachments: ChatMediaAttachment[] | undefined,
+): OpenAIImageInput[] {
+  const inputs: OpenAIImageInput[] = [];
+  for (const attachment of attachments ?? []) {
+    if (inputs.length >= CHAT_MAX_MEDIA_ATTACHMENTS) break;
+    const url = attachment.dataUrl || attachment.url || '';
+    if (!url) continue;
+    if (!/^https?:\/\//i.test(url) && !/^data:image\//i.test(url)) continue;
+    inputs.push({
+      url,
+      detail: 'low',
+    });
+  }
+  return inputs;
+}
+
+function buildMediaAttachmentContextMessage(
+  attachments: ChatMediaAttachment[] | undefined,
+): ChatMessage | null {
+  if (!attachments?.length) return null;
+  const lines = attachments.slice(0, CHAT_MAX_MEDIA_ATTACHMENTS).map((attachment, index) => {
+    const kind =
+      attachment.kind === 'video_thumbnail'
+        ? 'thumbnail/quadro de vídeo'
+        : 'imagem';
+    const size =
+      attachment.width && attachment.height
+        ? ` ${attachment.width}x${attachment.height}`
+        : '';
+    const transport = attachment.dataUrl ? 'dataUrl redimensionado' : 'URL da Shopee';
+    return `${index + 1}. ${kind}${size}; fonte: ${transport}; observação: ${compactContextText(attachment.note, 180) || 'mídia enviada pelo comprador'}.`;
+  });
+  return {
+    role: 'system',
+    content: [
+      'MÍDIA VISUAL DO COMPRADOR:',
+      ...lines,
+      'Quando as imagens forem enviadas ao OpenAI, use-as só para sinais objetivos e visíveis: item faltante, cor, quantidade aparente, avaria ou peça errada.',
+      'Para vídeo, a entrada pode ser apenas thumbnail/quadro. Não diga que analisou áudio, movimento ou vídeo completo se isso não estiver claro.',
+      'Se a imagem não for legível ou não houver detalhe suficiente, não invente: diga que recebeu a mídia e siga o relato do comprador/rascunho do vendedor.',
+      'Se a mídia já foi enviada, não peça foto/vídeo de novo quando o rascunho ou o contexto já trouxer solução.',
+    ].join('\n'),
+  };
+}
+
 function buildSuggestionVisibleContextMessages(
   context: ReturnType<typeof inferSuggestionContextFromMessages>,
 ): ChatMessage[] {
@@ -482,6 +569,32 @@ async function callProvider(
 ): Promise<ProviderResponse> {
   if (provider === 'anthropic') return callAnthropic({ apiKey, model, messages: msgs });
   return callOpenAI({ apiKey, model, messages: msgs });
+}
+
+async function callOpenAIWithMediaFallback(
+  params: Parameters<typeof callOpenAI>[0],
+  meta: { buyerId?: string; stage: string },
+): Promise<ProviderResponse> {
+  try {
+    return await callOpenAI(params);
+  } catch (err) {
+    const status = (err as { status?: number }).status;
+    const canRetryWithoutMedia =
+      Boolean(params.imageInputs?.length) &&
+      Boolean(status && [400, 413, 415, 422].includes(status));
+    if (!canRetryWithoutMedia) throw err;
+    logger.warn(
+      {
+        err,
+        buyerId: meta.buyerId,
+        stage: meta.stage,
+        imageCount: params.imageInputs?.length,
+      },
+      'openai: media input rejected; retrying without visual attachments',
+    );
+    const { imageInputs: _imageInputs, ...withoutImages } = params;
+    return callOpenAI(withoutImages);
+  }
 }
 
 const LOW_CREDITS_RATIO = 0.1;
@@ -1668,9 +1781,12 @@ router.post(
       role: m.role,
       content: m.content,
     }));
+    const mediaMessage = buildMediaAttachmentContextMessage(body.mediaAttachments);
+    const mediaInputs = normalizeMediaAttachmentsForOpenAI(body.mediaAttachments);
 
     const assembled: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
+      ...(mediaMessage ? [mediaMessage] : []),
       ...fewShotMessages,
       ...historyMessages,
       ...incoming,
@@ -1678,7 +1794,16 @@ router.post(
 
     let providerRes: ProviderResponse;
     try {
-      providerRes = await callProvider(providerId, apiKey, model, assembled);
+      if (providerId === 'openai') {
+        providerRes = await callOpenAIWithMediaFallback({
+          apiKey,
+          model,
+          messages: assembled,
+          imageInputs: mediaInputs,
+        }, { buyerId: body.buyerId, stage: 'completion' });
+      } else {
+        providerRes = await callProvider(providerId, apiKey, model, assembled);
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'erro no provedor';
       const status = (err as { status?: number }).status;
@@ -1946,6 +2071,8 @@ router.post(
     const conversationIntelligenceMessages =
       buildConversationIntelligenceMessages(conversationIntelligence);
     const hasSellerDraft = !!suggestionContext?.customInstruction?.trim();
+    const mediaMessage = buildMediaAttachmentContextMessage(body.mediaAttachments);
+    const mediaInputs = normalizeMediaAttachmentsForOpenAI(body.mediaAttachments);
     const [trainingRows, responseMemories] = await Promise.all([
       loadSuggestionTraining(user.id),
       loadRelevantResponseMemories({ userId: user.id, context: suggestionContext }),
@@ -1956,6 +2083,7 @@ router.post(
     let suggestionPlan = fallbackSuggestionPlan(suggestionContext);
     try {
       const analysisMessages = [
+        ...(mediaMessage ? [mediaMessage] : []),
         ...conversationIntelligenceMessages,
         ...buildSuggestionAnalysisMessages({
           storeName: user.storeName,
@@ -1965,15 +2093,16 @@ router.post(
         }),
       ];
       if (providerId === 'openai') {
-        analysisRes = await callOpenAI({
+        analysisRes = await callOpenAIWithMediaFallback({
           apiKey,
           model,
           messages: analysisMessages,
+          imageInputs: mediaInputs,
           maxOutputTokens: SUGGEST_ANALYSIS_MAX_OUTPUT_TOKENS,
           jsonMode: true,
           reasoningEffort: 'medium',
           signal: providerTimeoutSignal(),
-        });
+        }, { buyerId: body.buyerId, stage: 'suggest-analysis' });
       } else {
         analysisRes = await callAnthropic({ apiKey, model, messages: analysisMessages });
       }
@@ -2005,6 +2134,7 @@ router.post(
 
     const assembled: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
+      ...(mediaMessage ? [mediaMessage] : []),
       ...visibleContextMessages,
       ...conversationIntelligenceMessages,
       ...contextualMemoryMessages,
