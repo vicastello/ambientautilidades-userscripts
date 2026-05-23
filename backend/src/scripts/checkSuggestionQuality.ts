@@ -568,6 +568,80 @@ if (/foto|video|vídeo|reembolso|estorno|vou\s+(?:ficar\s+)?acompanh|fico\s+aten
   throw new Error(`opened return fallback should not ask evidence, mention refund or promise active followup: ${fallback}`);
 }
 
+const missingItemRefundContext: SuggestionQualityContext = {
+  intent: 'complaint',
+  customInstruction:
+    'verificamos aqui e vimos mesmo que foi faltando 1 vaso, consegue solicitar o reembolso parcial no valor de R$ 18,45 ou solicitar a devolucao do kit faltante?',
+  product: { title: 'Kit 1 Vaso 7,3L e 1 Vaso 3,6L com Prato' },
+  order: {
+    status: 'A Enviar',
+    item: { title: 'Kit 1 Vaso 7,3L e 1 Vaso 3,6L com Prato', quantity: 1 },
+  },
+  messages: [
+    {
+      role: 'assistant',
+      content:
+        'Sinto muito, vimos que realmente faltou 1 vaso no pedido. Pode solicitar o reembolso parcial de R$ 18,45 pela Shopee.',
+    },
+    {
+      role: 'user',
+      content: 'Eu nao consigo selecionar o valor de 18,45 no reembolso pq era um kit',
+    },
+    { role: 'user', content: 'Como faco' },
+  ],
+  contextSnapshot: {
+    currentBuyerTurn: {
+      text: 'Eu nao consigo selecionar o valor de 18,45 no reembolso pq era um kit. Como faco',
+    },
+  },
+};
+result = validateSuggestionPayload({
+  raw: payload([
+    'Sinto muito pelo transtorno. Como faltou 1 vaso do kit e o app nao permite ajustar esse valor parcial, o melhor caminho e seguir pela solicitacao ja aberta na Shopee e falar com o suporte pelo botao que enviamos.',
+    'Desculpe por isso. Como faltou 1 vaso do kit e a Shopee nao deixa escolher esse valor parcial no app, fale com o suporte pelo link enviado e explique que e sobre o item faltante.',
+    'Pedimos desculpas pelo 1 vaso faltante. Nesse caso, siga pelo atendimento da Shopee no app para ajustar a solicitacao de reembolso do kit.',
+  ]),
+  plan: basePlan('missing_item_refund_followup'),
+  context: missingItemRefundContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+if (!result.ok) {
+  throw new Error(
+    `missing item refund valid response should pass: ${result.issues
+      .map((issue) => issue.code)
+      .join(', ')}`,
+  );
+}
+result = validateSuggestionPayload({
+  raw: payload([
+    'Sinto muito pela avaria no transporte. Me envia uma foto ou video do produto quebrado para eu verificar.',
+    'Como chegou quebrado, solicite a devolucao pelo app da Shopee.',
+    'Me manda uma imagem do que chegou para eu avaliar por aqui.',
+  ]),
+  plan: basePlan('missing_item_refund_followup'),
+  context: missingItemRefundContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue(
+  'missing item refund must not be treated as transport damage',
+  result,
+  'missing_item_refund_misclassified_as_transport',
+);
+assertIssue(
+  'missing item refund must not ask media again',
+  result,
+  'missing_item_refund_asks_media_again',
+);
+fallback = buildDeterministicSuggestionPayload({
+  plan: basePlan('missing_item_refund_followup'),
+  context: missingItemRefundContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIncludes('missing item refund fallback mentions Shopee', fallback, 'Shopee');
+if (/avaria|transporte|transportadora|quebrad|foto|video|vídeo|imagem/i.test(fallback)) {
+  throw new Error(`missing item refund fallback should not mention transport damage or ask media: ${fallback}`);
+}
+
 const couponDraftContext: SuggestionQualityContext = {
   intent: 'gratitude',
   customInstruction: 'Criamos o cupom para voce resgatar 2 rodinhas, o cupom e AMBIH6RAS',

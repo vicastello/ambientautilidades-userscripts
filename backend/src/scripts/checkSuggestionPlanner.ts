@@ -37,6 +37,8 @@ const requiredSnippets = [
   'delivered_positive_close',
   'order_preference',
   'logistics_support',
+  'missing_item_refund_followup',
+  'item faltante + reembolso/devolução já em andamento na Shopee',
   'return_or_broken_transport',
 ];
 
