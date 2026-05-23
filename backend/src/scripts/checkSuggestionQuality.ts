@@ -597,9 +597,9 @@ const missingItemRefundContext: SuggestionQualityContext = {
 };
 result = validateSuggestionPayload({
   raw: payload([
-    'Sinto muito pelo transtorno. Como faltou 1 vaso do kit e o app nao permite ajustar esse valor parcial, o melhor caminho e seguir pela solicitacao ja aberta na Shopee e falar com o suporte pelo botao que enviamos.',
-    'Desculpe por isso. Como faltou 1 vaso do kit e a Shopee nao deixa escolher esse valor parcial no app, fale com o suporte pelo link enviado e explique que e sobre o item faltante.',
-    'Pedimos desculpas pelo 1 vaso faltante. Nesse caso, siga pelo atendimento da Shopee no app para ajustar a solicitacao de reembolso do kit.',
+    'Sinto muito pelo transtorno. Como faltou 1 vaso do kit e o app nao permite ajustar o valor de R$ 18,45, o melhor caminho e seguir pela solicitacao ja aberta na Shopee e falar com o suporte pelo botao que enviamos.',
+    'Desculpe por isso. Como faltou 1 vaso do kit e a Shopee nao deixa escolher o valor de R$ 18,45 no app, fale com o suporte pelo link enviado e explique que e sobre o item faltante.',
+    'Pedimos desculpas pelo 1 vaso faltante. Nesse caso, siga pelo atendimento da Shopee no app para ajustar a solicitacao de reembolso de R$ 18,45 do kit.',
   ]),
   plan: basePlan('missing_item_refund_followup'),
   context: missingItemRefundContext,
@@ -632,12 +632,24 @@ assertIssue(
   result,
   'missing_item_refund_asks_media_again',
 );
+result = validateSuggestionPayload({
+  raw: payload([
+    'Sinto muito pelo 1 vaso faltante. Siga pelo suporte da Shopee para ajustar o reembolso de R$35,56.',
+    'Desculpe pelo 1 vaso faltante. Fale com a Shopee pelo botao enviado para ajustar o valor parcial.',
+    'Pedimos desculpas pelo 1 vaso faltante. O atendimento da Shopee consegue orientar o reembolso do kit.',
+  ]),
+  plan: basePlan('missing_item_refund_followup'),
+  context: missingItemRefundContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('missing item refund must preserve seller amount', result, 'missing_draft_money');
 fallback = buildDeterministicSuggestionPayload({
   plan: basePlan('missing_item_refund_followup'),
   context: missingItemRefundContext,
   requestedStanceKeys: ['k1', 'k2', 'k3'],
 });
 assertIncludes('missing item refund fallback mentions Shopee', fallback, 'Shopee');
+assertIncludes('missing item refund fallback preserves amount', fallback, 'R$ 18,45');
 if (/avaria|transporte|transportadora|quebrad|foto|video|vídeo|imagem/i.test(fallback)) {
   throw new Error(`missing item refund fallback should not mention transport damage or ask media: ${fallback}`);
 }
