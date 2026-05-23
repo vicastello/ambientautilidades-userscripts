@@ -1428,11 +1428,20 @@ function validateActionSpecificText(params: {
           stanceKey,
         );
       }
-      if (!hasAny(text, /\b(shopee|suporte|atendimento|botao|botão|app)\b/)) {
+      if (!hasAny(text, /\b(suporte|atendimento|botao|botão|link|chat da shopee)\b/)) {
         pushIssue(
           issues,
           'missing_item_refund_without_shopee_next_step',
-          'Quando o app nao permite valor parcial do kit, oriente o fluxo/suporte da Shopee.',
+          'Quando o app nao permite valor parcial do kit, oriente suporte/atendimento da Shopee pelo botao ou link enviado.',
+          'error',
+          stanceKey,
+        );
+      }
+      if (hasAny(text, /\b(consegue|pode)\b.{0,50}\bsolicitar\b.{0,80}\breembolso\b/)) {
+        pushIssue(
+          issues,
+          'missing_item_refund_reasks_blocked_refund',
+          'Comprador ja disse que nao consegue selecionar o valor parcial; nao pergunte de novo se consegue solicitar reembolso.',
           'error',
           stanceKey,
         );

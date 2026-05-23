@@ -643,6 +643,26 @@ result = validateSuggestionPayload({
   requestedStanceKeys: ['k1', 'k2', 'k3'],
 });
 assertIssue('missing item refund must preserve seller amount', result, 'missing_draft_money');
+result = validateSuggestionPayload({
+  raw: payload([
+    'Sinto muito pelo 1 vaso faltante. Voce consegue solicitar o reembolso parcial de R$ 18,45 pelo app da Shopee?',
+    'Desculpe pelo 1 vaso faltante. Pode solicitar o reembolso de R$ 18,45 no app.',
+    'Pedimos desculpas pelo 1 vaso faltante. Tente pedir o reembolso de R$ 18,45 pela Shopee.',
+  ]),
+  plan: basePlan('missing_item_refund_followup'),
+  context: missingItemRefundContext,
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue(
+  'missing item refund must not ask blocked refund again',
+  result,
+  'missing_item_refund_reasks_blocked_refund',
+);
+assertIssue(
+  'missing item refund must direct to support button or link',
+  result,
+  'missing_item_refund_without_shopee_next_step',
+);
 fallback = buildDeterministicSuggestionPayload({
   plan: basePlan('missing_item_refund_followup'),
   context: missingItemRefundContext,
