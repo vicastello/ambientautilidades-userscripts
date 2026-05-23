@@ -104,6 +104,17 @@ Endpoint principal. Relay pra OpenAI/Anthropic (se modo Volt) ou executa com a c
   "length": "medio",
   "fidelity": 0.7,
   "model": "gpt-5-nano",               // opcional; se omitido usa default (gpt-5-nano)
+  "mediaAttachments": [                // opcional; até 2 anexos recentes do comprador
+    {
+      "id": "shopee-media-abc",
+      "kind": "image",                 // "image" ou "video_thumbnail"
+      "source": "shopee_chat",
+      "url": "https://down-br.img.susercontent.com/file/...",
+      "dataUrl": "data:image/jpeg;base64,...", // opcional, redimensionado no cliente
+      "note": "Imagem enviada pelo comprador no chat da Shopee.",
+      "capturedAt": "2026-05-23T18:00:00.000Z"
+    }
+  ],
   "suggestionContext": {               // opcional; usado em /chat/suggest para recuperar memórias contextuais
     "version": 1,
     "source": "shopee_seller_extension",
