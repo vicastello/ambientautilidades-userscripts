@@ -635,6 +635,31 @@ function quantityMentionedInText(quantity: string, normalizedText: string): bool
   return (words[quantity] ?? []).some((word) => new RegExp(`\\b${word}\\b`).test(normalizedText));
 }
 
+function moneyAmountsFromText(value: string | null | undefined): string[] {
+  const text = value ?? '';
+  const matches = text.match(/(?:R\$\s*)?\d{1,3}(?:\.\d{3})*,\d{2}/gi) ?? [];
+  const seen = new Set<string>();
+  const amounts: string[] = [];
+  for (const match of matches) {
+    const amount = match.replace(/\s+/g, ' ').trim();
+    const key = amount.replace(/\D/g, '');
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    amounts.push(/^R\$/i.test(amount) ? amount.replace(/^r\$/i, 'R$') : amount);
+  }
+  return amounts;
+}
+
+function draftMoneyAmounts(context: SuggestionQualityContext | null | undefined): string[] {
+  return moneyAmountsFromText(customInstructionText(context));
+}
+
+function moneyAmountMentionedInText(amount: string, text: string): boolean {
+  const target = amount.replace(/\D/g, '');
+  if (!target) return false;
+  return moneyAmountsFromText(text).some((candidate) => candidate.replace(/\D/g, '') === target);
+}
+
 function availabilitySubject(context: SuggestionQualityContext | null | undefined): string {
   const haystack = contextText(context);
   if (/\bhastes?\b/.test(haystack)) return 'haste';
@@ -733,6 +758,7 @@ function validateActionSpecificText(params: {
   const draftCodes = draftCouponCodes(context);
   const draftPart = draftPrimaryPart(context);
   const draftQuantities = draftKnownQuantities(context);
+  const draftMoney = draftMoneyAmounts(context);
 
   for (const forbidden of plan.forbidden_topics ?? []) {
     if (forbidden && normalize(forbidden) && normalized.includes(normalize(forbidden))) {
@@ -794,6 +820,16 @@ function validateActionSpecificText(params: {
         issues,
         'missing_draft_quantity',
         `Rascunho menciona quantidade (${draftQuantities.join(', ')}); a resposta precisa preservar essa quantidade.`,
+        'error',
+        stanceKey,
+      );
+    }
+    const missingMoney = draftMoney.filter((amount) => !moneyAmountMentionedInText(amount, text));
+    if (missingMoney.length) {
+      pushIssue(
+        issues,
+        'missing_draft_money',
+        `Rascunho menciona valor (${missingMoney.join(', ')}); a resposta precisa preservar esse valor.`,
         'error',
         stanceKey,
       );
@@ -1610,6 +1646,7 @@ export function buildDeterministicSuggestionPayload(params: {
   const draftQuantities = draftKnownQuantities(params.context);
   const quantities = draftQuantities.length ? draftQuantities : buyerKnownQuantities(params.context);
   const quantity = quantities[0];
+  const draftMoney = draftMoneyAmounts(params.context)[0];
   const askedSendToday =
     buyerAskedSendToday(params.context) || buyerAskedPreShipmentSend(params.context);
   const preferenceParts = [
@@ -1756,9 +1793,9 @@ export function buildDeterministicSuggestionPayload(params: {
       ]);
     case 'missing_item_refund_followup':
       return payloadFromTexts(params.requestedStanceKeys, [
-        'Sinto muito pelo transtorno. Como faltou item do kit e o app não permite ajustar esse valor parcial, o melhor caminho é seguir pela solicitação já aberta na Shopee e falar com o suporte pelo botão que enviamos, explicando que é sobre o item faltante.',
-        'Entendo, sinto muito por isso. Como era um kit, pode ser que a Shopee não libere selecionar exatamente o valor parcial. Nesse caso, siga pelo atendimento da Shopee pelo botão enviado e informe que a solicitação é por item faltante no pedido.',
-        'Poxa, sinto muito pelo item faltante. Se o app não deixa selecionar o valor parcial do kit, fale com o suporte da Shopee pelo botão que mandamos para eles ajustarem a solicitação pelo fluxo correto.',
+        `Sinto muito pelo transtorno. Como faltou item do kit e o app não permite ajustar ${draftMoney ? `o valor de ${draftMoney}` : 'esse valor parcial'}, o melhor caminho é seguir pela solicitação já aberta na Shopee e falar com o suporte pelo botão que enviamos, explicando que é sobre o item faltante.`,
+        `Entendo, sinto muito por isso. Como era um kit, pode ser que a Shopee não libere selecionar exatamente ${draftMoney ? `o valor de ${draftMoney}` : 'o valor parcial'}. Nesse caso, siga pelo atendimento da Shopee pelo botão enviado e informe que a solicitação é por item faltante no pedido.`,
+        `Poxa, sinto muito pelo item faltante. Se o app não deixa selecionar ${draftMoney ? `o valor de ${draftMoney}` : 'o valor parcial do kit'}, fale com o suporte da Shopee pelo botão que mandamos para eles ajustarem a solicitação pelo fluxo correto.`,
       ]);
     case 'return_or_broken_transport':
       if (openedReturn) {
