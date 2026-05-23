@@ -11,6 +11,7 @@ export type SuggestionPlanAction =
   | 'binary_product_feature_question'
   | 'complaint_store_solution'
   | 'logistics_support'
+  | 'missing_item_refund_followup'
   | 'return_or_broken_transport'
   | 'needs_clarification';
 
@@ -823,7 +824,11 @@ function validateActionSpecificText(params: {
     );
   }
 
-  if (plan.action !== 'return_or_broken_transport' && hasAny(text, /\breembolso\b/)) {
+  if (
+    plan.action !== 'return_or_broken_transport' &&
+    plan.action !== 'missing_item_refund_followup' &&
+    hasAny(text, /\breembolso\b/)
+  ) {
     pushIssue(
       issues,
       'refund_mentioned_outside_allowed_flow',
@@ -1359,6 +1364,45 @@ function validateActionSpecificText(params: {
       }
       break;
     }
+    case 'missing_item_refund_followup': {
+      if (hasAny(text, /\b(avaria|avariado|avariada|transporte|transportadora|quebrad[oa])\b/)) {
+        pushIssue(
+          issues,
+          'missing_item_refund_misclassified_as_transport',
+          'Item faltante com reembolso em andamento nao deve ser tratado como avaria/transporte/produto quebrado.',
+          'error',
+          stanceKey,
+        );
+      }
+      if (hasAny(text, /\b(foto|video|imagem|mostrar|manda|me envia|verificar o que chegou)\b/)) {
+        pushIssue(
+          issues,
+          'missing_item_refund_asks_media_again',
+          'Comprador ja enviou midia/contexto de item faltante; nao peça foto ou video novamente.',
+          'error',
+          stanceKey,
+        );
+      }
+      if (!hasAny(text, /\b(sinto muito|pedimos desculpas|desculpa|desculpe)\b/)) {
+        pushIssue(
+          issues,
+          'missing_item_refund_without_apology',
+          'Item faltante e erro da loja deve começar ou conter pedido de desculpas humano.',
+          'error',
+          stanceKey,
+        );
+      }
+      if (!hasAny(text, /\b(shopee|suporte|atendimento|botao|botão|app)\b/)) {
+        pushIssue(
+          issues,
+          'missing_item_refund_without_shopee_next_step',
+          'Quando o app nao permite valor parcial do kit, oriente o fluxo/suporte da Shopee.',
+          'error',
+          stanceKey,
+        );
+      }
+      break;
+    }
     case 'complaint_store_solution': {
       if (
         !contextMentionsFormalReturn(context) &&
@@ -1709,6 +1753,12 @@ export function buildDeterministicSuggestionPayload(params: {
         'Poxa, sinto muito por essa situacao. A entrega e as atualizacoes ficam com a logistica da Shopee, e a loja nao tem contato direto com a transportadora. Voce pode acompanhar em Meus Pedidos > Ver detalhes/Rastrear entrega, e vou enviar abaixo o botao do suporte da Shopee para verificarem com voce.',
         'Entendo sua preocupacao. Como a transportadora e o rastreio sao gerenciados pela Shopee, a loja nao consegue falar direto com a transportadora. Acompanhe pelo app em Meus Pedidos > Ver detalhes/Rastrear entrega; tambem vou te mandar o botao para falar com o suporte da Shopee.',
         'Sinto muito pela demora. Nesse caso, o melhor caminho e acompanhar o rastreio pelo app da Shopee e falar com o suporte deles, porque a loja nao tem contato direto com a transportadora. Vou enviar o botao abaixo para facilitar.',
+      ]);
+    case 'missing_item_refund_followup':
+      return payloadFromTexts(params.requestedStanceKeys, [
+        'Sinto muito pelo transtorno. Como faltou item do kit e o app não permite ajustar esse valor parcial, o melhor caminho é seguir pela solicitação já aberta na Shopee e falar com o suporte pelo botão que enviamos, explicando que é sobre o item faltante.',
+        'Entendo, sinto muito por isso. Como era um kit, pode ser que a Shopee não libere selecionar exatamente o valor parcial. Nesse caso, siga pelo atendimento da Shopee pelo botão enviado e informe que a solicitação é por item faltante no pedido.',
+        'Poxa, sinto muito pelo item faltante. Se o app não deixa selecionar o valor parcial do kit, fale com o suporte da Shopee pelo botão que mandamos para eles ajustarem a solicitação pelo fluxo correto.',
       ]);
     case 'return_or_broken_transport':
       if (openedReturn) {

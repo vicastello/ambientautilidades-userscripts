@@ -617,6 +617,7 @@ const suggestionPlanSchema = z.object({
     'binary_product_feature_question',
     'complaint_store_solution',
     'logistics_support',
+    'missing_item_refund_followup',
     'return_or_broken_transport',
     'needs_clarification',
   ]),
@@ -903,6 +904,53 @@ function mentionsOpenedReturnDraft(
   );
 }
 
+function supportContextText(
+  context: ReturnType<typeof inferSuggestionContextFromMessages>,
+): string {
+  return normalizeSupportText(
+    [
+      context?.intent,
+      context?.customInstruction,
+      context?.contextSnapshot?.currentBuyerTurn?.text,
+      context?.contextSnapshot?.lastBuyerMessage?.text,
+      context?.product?.title,
+      context?.product?.desc,
+      context?.order?.status,
+      context?.order?.item?.title,
+      context?.order?.item?.variant,
+      context?.order?.item?.sku,
+      context?.order?.item?.price,
+      ...(context?.order?.facts ?? []),
+      ...(context?.messages ?? []).map((message) => message.content ?? ''),
+    ]
+      .filter(Boolean)
+      .join(' '),
+  );
+}
+
+function mentionsMissingItemRefundFlow(
+  context: ReturnType<typeof inferSuggestionContextFromMessages>,
+): boolean {
+  const text = supportContextText(context);
+  if (!text) return false;
+  const missingItem =
+    /\b(?:faltou|faltando|falta|item faltante|itens faltantes|veio faltando|recebi faltando|sem o|sem a)\b/.test(
+      text,
+    ) ||
+    /\b(?:faltou|faltando)\b.{0,80}\b(?:vaso|prato|pratinho|peca|item|kit)\b/.test(text) ||
+    /\b(?:vaso|prato|pratinho|peca|item)\b.{0,80}\b(?:faltou|faltando)\b/.test(text);
+  const refundFlow =
+    /\b(?:reembols|estorno|devolucao|devolver|apenas reembolso|quantia de reembolso|solucao apenas reembolso)\b/.test(
+      text,
+    );
+  const blockedPartialRefund =
+    /\b(?:nao consigo|nao permite|nao deixa|nao consegui)\b.{0,120}\b(?:selecionar|colocar|informar|escolher)?\b.{0,80}\b(?:valor|reembolso|kit)\b/.test(
+      text,
+    ) ||
+    /\breembolso\b.{0,80}\b(?:kit|valor|parcial)\b/.test(text);
+  return (missingItem && refundFlow) || (missingItem && blockedPartialRefund);
+}
+
 function draftConfirmsAvailability(
   context: ReturnType<typeof inferSuggestionContextFromMessages>,
 ): boolean {
@@ -1089,6 +1137,7 @@ function fallbackSuggestionPlan(
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
   const openedReturnDraft = mentionsOpenedReturnDraft(context);
+  const missingItemRefundFlow = mentionsMissingItemRefundFlow(context);
   const shipmentDraft = draftConfirmsShipment(context);
   const colorAvailabilityDraft = draftConfirmsColorAvailability(context);
   const availabilityDraft = draftConfirmsAvailability(context);
@@ -1111,6 +1160,8 @@ function fallbackSuggestionPlan(
   const action: SuggestionPlan['action'] =
     deniedBuyerColor
       ? 'product_question'
+      : missingItemRefundFlow
+        ? 'missing_item_refund_followup'
       : openedReturnDraft
       ? 'return_or_broken_transport'
       : shipmentDraft
@@ -1150,6 +1201,9 @@ function fallbackSuggestionPlan(
       context?.order?.item?.variant
         ? `Variação/cor visível: ${compactContextText(context.order.item.variant)}`
         : '',
+      missingItemRefundFlow
+        ? 'Fluxo visível: item faltante com reembolso/devolução já em andamento na Shopee'
+        : '',
       `Última mensagem: ${lastBuyer}`,
     ].filter(Boolean),
     forbidden_topics:
@@ -1172,11 +1226,15 @@ function fallbackSuggestionPlan(
           ? isPreShipmentSendRequest(lower)
             ? ['transportadora', 'rastreio', 'suporte da Shopee', 'devolução']
             : ['pedir confirmação da cor já informada', 'enviar cor aleatória']
-          : action === 'binary_product_feature_question'
+        : action === 'binary_product_feature_question'
             ? ['pedir foto', 'pedir confirmacao do que ja foi perguntado', 'responder todas as opcoes como vou verificar']
+          : action === 'missing_item_refund_followup'
+            ? ['avaria', 'transporte', 'produto quebrado', 'pedir foto ou vídeo', 'voltar para diagnóstico']
           : ['inventar dados não visíveis'],
     safe_next_step:
-      action === 'return_or_broken_transport' && openedReturnDraft
+      action === 'missing_item_refund_followup'
+        ? 'pedir desculpas pelo item faltante, reconhecer que o reembolso/solicitação já está pelo fluxo da Shopee e orientar o comprador a falar com o suporte da Shopee pelo botão/link enviado quando o app não permite selecionar valor parcial do kit; não chamar de avaria ou transporte'
+        : action === 'return_or_broken_transport' && openedReturnDraft
         ? 'pedir desculpas, reconhecer que a solicitação de devolução já foi aberta pelo app da Shopee, orientar o comprador a acompanhar pelo app/suporte da Shopee e não prometer acompanhamento ativo pela loja'
         : deniedBuyerColor
           ? `reconhecer que ${deniedBuyerColor} infelizmente nao temos mesmo, nao prometer separar/enviar essa cor e fechar oferecendo ajuda com outra opcao`
@@ -1284,6 +1342,7 @@ function coerceSuggestionPlanFromContext(
   const lower = normalizeSupportText(lastBuyer);
   const draftLower = normalizeSupportText(contextCustomInstruction(context));
   const openedReturnDraft = mentionsOpenedReturnDraft(context);
+  const missingItemRefundFlow = mentionsMissingItemRefundFlow(context);
   const shipmentDraft = draftConfirmsShipment(context);
   const colorAvailabilityDraft = draftConfirmsColorAvailability(context);
   const availabilityDraft = draftConfirmsAvailability(context);
@@ -1333,6 +1392,7 @@ function coerceSuggestionPlanFromContext(
     /\ba pagar\b/.test(orderStatus);
   const returnOrBroken =
     openedReturnDraft ||
+    missingItemRefundFlow ||
     /\b(reembols|devolu|estorno)\b/.test(lower) ||
     /\b(devolu|pedido de devolucao|solicitacao de devolucao)\b/.test(draftLower) ||
     /\b(?:veio|chegou|recebi|entregou)\b.{0,50}\b(?:quebrad|avariad|danificad)\b/.test(lower);
@@ -1410,6 +1470,18 @@ function coerceSuggestionPlanFromContext(
     forbiddenTopics = isPreShipmentSendRequest(lower)
       ? ['transportadora', 'rastreio', 'suporte da Shopee', 'devolução']
       : ['pedir confirmação da preferência já informada', 'envio aleatório'];
+  } else if (missingItemRefundFlow) {
+    action = 'missing_item_refund_followup';
+    safeNextStep =
+      'pedir desculpas pelo item faltante, reconhecer que o caso já está no fluxo de reembolso/solicitação da Shopee e orientar o comprador a falar com o suporte da Shopee pelo botão/link já enviado quando o app não permite selecionar valor parcial do kit; não chamar de avaria ou transporte';
+    forbiddenTopics = [
+      'avaria',
+      'transporte',
+      'produto quebrado',
+      'pedir foto ou vídeo',
+      'voltar para diagnóstico',
+      'dizer que chegou quebrado',
+    ];
   } else if (deliveryDelay) {
     action = 'logistics_support';
     safeNextStep =
@@ -1451,7 +1523,13 @@ function coerceSuggestionPlanFromContext(
   }
 
   const shouldForcePlan =
-    Boolean(deniedBuyerColor || shipmentDraft || colorAvailabilityDraft || availabilityDraft) ||
+    Boolean(
+      deniedBuyerColor ||
+        missingItemRefundFlow ||
+        shipmentDraft ||
+        colorAvailabilityDraft ||
+        availabilityDraft,
+    ) ||
     Boolean(binaryFeatureQuestion) ||
     Boolean(buyerPart && action === 'product_usage');
   if (!action || (action === plan.action && !shouldForcePlan)) return plan;
@@ -1490,6 +1568,7 @@ function buildSuggestionAnalysisMessages(params: {
   const snapshot = context?.contextSnapshot;
   const currentTurn = currentBuyerTurnText(context);
   const deniedBuyerColor = repeatedDeniedBuyerColor(context);
+  const missingItemRefundFlow = mentionsMissingItemRefundFlow(context);
   const buyerPart = buyerKnownPart(context);
   const facts = (context?.order?.facts ?? [])
     .map((fact) => compactContextText(fact, 180))
@@ -1538,6 +1617,9 @@ function buildSuggestionAnalysisMessages(params: {
         customInstruction && /devolu/i.test(customInstruction)
           ? 'Se o rascunho do vendedor diz que já abriu pedido/solicitação de devolução, preserve esse fato, não volte a pedir foto/vídeo ou diagnóstico e não prometa acompanhamento ativo pela loja; oriente acompanhar pelo app/suporte da Shopee.'
           : '',
+        missingItemRefundFlow
+          ? 'Fluxo crítico detectado: item faltante + reembolso/devolução já em andamento na Shopee. NÃO trate como avaria/transporte/produto quebrado. O próximo passo é orientar o comprador dentro do fluxo da Shopee, especialmente suporte/atendimento da Shopee se o app não permitir valor parcial do kit.'
+          : '',
         customInstruction && draftConfirmsAvailability(context)
           ? 'Se o rascunho diz que novas unidades foram incluídas/chegaram/estão disponíveis, preserve isso como disponibilidade atual e convide o comprador a fazer/finalizar o pedido. Não transforme em promessa futura de avisar, acompanhar atualização ou "deixar por dentro".'
           : '',
@@ -1562,7 +1644,7 @@ function buildSuggestionAnalysisMessages(params: {
         facts ? `Fatos visíveis do pedido: ${facts}` : '',
         recentMessages ? `Histórico recente:\n${recentMessages}` : '',
         '',
-        'Ações possíveis: greeting, thanks_close, acknowledgement_close, delivered_positive_close, order_preference, payment_followup, product_question, product_card_only, product_usage, binary_product_feature_question, complaint_store_solution, logistics_support, return_or_broken_transport, needs_clarification.',
+        'Ações possíveis: greeting, thanks_close, acknowledgement_close, delivered_positive_close, order_preference, payment_followup, product_question, product_card_only, product_usage, binary_product_feature_question, complaint_store_solution, logistics_support, missing_item_refund_followup, return_or_broken_transport, needs_clarification.',
         'Regras de decisão:',
         '- Se o comprador mandou várias bolhas seguidas, analise o turno inteiro como uma única mensagem. Ex.: "Pode enviar hj, por favor? 2 pretas" é order_preference, não produto sem pergunta.',
         '- Se o comprador disse que o pedido/produto foi entregue ou chegou, e não disse que falta receber, é delivered_positive_close.',
@@ -1573,6 +1655,7 @@ function buildSuggestionAnalysisMessages(params: {
         '- Se o comprador perguntou por uma peça específica visível no produto/card, como haste ou gancho, responda sobre essa peça; não peça para confirmar a peça novamente.',
         '- Se o comprador fez pergunta binária sobre característica física do produto, como "o prato é fixo ou separado?", é binary_product_feature_question: as 3 sugestões devem ser sim, não e verificar com a equipe.',
         '- Se o comprador disse que não recebeu, atrasou, deu baixa sem entregar ou pergunta logística, é logistics_support.',
+        '- Se o histórico mostra item faltante e o comprador já está em reembolso/devolução pela Shopee, principalmente quando diz que não consegue selecionar valor parcial porque era kit, é missing_item_refund_followup. Proibido chamar de avaria, transporte ou produto quebrado.',
         '- Se o produto chegou quebrado/avariado com pedido de devolução, é return_or_broken_transport.',
         '- Se só agradeceu/ok/deu certo, é fechamento curto.',
         'Responda APENAS JSON no formato:',
