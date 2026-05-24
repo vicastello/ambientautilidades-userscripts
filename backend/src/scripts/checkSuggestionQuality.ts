@@ -436,6 +436,45 @@ assertIssue('product card availability', result, 'product_card_invents_availabil
 assertIssue('product card missing product reference', result, 'product_card_missing_product_reference');
 result = validateSuggestionPayload({
   raw: payload([
+    'Oi, boa noite! Vi que você está olhando os pratinhos. Me fala sua dúvida que eu te ajudo por aqui.',
+    'Sobre os pratinhos, você quer confirmar medida ou algum detalhe?',
+    'Pode mandar sua dúvida sobre os pratinhos.',
+  ]),
+  plan: basePlan('product_card_only'),
+  context: {
+    intent: 'product_card_only',
+    product: { title: 'Kit 1 Vaso 7,3L e 1 Vaso 3,6L com Prato Anti-Dengue' },
+    order: {
+      status: 'A Enviar',
+      item: { title: 'Kit 1 Vaso 7,3L e 1 Vaso 3,6L com Prato Anti-Dengue' },
+    },
+    messages: [{ role: 'user', content: '[produto enviado sem mensagem]' }],
+  },
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('product card must not infer title part', result, 'product_card_inferred_title_part');
+result = validateSuggestionPayload({
+  raw: payload([
+    'Oi, boa noite! Vi que você está olhando o kit de vasos. Me fala sua dúvida que eu te ajudo por aqui.',
+    'Sobre o kit de vasos, você quer confirmar medida ou algum detalhe?',
+    'Pode mandar sua dúvida sobre o kit de vasos.',
+  ]),
+  plan: basePlan('product_card_only'),
+  context: {
+    intent: 'product_card_only',
+    product: { title: 'Kit 1 Vaso 7,3L e 1 Vaso 3,6L com Prato Anti-Dengue' },
+    order: {
+      status: 'A Enviar',
+      item: { title: 'Kit 1 Vaso 7,3L e 1 Vaso 3,6L com Prato Anti-Dengue' },
+    },
+    messages: [{ role: 'user', content: '[produto enviado sem mensagem]' }],
+  },
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIssue('product card must not say looking', result, 'product_card_awkward_phrase');
+
+result = validateSuggestionPayload({
+  raw: payload([
     'Oi, boa noite! Vi que voce chamou atencao para o porta escovas. Qual ponto dele voce quer confirmar primeiro?',
     'Posso te orientar sobre o porta escovas sem complicar. Por onde quer comecar?',
     'Fico por aqui pra te ajudar com o porta escovas. Respondo de forma bem direta.',
@@ -456,6 +495,23 @@ fallback = buildDeterministicSuggestionPayload({
 assertIncludes('product card fallback', fallback, 'vasos cuia');
 if (/qual ponto|por onde quer comecar|chamou atencao|sem complicar|forma bem direta/i.test(fallback)) {
   throw new Error(`product card fallback should sound natural: ${fallback}`);
+}
+fallback = buildDeterministicSuggestionPayload({
+  plan: basePlan('product_card_only'),
+  context: {
+    intent: 'product_card_only',
+    product: { title: 'Kit 1 Vaso 7,3L e 1 Vaso 3,6L com Prato Anti-Dengue' },
+    order: {
+      status: 'A Enviar',
+      item: { title: 'Kit 1 Vaso 7,3L e 1 Vaso 3,6L com Prato Anti-Dengue' },
+    },
+    messages: [{ role: 'user', content: '[produto enviado sem mensagem]' }],
+  },
+  requestedStanceKeys: ['k1', 'k2', 'k3'],
+});
+assertIncludes('product card order fallback mentions kit', fallback, 'pedido do kit de vasos');
+if (/pratinhos?|pratos?|olhando/i.test(fallback)) {
+  throw new Error(`product card order fallback should not infer accessory part: ${fallback}`);
 }
 
 result = validateSuggestionPayload({

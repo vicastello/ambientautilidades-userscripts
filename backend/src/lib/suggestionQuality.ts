@@ -368,6 +368,9 @@ function shortProductName(context: SuggestionQualityContext | null | undefined):
   const title = context?.order?.item?.title || context?.product?.title || '';
   const normalized = normalize(title);
   if (/vasos?\s+cuia/.test(normalized)) return 'vasos cuia';
+  if (/\bkit\b.{0,80}\bvasos?\b|\bvasos?\b.{0,80}\bkit\b/.test(normalized)) {
+    return 'kit de vasos';
+  }
   if (/\bvasos?\b/.test(normalized)) return 'vasos';
   if (normalized.includes('fruteira')) return 'fruteira';
   if (normalized.includes('floreira')) return 'floreiras';
@@ -387,6 +390,15 @@ function shortProductName(context: SuggestionQualityContext | null | undefined):
   return words.length ? words.join(' ') : 'esse produto';
 }
 
+function productDeReference(product: string): string {
+  const normalized = normalize(product);
+  if (!normalized || normalized === 'esse produto') return 'desse produto';
+  if (normalized.startsWith('kit ')) return `do ${product}`;
+  if (normalized.startsWith('vasos') || normalized.startsWith('pratos')) return `dos ${product}`;
+  if (normalized.startsWith('pecas') || normalized.startsWith('peças')) return `das ${product}`;
+  return `de ${product}`;
+}
+
 function mentionsShortProductName(
   text: string,
   context: SuggestionQualityContext | null | undefined,
@@ -397,6 +409,31 @@ function mentionsShortProductName(
   const normalizedProduct = normalize(product);
   if (output.includes(normalizedProduct)) return true;
   return significantWords(product).some((word) => output.includes(word));
+}
+
+function inferredTitlePartsInProductCardOutput(
+  text: string,
+  context: SuggestionQualityContext | null | undefined,
+): string[] {
+  if (currentBuyerTurnText(context)) return [];
+  const lastBuyer = lastBuyerText(context);
+  if (lastBuyer && !isNonTypedBuyerContent(lastBuyer)) return [];
+
+  const output = normalize(text);
+  const allowedProduct = normalize(shortProductName(context));
+  const parts = [
+    { label: 'pratinho', pattern: /\bpratinhos?\b|\bpratos?\b/ },
+    { label: 'rodinha', pattern: /\brodinhas?\b/ },
+    { label: 'pezinho', pattern: /\bpezinhos?\b/ },
+    { label: 'haste', pattern: /\bhastes?\b/ },
+    { label: 'gancho', pattern: /\bganchos?\b/ },
+    { label: 'tampa', pattern: /\btampas?\b/ },
+    { label: 'trava', pattern: /\btravas?\b/ },
+  ];
+
+  return parts
+    .filter(({ pattern }) => pattern.test(output) && !pattern.test(allowedProduct))
+    .map(({ label }) => label);
 }
 
 function buyerKnownColors(context: SuggestionQualityContext | null | undefined): string[] {
@@ -1494,6 +1531,16 @@ function validateActionSpecificText(params: {
           stanceKey,
         );
       }
+      const inferredParts = inferredTitlePartsInProductCardOutput(text, context);
+      if (inferredParts.length) {
+        pushIssue(
+          issues,
+          'product_card_inferred_title_part',
+          `Produto/pedido sem pergunta escrita nao deve tratar "${inferredParts.join(', ')}" do titulo como duvida do comprador.`,
+          'error',
+          stanceKey,
+        );
+      }
       if (hasAny(text, /\b(disponivel|estoque|catalogo|boa saida|temos esse produto|confirmo que temos)\b/)) {
         pushIssue(
           issues,
@@ -1506,7 +1553,7 @@ function validateActionSpecificText(params: {
       if (
         hasAny(
           text,
-          /\b(chamou atencao|qual ponto|por onde quer comecar|sem complicar|forma bem direta|fico por aqui pra te ajudar)\b/,
+          /\b(chamou atencao|qual ponto|por onde quer comecar|sem complicar|forma bem direta|fico por aqui pra te ajudar|olhando)\b/,
         )
       ) {
         pushIssue(
@@ -1820,11 +1867,17 @@ export function buildDeterministicSuggestionPayload(params: {
         'Entendo a chateacao, sinto muito mesmo. Para esse tipo de avaria no transporte, a Shopee centraliza o atendimento pelo app. Voce pode solicitar a devolucao em Meus Pedidos, e eu envio abaixo o botao do suporte da Shopee.',
       ]);
     case 'product_card_only':
-      return payloadFromTexts(params.requestedStanceKeys, [
-        `Oi! Vi que você abriu ${product}. Me fala sua dúvida que eu te ajudo.`,
-        `Sobre ${product}, você quer confirmar medida, material ou algum detalhe? Me fala que eu vejo certinho pra você.`,
-        `Pode mandar sua dúvida sobre ${product}. Eu te ajudo por aqui.`,
-      ]);
+      return params.context?.order
+        ? payloadFromTexts(params.requestedStanceKeys, [
+            `Oi! Vi seu pedido ${productDeReference(product)}. Me fala o que você precisa confirmar que eu verifico certinho por aqui.`,
+            `Sobre esse pedido ${productDeReference(product)}, você quer confirmar envio, item ou algum detalhe? Pode me mandar sua dúvida.`,
+            `Pode mandar sua dúvida sobre o pedido ${productDeReference(product)}. Eu vejo com calma e te respondo certinho.`,
+          ])
+        : payloadFromTexts(params.requestedStanceKeys, [
+            `Oi! Vi que você abriu ${product}. Me fala sua dúvida que eu te ajudo.`,
+            `Sobre ${product}, você quer confirmar medida, material ou algum detalhe? Me fala que eu vejo certinho pra você.`,
+            `Pode mandar sua dúvida sobre ${product}. Eu te ajudo por aqui.`,
+          ]);
     case 'payment_followup':
       return payloadFromTexts(params.requestedStanceKeys, [
         'Oi! Vi sua mensagem. Assim que o pagamento compensar na Shopee, o pedido segue o fluxo normal por la.',

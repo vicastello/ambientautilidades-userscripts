@@ -377,21 +377,30 @@ export function buildHighConfidenceLocalSuggestions(
 
   if (intent === 'product_card_only') {
     const itemDe = deMention(item);
+    const orderOnlyProduct = Boolean(order);
     return {
       reason: 'product_card_only',
       suggestions: toDrafts(
         stances,
         chooseThree(
-          [
-            `${greeting}Me fala qual dúvida você tem sobre ${item} que eu vejo certinho para você.`,
-            `${greeting}Quer confirmar medida, material ou algum detalhe ${itemDe}? Pode me mandar sua dúvida.`,
-            `${greeting}Pode me mandar sua dúvida sobre ${item}. Eu te ajudo a escolher certinho.`,
-            `${greeting}Vi ${item} aqui. O que você queria confirmar sobre esse produto?`,
-            `Se quiser, eu te ajudo com medidas, uso ou detalhes ${itemDe}. Me fala o que você quer saber.`,
-            `Pode perguntar sobre ${item}. Eu vejo com calma e te respondo certinho por aqui.`,
-            `${greeting}Sobre ${item}, o que você precisa confirmar antes de seguir?`,
-            `Estou por aqui para ajudar com ${item}. Pode me mandar sua dúvida.`,
-          ],
+          orderOnlyProduct
+            ? [
+                `${greeting}Vi seu pedido ${itemDe}. Me fala o que você precisa confirmar que eu verifico certinho por aqui.`,
+                `${greeting}Sobre esse pedido ${itemDe}, você quer confirmar envio, item ou algum detalhe? Pode me mandar sua dúvida.`,
+                `${greeting}Pode mandar sua dúvida sobre o pedido ${itemDe}. Eu vejo com calma e te respondo certinho.`,
+                `Se precisar confirmar algo do pedido ${itemDe}, me fala por aqui que eu verifico.`,
+                `Estou por aqui para ajudar com o pedido ${itemDe}. Pode me mandar sua dúvida.`,
+              ]
+            : [
+                `${greeting}Me fala qual dúvida você tem sobre ${item} que eu vejo certinho para você.`,
+                `${greeting}Quer confirmar medida, material ou algum detalhe ${itemDe}? Pode me mandar sua dúvida.`,
+                `${greeting}Pode me mandar sua dúvida sobre ${item}. Eu te ajudo a escolher certinho.`,
+                `${greeting}Vi ${item} aqui. O que você queria confirmar sobre esse produto?`,
+                `Se quiser, eu te ajudo com medidas, uso ou detalhes ${itemDe}. Me fala o que você quer saber.`,
+                `Pode perguntar sobre ${item}. Eu vejo com calma e te respondo certinho por aqui.`,
+                `${greeting}Sobre ${item}, o que você precisa confirmar antes de seguir?`,
+                `Estou por aqui para ajudar com ${item}. Pode me mandar sua dúvida.`,
+              ],
           forceSeed,
         ),
       ),
