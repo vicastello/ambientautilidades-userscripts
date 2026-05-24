@@ -12,7 +12,11 @@
 
 import { sendMessage } from '@/shared/messages';
 import { storage } from '@/shared/storage';
-import type { ChatResponse, SuggestionTrainingContext } from '@/shared/types';
+import type {
+  ChatMediaAttachment,
+  ChatResponse,
+  SuggestionTrainingContext,
+} from '@/shared/types';
 import { panelStore, type PanelState, type Suggestion } from '../state/panelStore';
 import {
   buildBatchPromptMessages,
@@ -55,6 +59,7 @@ interface GenerateOptions {
 const SUGGEST_CACHE_TTL_MS = 5 * 60 * 1000;
 const SUGGEST_CACHE_MAX = 30;
 const SUGGEST_CACHE_SCHEMA = 'local-guardrails-v1';
+const MAX_SUGGESTION_MEDIA_ATTACHMENTS = 2;
 interface CachedSuggestions {
   at: number;
   data: Suggestion[];
@@ -82,6 +87,40 @@ function stateKey(state: PanelState): string {
 
 function liveSnapshotKey(snapshot: ChatSnapshot): string {
   return suggestionKey(snapshot.messages, snapshot.product, snapshot.order);
+}
+
+export function buildMediaAttachmentsForSuggestion(
+  scraped: PanelState['scraped'],
+  now = new Date(),
+): ChatMediaAttachment[] {
+  const out: ChatMediaAttachment[] = [];
+  const seen = new Set<string>();
+  const capturedAt = now.toISOString();
+  for (let i = scraped.length - 1; i >= 0; i -= 1) {
+    const message = scraped[i];
+    if (!message || message.role !== 'buyer' || !message.images?.length) continue;
+    const noteText = message.text && !/^\[\d* ?imagens? enviadas?\]$/i.test(message.text)
+      ? message.text
+      : 'mídia enviada pelo comprador no chat Shopee';
+    for (const rawUrl of message.images) {
+      if (out.length >= MAX_SUGGESTION_MEDIA_ATTACHMENTS) return out;
+      const url = rawUrl?.trim();
+      if (!url || seen.has(url)) continue;
+      if (!/^https?:\/\//i.test(url) && !/^data:image\/(?:jpeg|jpg|png|webp);base64,/i.test(url)) {
+        continue;
+      }
+      seen.add(url);
+      out.push({
+        id: `${message.fingerprint ?? `msg_${i}`}_${out.length}`,
+        kind: 'image',
+        source: 'shopee_chat',
+        ...(url.startsWith('data:image/') ? { dataUrl: url } : { url }),
+        note: noteText.slice(0, 220),
+        capturedAt,
+      });
+    }
+  }
+  return out;
 }
 
 function syncLiveSnapshotForBuyer(expectedBuyerId: string): {
@@ -873,6 +912,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
     context: summarizeSuggestionContextForDiagnostics(suggestionContext),
   });
   const messages = buildBatchPromptMessages({ ...baseArgs, stances });
+  const mediaAttachments = buildMediaAttachmentsForSuggestion(s.scraped);
   try {
     const res = (await sendMessage({
       type: 'chat:suggest',
@@ -884,6 +924,7 @@ export async function generateSuggestions(opts: GenerateOptions = {}): Promise<v
         length: targetLength,
         fidelity: effectiveFidelity,
         suggestionContext,
+        ...(mediaAttachments.length ? { mediaAttachments } : {}),
       },
     })) as ChatResponse;
     const latestSync = syncLiveSnapshotForBuyer(targetBuyerId);

@@ -411,6 +411,14 @@ export function productShortMention(
       ? 'o vaso redondo'
       : 'os vasos redondos';
   }
+  if (/\bkit\b.{0,80}\bvasos?\b|\bvasos?\b.{0,80}\bkit\b/.test(normalized)) {
+    return 'o kit de vasos';
+  }
+  if (/\bvasos?\b/.test(normalized)) {
+    return /\bvaso\b/.test(normalized) && !/\bvasos\b/.test(normalized)
+      ? 'o vaso'
+      : 'os vasos';
+  }
   if (
     /\brodinhas?\b/.test(normalized) &&
     (/\brodinha\s*,?\s*kit\b/.test(normalized) || /\bkit\s+com\s+\d+\b/.test(normalized))
@@ -1486,10 +1494,11 @@ function situationGuidance(intent: Intent | undefined, shortProductName: string)
     case 'product_card_only':
       return [
         `SITUAÇÃO: o comprador só enviou/selecionou ${item}, sem pergunta escrita. Não tente adivinhar a dúvida, não descreva preço/prazo/estoque/disponibilidade/catálogo/variação/boa saída e não faça venda forçada.`,
+        'SE HOUVER PEDIDO VISÍVEL: trate como pedido aberto, não como comprador "olhando" produto. Use "pedido" de forma neutra e pergunte o que ele precisa confirmar sobre o pedido.',
         `PADRÃO ESPERADO: cumprimente se for a primeira resposta humana, mencione ${item} de forma curta e termine com uma pergunta aberta. Cada opção deve perguntar de um jeito diferente: direta, menu de ajuda e acolhedora.`,
         'REGRA DE TÍTULO: palavras do nome do produto, como rodinha, pezinho, pratinho, cesto, tampa, haste, gancho ou suporte, NÃO são dúvida do comprador. Só fale de uma peça específica se o comprador escreveu essa peça em uma mensagem real.',
         'EVITE REPETIÇÃO: não termine todas as respostas com "que eu te ajudo" nem repita "qual dúvida surgiu" em todas. Use finais naturais como "me fala que eu vejo certinho", "o que você quer confirmar?" ou "pode me mandar sua dúvida".',
-        'FRASES PROIBIDAS NESTE CASO: "chamou atenção", "qual ponto", "por onde quer começar", "sem complicar", "forma bem direta", "fico por aqui pra te ajudar". Elas soam artificiais no chat.',
+        'FRASES PROIBIDAS NESTE CASO: "olhando", "chamou atenção", "qual ponto", "por onde quer começar", "sem complicar", "forma bem direta", "fico por aqui pra te ajudar". Elas soam artificiais no chat.',
         'ABERTURA PROIBIDA NESTE CASO: não comece com "Claro", "Perfeito", "Entendi", "Certo" ou "Sem problema", porque o comprador ainda não pediu nada para você concordar. Comece com saudação ou com ajuda direta.',
       ];
     case 'greeting':
@@ -1644,7 +1653,9 @@ export function buildPromptMessages({
     );
   } else if (intent === 'product_card_only') {
     behaviour.push(
-      'Conversa em andamento com produto sem pergunta — não repita saudação formal, mas também NÃO comece com "Claro", "Entendi", "Perfeito", "Certo" ou "Sem problema". O comprador ainda não pediu nada para você concordar; comece perguntando a dúvida ou oferecendo ajuda direta.',
+      order
+        ? 'Conversa em andamento com pedido/produto sem pergunta escrita — não diga que o comprador está "olhando" o produto e não escolha peça do título como dúvida. Trate como pedido aberto e pergunte de forma neutra o que ele precisa confirmar sobre o pedido.'
+        : 'Conversa em andamento com produto sem pergunta — não repita saudação formal, mas também NÃO comece com "Claro", "Entendi", "Perfeito", "Certo" ou "Sem problema". O comprador ainda não pediu nada para você concordar; comece perguntando a dúvida ou oferecendo ajuda direta.',
     );
   } else {
     behaviour.push(
@@ -2088,7 +2099,7 @@ function polishProductCardOnlySuggestionText(text: string, stanceKey?: string): 
     return 'Oi! Me fala qual dúvida você tem sobre esse produto que eu te ajudo.';
   };
   const awkwardPhrase =
-    /\b(?:chamou aten[cç][aã]o|qual ponto|por onde quer come[cç]ar|sem complicar|forma bem direta|fico por aqui pra te ajudar)\b/i;
+    /\b(?:olhando|chamou aten[cç][aã]o|qual ponto|por onde quer come[cç]ar|sem complicar|forma bem direta|fico por aqui pra te ajudar)\b/i;
   const forbiddenSalesAssertion =
     /\b(?:temos|est[aá]|segue|continua|fica|produto)\b.{0,40}\b(?:dispon[ií]vel|disponibilidade|estoque|cat[aá]logo|varia[cç][aãõ]o|varia[cç][oõ]es|boa sa[ií]da|vende(?:mos|r)?|vendendo)\b/i;
   const forbiddenDirectPhrase =

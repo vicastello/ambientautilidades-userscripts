@@ -519,8 +519,10 @@ for (const required of [
   'SUGGEST_CACHE_SCHEMA',
   'cachedSuggestionsMatchStances',
   'buildSuggestClientRequestId',
+  'buildMediaAttachmentsForSuggestion',
   'clientRequestId',
   'idempotentReplay',
+  'mediaAttachments',
   'facts.colors.length',
   'não vamos mandar aleatória',
 ]) {
@@ -2035,6 +2037,44 @@ if (new Set(productOnlyTexts).size !== 3) {
 if (productOnlyTexts.every((text) => /que eu te ajudo|te ajudo/i.test(text))) {
   failed += 1;
   console.error(`FAIL local product-card forced suggestions still end with the same help pattern: ${productOnlyTexts.join(' | ')}`);
+}
+
+const localOrderCardOnly = buildHighConfidenceLocalSuggestions({
+  scraped: [buyer('[produto enviado sem mensagem]')],
+  product: {
+    img: '',
+    title: 'Kit 1 Vaso 7,3L e 1 Vaso 3,6L com Prato Anti-Dengue',
+    desc: '',
+  },
+  order: {
+    id: '2605234YN2FATG',
+    status: 'A Enviar',
+    item: {
+      title: 'Kit 1 Vaso 7,3L e 1 Vaso 3,6L com Prato Anti-Dengue',
+      quantity: 1,
+      total: 'R$49,33',
+    },
+  },
+  intent: 'product_card_only',
+  stances: getStancesForIntent('product_card_only'),
+  customInstruction: '',
+  knownBuyerFacts: extractKnownBuyerFacts([buyer('[produto enviado sem mensagem]')]),
+  useEmojis: false,
+  now: new Date('2026-05-23T21:00:00-03:00'),
+});
+if (localOrderCardOnly?.reason !== 'product_card_only') {
+  failed += 1;
+  console.error(`FAIL local order-card guard did not trigger: ${localOrderCardOnly?.reason}`);
+}
+for (const suggestion of localOrderCardOnly?.suggestions ?? []) {
+  if (!/kit de vasos|vaso/i.test(suggestion.text)) {
+    failed += 1;
+    console.error(`FAIL local order-card suggestion missed kit/vaso mention: ${suggestion.text}`);
+  }
+  if (/\bpratinhos?|pratos?|olhando\b/i.test(suggestion.text)) {
+    failed += 1;
+    console.error(`FAIL local order-card suggestion inferred accessory part from title: ${suggestion.text}`);
+  }
 }
 
 const localPartAvailability = buildHighConfidenceLocalSuggestions({

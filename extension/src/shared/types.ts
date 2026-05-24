@@ -84,7 +84,22 @@ export interface ChatRequest {
   length?: Length;
   fidelity?: number;
   model?: string;
+  mediaAttachments?: ChatMediaAttachment[];
   suggestionContext?: SuggestionTrainingContext | null;
+}
+
+export interface ChatMediaAttachment {
+  id: string;
+  kind: 'image' | 'video_thumbnail';
+  source: 'shopee_chat';
+  url?: string;
+  dataUrl?: string;
+  mimeType?: 'image/jpeg' | 'image/png' | 'image/webp';
+  width?: number;
+  height?: number;
+  byteLength?: number;
+  note?: string;
+  capturedAt: string;
 }
 
 export interface ChatResponse {
