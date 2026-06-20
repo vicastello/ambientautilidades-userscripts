@@ -16,6 +16,7 @@
     "check:feedback-review": "tsx src/scripts/checkFeedbackReview.ts",
     "check:conversation-intelligence": "tsx src/scripts/checkConversationIntelligence.ts",
     "check:response-memory": "tsx src/scripts/checkResponseMemory.ts",
+    "check:suggest-transport": "tsx src/scripts/checkSuggestTransport.ts",
     "check:suggestion-planner": "tsx src/scripts/checkSuggestionPlanner.ts",
     "check:suggestion-idempotency": "tsx src/scripts/checkSuggestionIdempotency.ts",
     "check:suggestion-golden": "tsx src/scripts/checkSuggestionGoldenCases.ts",
