@@ -25,6 +25,7 @@ import {
 } from '../lib/providers/openai.js';
 import { sendEmail } from '../lib/email/resend.js';
 import { logger } from '../lib/logger.js';
+import { normalizeSuggestRequestBody } from '../lib/chatSuggestTransport.js';
 import {
   applyConversationIntelligenceToPlan,
   buildConversationIntelligenceMessages,
@@ -250,7 +251,16 @@ const chatSchema = z.object({
  * Credit deduction is intentionally synchronous in this route now: response
  * latency increases slightly, but billing stays consistent with the UI.
  */
-const suggestSchema = chatSchema;
+const suggestSchema = z.preprocess(
+  (value) =>
+    normalizeSuggestRequestBody(value, {
+      maxMessages: CHAT_MAX_MESSAGES,
+      maxMessageChars: CHAT_MAX_MESSAGE_CHARS,
+      maxTotalMessageChars: CHAT_MAX_TOTAL_CHARS,
+      maxContextMessageChars: SUGGESTION_CONTEXT_MAX_MESSAGE_CHARS,
+    }),
+  chatSchema,
+);
 
 function targetWordsForLength(length: string): number {
   switch (length) {
