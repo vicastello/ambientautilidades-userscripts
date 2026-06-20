@@ -647,6 +647,19 @@ type SuggestionResponseQuality = {
   deterministicFallback: boolean;
 };
 
+type SuggestResponseContractFields = {
+  contractVersion: 1;
+  responseMode: 'batch_json_content';
+  requiresHumanReview: true;
+  mediaAnalyzed: false;
+  dataUsed: string[];
+  sources: string[];
+  limitations: string[];
+  risks: unknown[];
+  actionCandidates: string[];
+  forbiddenClaims: string[];
+};
+
 type SuggestionGenerationMetadata = {
   kind: 'suggestion_generation';
   idempotencyKey: string;
@@ -662,6 +675,32 @@ type SuggestionGenerationMetadata = {
 
 const SUGGESTION_IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
 const SUGGESTION_CACHE_MODEL = 'volt-suggest-cache';
+
+function suggestResponseContractFields(): SuggestResponseContractFields {
+  return {
+    contractVersion: 1,
+    responseMode: 'batch_json_content',
+    requiresHumanReview: true,
+    mediaAnalyzed: false,
+    dataUsed: [
+      'mensagens visíveis do chat',
+      'contexto visível de produto/pedido quando disponível',
+    ],
+    sources: ['shopee_chat_visible_context'],
+    limitations: [
+      'Sugestão para revisão humana; não envia mensagem automaticamente.',
+      'Não confirma estoque, prazo, link, desconto, reembolso ou análise visual sem evidência explícita.',
+    ],
+    risks: [],
+    actionCandidates: ['read_visible_context', 'prepare_suggestion', 'insert_draft'],
+    forbiddenClaims: [
+      'autoenvio',
+      'ação automática no marketplace',
+      'confirmação de estoque sem evidência',
+      'análise visual sem mediaAnalyzed=true',
+    ],
+  };
+}
 
 function normalizeSuggestionIdempotencyKey(value: string | null | undefined): string | null {
   const text = (value ?? '').trim();
@@ -2056,7 +2095,7 @@ router.post(
           analysisPlan?: SuggestionPlan;
           conversationIntelligence?: ConversationIntelligenceState;
           quality?: SuggestionResponseQuality;
-        } = {
+        } & SuggestResponseContractFields = {
           id: replay.id,
           content: replay.content,
           model: replay.model,
@@ -2065,6 +2104,7 @@ router.post(
           usedByok: replay.usedByok,
           latencyMs: Date.now() - startedAt,
           idempotentReplay: true,
+          ...suggestResponseContractFields(),
         };
         if (shouldExposeSuggestionDebug(user)) {
           replayPayload.analysisPlan = replay.metadata.analysisPlan;
@@ -2487,7 +2527,7 @@ router.post(
       analysisPlan?: SuggestionPlan;
       conversationIntelligence?: ConversationIntelligenceState;
       quality?: SuggestionResponseQuality;
-    } = {
+    } & SuggestResponseContractFields = {
       id: transientId,
       content: providerRes.content,
       model: providerRes.model,
@@ -2495,6 +2535,7 @@ router.post(
       creditsRemaining,
       usedByok,
       latencyMs: Date.now() - startedAt,
+      ...suggestResponseContractFields(),
     };
 
     if (shouldExposeSuggestionDebug(user)) {
